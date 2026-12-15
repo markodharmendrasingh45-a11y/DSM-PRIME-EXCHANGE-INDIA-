@@ -1,5 +1,19 @@
-const CACHE_NAME = "dsm-prime-pwa-v3";
-const STATIC_ASSETS = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
+const CACHE_NAME = "dsm-prime-pwa-v59";
+const STATIC_ASSETS = [
+  "./",
+  "./index.html",
+  "./style.css",
+  "./chart_engine.js",
+  "./wallet_replay.js",
+  "./option_split.js",
+  "./dsmautobot_brain.js",
+  "./tools_news.js",
+  "./broker_pro.js",
+  "./tax_14tf_vps.js",
+  "./manifest.json",
+  "./icon-192.png",
+  "./icon-512.png"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -41,18 +55,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Always Network-First (no-store) for HTML page so GitHub/VPS updates appear instantly on open */
-  if (event.request.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.html")) {
+  /* Network-First (no-store) for HTML, CSS and all modular JS files so GitHub/VPS updates reflect instantly */
+  const isAppCode =
+    event.request.mode === "navigate" ||
+    url.pathname.endsWith("/") ||
+    url.pathname.endsWith(".html") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".js");
+
+  if (isAppCode && event.request.method === "GET") {
     event.respondWith(
       fetch(new Request(event.request.url, { cache: "no-store" }))
         .then((resp) => {
           if (resp && resp.status === 200) {
             const clone = resp.clone();
-            caches.open(CACHE_NAME).then((c) => c.put("./index.html", clone)).catch(() => {});
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
           }
           return resp;
         })
-        .catch(() => caches.match("./index.html").then((r) => r || caches.match("./")))
+        .catch(() => caches.match(event.request).then((r) => r || caches.match("./index.html")))
     );
     return;
   }

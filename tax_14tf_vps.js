@@ -1,0 +1,975 @@
+/* DSM PRIME EXCHANGE INDIA v59 — MODULE: tax_14tf_vps.js */
+(function() {
+    var V15_DELTA = "https://api.india.delta.exchange";
+    var V15_BUNDLED = {"server": {"name": "dsm_vps_server.py", "mime": "text/x-python", "content": "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\"\"\"\nDSM PRIME EXCHANGE INDIA — Ubuntu 24.04 Cloud VPS Backend Server (v3)\n- Zero external dependencies (Python 3 standard library + SQLite)\n- All 14 Timeframes Parallel Scanner: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1d, 1w, 2w, 1M\n- Automatic Smart Candle Aggregation fallback for 12h (from 6h), 2w (from 1w), 1M (from 1d)\n- Exact Delta Exchange India Fee Engine (Futures, Options w/ 3.5% premium cap, Gold & Silver, RWA, Spot, Scalper Offer, Settlement, 18% GST)\n- Private PIN Auth + Server-Side Locked API Vault (0600) + Cursor-Resumable Full History Sync\n\"\"\"\n\nimport os\nimport sys\nimport json\nimport gzip\nimport time\nimport hmac\nimport shutil\nimport secrets\nimport hashlib\nimport re\nimport base64\nimport sqlite3\nimport urllib.request\nimport urllib.parse\nimport urllib.error\nfrom datetime import datetime, timezone\nfrom http.server import ThreadingHTTPServer, BaseHTTPRequestHandler\nfrom concurrent.futures import ThreadPoolExecutor, as_completed\n\nPORT = int(os.environ.get(\"DSM_PORT\", \"8080\"))\nBASE_DIR = os.path.dirname(os.path.abspath(__file__))\nDB_PATH = os.path.join(BASE_DIR, \"dsm_prime.db\")\nSECRETS_PATH = os.path.join(BASE_DIR, \"dsm_secrets.json\")\nBACKUP_DIR = os.path.join(BASE_DIR, \"backups\")\nAPP_BACKUP_DIR = os.path.join(BACKUP_DIR, \"app_versions\")\nAPP_VER_PATH = os.path.join(BASE_DIR, \"app_version.json\")\nDELTA_BASE = \"https://api.india.delta.exchange\"\n\nSESSIONS = {}\nSESSION_TTL = 7 * 24 * 3600\n\n# All 14 requested timeframes: (res_code, approx_seconds, hindi_label, fallback_base_res)\nTIMEFRAMES = [\n    (\"1m\", 60, \"1 मिनट\", None),\n    (\"3m\", 180, \"3 मिनट\", None),\n    (\"5m\", 300, \"5 मिनट\", None),\n    (\"15m\", 900, \"15 मिनट\", None),\n    (\"30m\", 1800, \"30 मिनट\", None),\n    (\"1h\", 3600, \"1 घंटा\", None),\n    (\"2h\", 7200, \"2 घंटा\", None),\n    (\"4h\", 14400, \"4 घंटा\", None),\n    (\"6h\", 21600, \"6 घंटा\", None),\n    (\"12h\", 43200, \"12 घंटा\", \"6h\"),\n    (\"1d\", 86400, \"1 दिन\", None),\n    (\"1w\", 604800, \"1 सप्ताह\", None),\n    (\"2w\", 1209600, \"2 सप्ताह\", \"1w\"),\n    (\"1M\", 2592000, \"1 महीना\", \"1d\"),\n]\n\nSTATIC_MIME = {\n    \"/\": (\"index.html\", \"text/html; charset=utf-8\"),\n    \"/index.html\": (\"index.html\", \"text/html; charset=utf-8\"),\n    \"/manifest.json\": (\"manifest.json\", \"application/manifest+json; charset=utf-8\"),\n    \"/sw.js\": (\"sw.js\", \"application/javascript; charset=utf-8\"),\n    \"/icon-192.png\": (\"assets/icon-192.png\", \"image/png\"),\n    \"/icon-512.png\": (\"assets/icon-512.png\", \"image/png\"),\n}\n\n# Exact Delta Exchange India Fee Schedule\nFEE_SCHEDULE = {\n    \"futures\": {\"taker\": 0.0005, \"maker\": 0.0002, \"scalper_eligible\": True},\n    \"options\": {\"taker\": 0.0001, \"maker\": 0.0001, \"premium_cap\": 0.035, \"scalper_eligible\": False},\n    \"gold_silver\": {\"taker\": 0.0001, \"maker\": 0.0001, \"scalper_eligible\": False},\n    \"rwa\": {\"taker\": 0.0002, \"maker\": 0.0002, \"scalper_eligible\": True},\n    \"spot\": {\"buy\": 0.0, \"sell\": 0.001, \"scalper_eligible\": False},\n}\nGST_RATE = 0.18\n\n\ndef calculate_exact_delta_fees(\n    category,\n    notional_inr,\n    entry_type=\"taker\",\n    exit_type=\"taker\",\n    option_premium_inr=0.0,\n    scalper_discount_pct=0.0,\n    spot_side=\"both\",\n):\n    \"\"\"\n    100% Exact Delta Exchange India Fee Calculation:\n    - Fees apply on Notional / Order Value\n    - Options capped at 3.5% of Option Premium per leg\n    - Scalper Offer up to 50% off on Futures and RWA Tokens\n    - Settlement fee applies Taker Fees to open contracts\n    - Spot: Buy 0%, Sell 0.1%\n    - 18% GST on total trading fees\n    \"\"\"\n    cat = (category or \"futures\").lower()\n    cfg = FEE_SCHEDULE.get(cat, FEE_SCHEDULE[\"futures\"])\n    notional = max(0.0, float(notional_inr or 0.0))\n    opt_prem = max(0.0, float(option_premium_inr or 0.0))\n    disc = max(0.0, min(50.0, float(scalper_discount_pct or 0.0))) if cfg.get(\"scalper_eligible\") else 0.0\n    disc_mult = 1.0 - (disc / 100.0)\n\n    if cat == \"spot\":\n        entry_fee = 0.0 if spot_side in (\"buy\", \"both\") else notional * cfg[\"sell\"]\n        exit_fee = notional * cfg[\"sell\"] if spot_side in (\"sell\", \"both\") else 0.0\n        if spot_side == \"sell\":\n            entry_fee = 0.0\n            exit_fee = notional * cfg[\"sell\"]\n        cap_applied = False\n    else:\n        entry_rate = (cfg[\"maker\"] if entry_type == \"maker\" else cfg[\"taker\"]) * disc_mult\n        # Settlement always charges Taker fee\n        exit_rate = (cfg[\"maker\"] if exit_type == \"maker\" else cfg[\"taker\"]) * disc_mult\n\n        entry_fee = notional * entry_rate\n        exit_fee = notional * exit_rate\n        cap_applied = False\n\n        if cat == \"options\" and opt_prem > 0:\n            max_leg_fee = opt_prem * cfg[\"premium_cap\"]\n            if entry_fee > max_leg_fee:\n                entry_fee = max_leg_fee\n                cap_applied = True\n            if exit_fee > max_leg_fee:\n                exit_fee = max_leg_fee\n                cap_applied = True\n\n    total_trading_fee = entry_fee + exit_fee\n    gst = total_trading_fee * GST_RATE\n    grand_total = total_trading_fee + gst\n\n    return {\n        \"category\": cat,\n        \"notional_inr\": round(notional, 2),\n        \"option_premium_inr\": round(opt_prem, 2),\n        \"scalper_discount_pct\": disc,\n        \"cap_applied\": cap_applied,\n        \"entry_fee\": round(entry_fee, 4),\n        \"exit_fee\": round(exit_fee, 4),\n        \"total_trading_fee\": round(total_trading_fee, 4),\n        \"gst_18\": round(gst, 4),\n        \"grand_total_fee\": round(grand_total, 4),\n    }\n\n\ndef init_db():\n    os.makedirs(BACKUP_DIR, exist_ok=True)\n    conn = sqlite3.connect(DB_PATH)\n    cur = conn.cursor()\n    cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS candle_cache (\n            symbol TEXT NOT NULL,\n            resolution TEXT NOT NULL,\n            ts INTEGER NOT NULL,\n            o REAL, h REAL, l REAL, c REAL, v REAL,\n            PRIMARY KEY (symbol, resolution, ts)\n        )\n    \"\"\")\n    cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS fills (\n            id TEXT PRIMARY KEY,\n            created_at TEXT,\n            ts INTEGER,\n            symbol TEXT,\n            side TEXT,\n            size REAL,\n            price REAL,\n            commission REAL,\n            realized_pnl REAL,\n            currency TEXT,\n            raw_json TEXT\n        )\n    \"\"\")\n    cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS wallet_tx (\n            id TEXT PRIMARY KEY,\n            created_at TEXT,\n            ts INTEGER,\n            tx_type TEXT,\n            amount REAL,\n            asset_symbol TEXT,\n            balance REAL,\n            meta_json TEXT\n        )\n    \"\"\")\n    cur.execute(\"\"\"\n        CREATE TABLE IF NOT EXISTS sync_state (\n            key TEXT PRIMARY KEY,\n            value TEXT\n        )\n    \"\"\")\n    conn.commit()\n    conn.close()\n\n\ndef set_state(key, value):\n    conn = sqlite3.connect(DB_PATH)\n    conn.execute(\"INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)\", (key, json.dumps(value)))\n    conn.commit()\n    conn.close()\n\n\ndef get_state(key, default=None):\n    conn = sqlite3.connect(DB_PATH)\n    row = conn.execute(\"SELECT value FROM sync_state WHERE key = ?\", (key,)).fetchone()\n    conn.close()\n    if row:\n        try:\n            return json.loads(row[0])\n        except Exception:\n            return row[0]\n    return default\n\n\ndef load_secrets():\n    if not os.path.exists(SECRETS_PATH):\n        return {\"pin_hash\": \"\", \"pin_salt\": \"\", \"api_key\": \"\", \"api_secret\": \"\"}\n    try:\n        with open(SECRETS_PATH, \"r\", encoding=\"utf-8\") as f:\n            return json.load(f)\n    except Exception:\n        return {\"pin_hash\": \"\", \"pin_salt\": \"\", \"api_key\": \"\", \"api_secret\": \"\"}\n\n\ndef save_secrets(data):\n    with open(SECRETS_PATH, \"w\", encoding=\"utf-8\") as f:\n        json.dump(data, f, ensure_ascii=False, indent=2)\n    try:\n        os.chmod(SECRETS_PATH, 0o600)\n    except Exception:\n        pass\n\n\ndef hash_pin(pin, salt):\n    return hashlib.pbkdf2_hmac(\"sha256\", pin.encode(\"utf-8\"), salt.encode(\"utf-8\"), 100000).hex()\n\n\ndef verify_session(headers):\n    sec = load_secrets()\n    if not sec.get(\"pin_hash\"):\n        return True\n    token = (headers.get(\"X-DSM-Token\") or \"\").strip()\n    if not token or token not in SESSIONS:\n        return False\n    if SESSIONS[token] < time.time():\n        SESSIONS.pop(token, None)\n        return False\n    return True\n\n\ndef create_db_backup():\n    if not os.path.exists(DB_PATH):\n        return None\n    os.makedirs(BACKUP_DIR, exist_ok=True)\n    stamp = datetime.now().strftime(\"%Y%m%d_%H%M%S\")\n    dst = os.path.join(BACKUP_DIR, f\"dsm_prime_{stamp}.db\")\n    shutil.copy2(DB_PATH, dst)\n    files = sorted(\n        [os.path.join(BACKUP_DIR, x) for x in os.listdir(BACKUP_DIR) if x.endswith(\".db\")],\n        reverse=True,\n    )\n    for old in files[7:]:\n        try:\n            os.remove(old)\n        except Exception:\n            pass\n    return os.path.basename(dst)\n\n\ndef ensure_pwa_icons_from_html():\n    \"\"\"Extract embedded golden DSM PNG icon from index.html if assets/icon-*.png are missing.\"\"\"\n    try:\n        assets_dir = os.path.join(BASE_DIR, \"assets\")\n        os.makedirs(assets_dir, exist_ok=True)\n        ic192 = os.path.join(assets_dir, \"icon-192.png\")\n        ic512 = os.path.join(assets_dir, \"icon-512.png\")\n        if os.path.exists(ic192) and os.path.exists(ic512):\n            return\n        idx_path = os.path.join(BASE_DIR, \"index.html\")\n        if not os.path.exists(idx_path):\n            return\n        with open(idx_path, \"r\", encoding=\"utf-8\", errors=\"ignore\") as f:\n            head = f.read(16000)\n        m = re.search(r'data:image/png;base64,([A-Za-z0-9+/=]+)', head)\n        if not m:\n            return\n        raw_png = base64.b64decode(m.group(1))\n        for dst_icon in (ic192, ic512):\n            if not os.path.exists(dst_icon):\n                with open(dst_icon, \"wb\") as out:\n                    out.write(raw_png)\n    except Exception:\n        pass\n\n\ndef load_app_version():\n    idx_path = os.path.join(BASE_DIR, \"index.html\")\n    size_b = os.path.getsize(idx_path) if os.path.exists(idx_path) else 0\n    default_info = {\n        \"version\": 59,\n        \"updated_at\": datetime.now().strftime(\"%d-%m-%Y %H:%M:%S\"),\n        \"note\": \"संस्करण 59 प्रारंभिक पैक\",\n        \"size_bytes\": size_b,\n    }\n    if os.path.exists(APP_VER_PATH):\n        try:\n            with open(APP_VER_PATH, \"r\", encoding=\"utf-8\") as f:\n                data = json.load(f)\n            if isinstance(data, dict):\n                default_info.update(data)\n                default_info[\"size_bytes\"] = size_b\n        except Exception:\n            pass\n    else:\n        try:\n            with open(APP_VER_PATH, \"w\", encoding=\"utf-8\") as f:\n                json.dump(default_info, f, ensure_ascii=False, indent=2)\n        except Exception:\n            pass\n    return default_info\n\n\ndef save_app_version(info):\n    with open(APP_VER_PATH, \"w\", encoding=\"utf-8\") as f:\n        json.dump(info, f, ensure_ascii=False, indent=2)\n\n\ndef list_app_backups():\n    os.makedirs(APP_BACKUP_DIR, exist_ok=True)\n    rows = []\n    for name in sorted(os.listdir(APP_BACKUP_DIR), reverse=True):\n        if not name.endswith(\".html\"):\n            continue\n        fp = os.path.join(APP_BACKUP_DIR, name)\n        try:\n            st = os.stat(fp)\n            rows.append({\n                \"file\": name,\n                \"size_kb\": round(st.st_size / 1024.0, 1),\n                \"time\": datetime.fromtimestamp(st.st_mtime).strftime(\"%d-%m-%Y %H:%M:%S\"),\n            })\n        except Exception:\n            pass\n    return rows[:10]\n\n\ndef perform_system_update(new_html_content, note=\"\"):\n    content = str(new_html_content or \"\")\n    low = content.lower()\n    if len(content) < 20000 or \"<html\" not in low or \"</html>\" not in low:\n        raise ValueError(\"अमान्य एचटीएमएल फाइल — फाइल अधूरी या खाली है\")\n    os.makedirs(APP_BACKUP_DIR, exist_ok=True)\n    cur_ver = load_app_version()\n    old_v = int(cur_ver.get(\"version\", 59))\n    idx_path = os.path.join(BASE_DIR, \"index.html\")\n    bkp_name = None\n    if os.path.exists(idx_path):\n        stamp = datetime.now().strftime(\"%Y%m%d_%H%M%S\")\n        bkp_name = f\"index_v{old_v}_{stamp}.html\"\n        shutil.copy2(idx_path, os.path.join(APP_BACKUP_DIR, bkp_name))\n        # Retain latest 10 backups\n        all_bk = sorted([x for x in os.listdir(APP_BACKUP_DIR) if x.endswith(\".html\")], reverse=True)\n        for old_f in all_bk[10:]:\n            try:\n                os.remove(os.path.join(APP_BACKUP_DIR, old_f))\n            except Exception:\n                pass\n    tmp_path = os.path.join(BASE_DIR, \"index.html.tmp\")\n    with open(tmp_path, \"w\", encoding=\"utf-8\") as f:\n        f.write(content)\n    os.replace(tmp_path, idx_path)\n    ensure_pwa_icons_from_html()\n    new_info = {\n        \"version\": old_v + 1,\n        \"updated_at\": datetime.now().strftime(\"%d-%m-%Y %H:%M:%S\"),\n        \"note\": (note or \"1-क्लिक सिस्टम अपडेट\").strip()[:140],\n        \"size_bytes\": os.path.getsize(idx_path),\n    }\n    save_app_version(new_info)\n    return {\n        \"ok\": True,\n        \"version\": new_info[\"version\"],\n        \"updated_at\": new_info[\"updated_at\"],\n        \"backup_file\": bkp_name,\n        \"backups\": list_app_backups(),\n        \"message\": f\"संस्करण {new_info['version']} सफलतापूर्वक लागू हो गया (पुराना बैकअप सुरक्षित है)\",\n    }\n\n\ndef perform_system_rollback(backup_file=\"\"):\n    os.makedirs(APP_BACKUP_DIR, exist_ok=True)\n    bks = list_app_backups()\n    if not bks:\n        raise ValueError(\"वापस लाने के लिए कोई पुराना बैकअप मौजूद नहीं है\")\n    target = os.path.basename((backup_file or \"\").strip()) or bks[0][\"file\"]\n    src_path = os.path.join(APP_BACKUP_DIR, target)\n    if not os.path.isfile(src_path):\n        raise ValueError(\"चुना गया बैकअप नहीं मिला\")\n    idx_path = os.path.join(BASE_DIR, \"index.html\")\n    tmp_path = os.path.join(BASE_DIR, \"index.html.tmp\")\n    shutil.copy2(src_path, tmp_path)\n    os.replace(tmp_path, idx_path)\n    cur_ver = load_app_version()\n    new_v = int(cur_ver.get(\"version\", 59)) + 1\n    new_info = {\n        \"version\": new_v,\n        \"updated_at\": datetime.now().strftime(\"%d-%m-%Y %H:%M:%S\"),\n        \"note\": f\"रोलबैक वापसी: {target}\",\n        \"size_bytes\": os.path.getsize(idx_path),\n    }\n    save_app_version(new_info)\n    return {\n        \"ok\": True,\n        \"version\": new_v,\n        \"restored_from\": target,\n        \"updated_at\": new_info[\"updated_at\"],\n        \"backups\": list_app_backups(),\n        \"message\": f\"पिछला सुरक्षित वर्ज़न ({target}) सफलतापूर्वक वापस आ गया\",\n    }\n\n\ndef http_get_json(url, headers=None, timeout=15):\n    req_headers = {\"User-Agent\": \"DSM-Prime-VPS/3.0\", \"Accept\": \"application/json\"}\n    if headers:\n        req_headers.update(headers)\n    req = urllib.request.Request(url, headers=req_headers, method=\"GET\")\n    with urllib.request.urlopen(req, timeout=timeout) as resp:\n        return json.loads(resp.read().decode(\"utf-8\"))\n\n\ndef delta_signed_get(api_key, api_secret, path, params=None, retries=4):\n    query_str = \"\"\n    if params:\n        clean = {k: v for k, v in params.items() if v is not None and v != \"\"}\n        if clean:\n            query_str = \"?\" + urllib.parse.urlencode(clean)\n    url = DELTA_BASE + path + query_str\n    for attempt in range(retries):\n        ts = str(int(time.time()))\n        sig_payload = \"GET\" + ts + path + query_str\n        signature = hmac.new(api_secret.encode(\"utf-8\"), sig_payload.encode(\"utf-8\"), hashlib.sha256).hexdigest()\n        headers = {\n            \"api-key\": api_key,\n            \"timestamp\": ts,\n            \"signature\": signature,\n            \"Content-Type\": \"application/json\",\n            \"User-Agent\": \"DSM-Prime-VPS/3.0\",\n        }\n        try:\n            return http_get_json(url, headers=headers, timeout=20)\n        except urllib.error.HTTPError as e:\n            body = \"\"\n            try:\n                body = e.read().decode(\"utf-8\", errors=\"ignore\")\n            except Exception:\n                pass\n            if e.code == 429 and attempt < retries - 1:\n                time.sleep(2.5 * (attempt + 1))\n                continue\n            raise RuntimeError(f\"HTTP {e.code}: {body[:240]}\")\n        except Exception as e:\n            if attempt < retries - 1:\n                time.sleep(1.5 * (attempt + 1))\n                continue\n            raise RuntimeError(str(e))\n    raise RuntimeError(\"अधिकतम प्रयास पूरे हो गए\")\n\n\ndef aggregate_candles(candles, target_res):\n    \"\"\"\n    Smart aggregation when Delta API does not directly serve 12h, 2w, or 1M:\n    - 12h: groups 6h candles into 43200s buckets\n    - 2w: groups 1w candles into 1209600s buckets\n    - 1M: groups 1d candles by UTC calendar (year, month)\n    \"\"\"\n    if not candles:\n        return []\n    ordered = sorted(candles, key=lambda x: x[\"ts\"])\n    buckets = {}\n    for c in ordered:\n        ts = c[\"ts\"]\n        if target_res == \"12h\":\n            key = (ts // 43200) * 43200\n        elif target_res == \"2w\":\n            key = (ts // 1209600) * 1209600\n        elif target_res == \"1M\":\n            dt = datetime.fromtimestamp(ts, tz=timezone.utc)\n            key = int(datetime(dt.year, dt.month, 1, tzinfo=timezone.utc).timestamp())\n        else:\n            key = ts\n\n        if key not in buckets:\n            buckets[key] = {\n                \"ts\": key,\n                \"o\": c[\"o\"],\n                \"h\": c[\"h\"],\n                \"l\": c[\"l\"],\n                \"c\": c[\"c\"],\n                \"v\": c.get(\"v\", 0.0),\n            }\n        else:\n            b = buckets[key]\n            b[\"h\"] = max(b[\"h\"], c[\"h\"])\n            b[\"l\"] = min(b[\"l\"], c[\"l\"])\n            b[\"c\"] = c[\"c\"]\n            b[\"v\"] += c.get(\"v\", 0.0)\n\n    return [buckets[k] for k in sorted(buckets.keys())]\n\n\ndef calc_supertrend(candles, period=100, multiplier=1.0):\n    n = len(candles)\n    if n < 5:\n        return {\n            \"trend\": \"अस्पष्ट\",\n            \"dir\": 0,\n            \"signal\": \"कम डेटा\",\n            \"supertrend\": 0.0,\n            \"close\": round(candles[-1][\"c\"], 2) if n else 0.0,\n            \"breakout\": \"कोई नहीं\",\n            \"change_pct\": 0.0,\n            \"candles_used\": n,\n        }\n\n    eff_period = min(period, max(3, n - 2))\n    trs = []\n    for i in range(n):\n        h, l = candles[i][\"h\"], candles[i][\"l\"]\n        if i == 0:\n            tr = h - l\n        else:\n            pc = candles[i - 1][\"c\"]\n            tr = max(h - l, abs(h - pc), abs(l - pc))\n        trs.append(tr)\n\n    atr = [0.0] * n\n    atr[eff_period - 1] = sum(trs[:eff_period]) / eff_period\n    for i in range(eff_period, n):\n        atr[i] = (atr[i - 1] * (eff_period - 1) + trs[i]) / eff_period\n\n    upper = [0.0] * n\n    lower = [0.0] * n\n    st = [0.0] * n\n    direction = [1] * n\n\n    for i in range(eff_period - 1, n):\n        hl2 = (candles[i][\"h\"] + candles[i][\"l\"]) / 2.0\n        bu = hl2 + multiplier * atr[i]\n        bl = hl2 - multiplier * atr[i]\n        if i == eff_period - 1:\n            upper[i] = bu\n            lower[i] = bl\n            direction[i] = 1 if candles[i][\"c\"] >= hl2 else -1\n            st[i] = lower[i] if direction[i] == 1 else upper[i]\n        else:\n            pc = candles[i - 1][\"c\"]\n            upper[i] = bu if (bu < upper[i - 1] or pc > upper[i - 1]) else upper[i - 1]\n            lower[i] = bl if (bl > lower[i - 1] or pc < lower[i - 1]) else lower[i - 1]\n            if direction[i - 1] == 1:\n                direction[i] = -1 if candles[i][\"c\"] < lower[i] else 1\n            else:\n                direction[i] = 1 if candles[i][\"c\"] > upper[i] else -1\n            st[i] = lower[i] if direction[i] == 1 else upper[i]\n\n    last_dir = direction[-1]\n    prev_dir = direction[-2] if n >= 2 else last_dir\n    trend_label = \"तेज़ी\" if last_dir == 1 else \"मंदी\"\n    if last_dir == 1 and prev_dir == -1:\n        signal_label = \"ताज़ा खरीद सिग्नल\"\n    elif last_dir == -1 and prev_dir == 1:\n        signal_label = \"ताज़ा बिक्री सिग्नल\"\n    else:\n        signal_label = \"तेज़ी जारी\" if last_dir == 1 else \"मंदी जारी\"\n\n    lookback = candles[max(0, n - 21): n - 1]\n    last_close = candles[-1][\"c\"]\n    prev_close = candles[-2][\"c\"] if n >= 2 else last_close\n    breakout = \"दायरे में\"\n    if lookback:\n        if last_close > max(x[\"h\"] for x in lookback):\n            breakout = \"ऊपर ब्रेकआउट\"\n        elif last_close < min(x[\"l\"] for x in lookback):\n            breakout = \"नीचे ब्रेकडाउन\"\n\n    chg = ((last_close - prev_close) / prev_close * 100.0) if prev_close else 0.0\n    return {\n        \"trend\": trend_label,\n        \"dir\": last_dir,\n        \"signal\": signal_label,\n        \"supertrend\": round(st[-1], 2),\n        \"close\": round(last_close, 2),\n        \"breakout\": breakout,\n        \"change_pct\": round(chg, 3),\n        \"candles_used\": n,\n    }\n\n\ndef fetch_raw_candles(symbol, res, sec, bars_needed=210):\n    now = int(time.time())\n    start = now - sec * bars_needed\n    conn = sqlite3.connect(DB_PATH)\n    cached_rows = conn.execute(\n        \"SELECT ts, o, h, l, c, v FROM candle_cache WHERE symbol=? AND resolution=? ORDER BY ts DESC LIMIT ?\",\n        (symbol, res, bars_needed + 20),\n    ).fetchall()\n    conn.close()\n\n    fetch_start = max(start, cached_rows[0][0] - sec * 3) if cached_rows else start\n    url = f\"{DELTA_BASE}/v2/history/candles?\" + urllib.parse.urlencode({\n        \"symbol\": symbol, \"resolution\": res, \"start\": fetch_start, \"end\": now\n    })\n    try:\n        data = http_get_json(url, timeout=12)\n        items = data.get(\"result\", []) or []\n        if items:\n            conn = sqlite3.connect(DB_PATH)\n            for it in items:\n                conn.execute(\n                    \"INSERT OR REPLACE INTO candle_cache (symbol, resolution, ts, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)\",\n                    (\n                        symbol, res, int(it.get(\"time\", 0)),\n                        float(it.get(\"open\", 0)), float(it.get(\"high\", 0)),\n                        float(it.get(\"low\", 0)), float(it.get(\"close\", 0)),\n                        float(it.get(\"volume\", 0) or 0),\n                    ),\n                )\n            conn.commit()\n            rows = conn.execute(\n                \"SELECT ts, o, h, l, c, v FROM candle_cache WHERE symbol=? AND resolution=? ORDER BY ts DESC LIMIT ?\",\n                (symbol, res, bars_needed + 20),\n            ).fetchall()\n            conn.close()\n            return [{\"ts\": r[0], \"o\": r[1], \"h\": r[2], \"l\": r[3], \"c\": r[4], \"v\": r[5]} for r in reversed(rows)], \"लाइव\"\n    except Exception:\n        pass\n\n    if cached_rows:\n        return [{\"ts\": r[0], \"o\": r[1], \"h\": r[2], \"l\": r[3], \"c\": r[4], \"v\": r[5]} for r in reversed(cached_rows)], \"कैश\"\n    return [], \"खाली\"\n\n\ndef fetch_timeframe(symbol, res, sec, label, fallback_base):\n    candles, source = fetch_raw_candles(symbol, res, sec, bars_needed=210)\n    if len(candles) < 5 and fallback_base:\n        base_sec = {\"6h\": 21600, \"1w\": 604800, \"1d\": 86400}[fallback_base]\n        base_bars = {\"6h\": 420, \"1w\": 260, \"1d\": 1100}[fallback_base]\n        base_candles, base_src = fetch_raw_candles(symbol, fallback_base, base_sec, bars_needed=base_bars)\n        if base_candles:\n            candles = aggregate_candles(base_candles, res)\n            source = \"संयोजित\" if base_src != \"खाली\" else \"कैश\"\n\n    if not candles:\n        return {\"resolution\": res, \"label\": label, \"error\": \"डेटा उपलब्ध नहीं\", \"source\": \"त्रुटि\"}\n\n    analysis = calc_supertrend(candles, period=100, multiplier=1.0)\n    analysis.update({\"resolution\": res, \"label\": label, \"source\": source})\n    return analysis\n\n\ndef parallel_scan(symbol):\n    \"\"\"\n    Scan all 14 timeframes in two polite parallel batches (max 5 workers) to respect Delta rate limits.\n    \"\"\"\n    t0 = time.time()\n    results = {}\n    with ThreadPoolExecutor(max_workers=5) as ex:\n        fut_map = {\n            ex.submit(fetch_timeframe, symbol, res, sec, label, fb): res\n            for res, sec, label, fb in TIMEFRAMES\n        }\n        for fut in as_completed(fut_map):\n            res = fut_map[fut]\n            try:\n                results[res] = fut.result()\n            except Exception as e:\n                results[res] = {\"resolution\": res, \"error\": str(e), \"source\": \"त्रुटि\"}\n\n    ordered = [results[res] for res, _, _, _ in TIMEFRAMES if res in results]\n    return {\n        \"symbol\": symbol,\n        \"elapsed_ms\": int((time.time() - t0) * 1000),\n        \"bullish_count\": sum(1 for r in ordered if r.get(\"dir\") == 1),\n        \"bearish_count\": sum(1 for r in ordered if r.get(\"dir\") == -1),\n        \"total\": len(ordered),\n        \"timeframes\": ordered,\n        \"scanned_at\": datetime.now().strftime(\"%d-%m-%Y %H:%M:%S\"),\n    }\n\n\ndef parse_iso_ts(val):\n    if not val:\n        return int(time.time())\n    if isinstance(val, (int, float)):\n        return int(val / 1e6) if val > 1e12 else int(val)\n    try:\n        return int(datetime.fromisoformat(str(val).replace(\"Z\", \"+00:00\")).timestamp())\n    except Exception:\n        return int(time.time())\n\n\ndef sync_delta_history(api_key, api_secret, start_date_str=None, reset_cursor=False):\n    start_us = None\n    if start_date_str:\n        try:\n            dt = datetime.strptime(start_date_str, \"%Y-%m-%d\").replace(tzinfo=timezone.utc)\n            start_us = int(dt.timestamp() * 1_000_000)\n        except Exception:\n            start_us = None\n\n    conn = sqlite3.connect(DB_PATH)\n    fills_added = 0\n    wallet_added = 0\n    pages_fetched = 0\n\n    after = None if reset_cursor else get_state(\"fills_cursor\", None)\n    for _ in range(150):\n        params = {\"page_size\": 50}\n        if after:\n            params[\"after\"] = after\n        if start_us:\n            params[\"start_time\"] = start_us\n        resp = delta_signed_get(api_key, api_secret, \"/v2/fills\", params=params)\n        items = resp.get(\"result\", []) or []\n        pages_fetched += 1\n        for it in items:\n            fid = str(it.get(\"id\", \"\"))\n            if not fid:\n                continue\n            created = str(it.get(\"created_at\", \"\"))\n            ts = parse_iso_ts(created)\n            prod = it.get(\"product\") or {}\n            sym = it.get(\"product_symbol\") or prod.get(\"symbol\") or str(it.get(\"product_id\", \"\"))\n            meta = it.get(\"meta_data\") or {}\n            cur = conn.execute(\n                \"\"\"INSERT OR IGNORE INTO fills\n                   (id, created_at, ts, symbol, side, size, price, commission, realized_pnl, currency, raw_json)\n                   VALUES (?,?,?,?,?,?,?,?,?,?,?)\"\"\",\n                (\n                    fid, created, ts, sym, str(it.get(\"side\", \"\")),\n                    float(it.get(\"size\", 0) or 0), float(it.get(\"price\", 0) or 0),\n                    float(it.get(\"commission\", 0) or 0),\n                    float(it.get(\"realized_pnl\", meta.get(\"realized_pnl\", 0)) or 0),\n                    str(it.get(\"settling_asset_symbol\") or \"USD\"), json.dumps(it),\n                ),\n            )\n            if cur.rowcount > 0:\n                fills_added += 1\n        conn.commit()\n        next_after = (resp.get(\"meta\") or {}).get(\"after\")\n        set_state(\"fills_cursor\", next_after)\n        if not next_after or not items:\n            set_state(\"fills_cursor\", None)\n            break\n        after = next_after\n        time.sleep(0.25)\n\n    w_after = None if reset_cursor else get_state(\"wallet_cursor\", None)\n    for _ in range(150):\n        params = {\"page_size\": 50}\n        if w_after:\n            params[\"after\"] = w_after\n        resp = delta_signed_get(api_key, api_secret, \"/v2/wallet/transactions\", params=params)\n        items = resp.get(\"result\", []) or []\n        pages_fetched += 1\n        for it in items:\n            wid = str(it.get(\"id\") or it.get(\"uuid\") or \"\")\n            if not wid:\n                continue\n            created = str(it.get(\"created_at\", \"\"))\n            ts = parse_iso_ts(created)\n            cur = conn.execute(\n                \"\"\"INSERT OR IGNORE INTO wallet_tx\n                   (id, created_at, ts, tx_type, amount, asset_symbol, balance, meta_json)\n                   VALUES (?,?,?,?,?,?,?,?)\"\"\",\n                (\n                    wid, created, ts, str(it.get(\"transaction_type\", \"\")),\n                    float(it.get(\"amount\", 0) or 0), str(it.get(\"asset_symbol\") or \"USD\"),\n                    float(it.get(\"balance\", 0) or 0), json.dumps(it.get(\"meta_data\") or {}),\n                ),\n            )\n            if cur.rowcount > 0:\n                wallet_added += 1\n        conn.commit()\n        next_after = (resp.get(\"meta\") or {}).get(\"after\")\n        set_state(\"wallet_cursor\", next_after)\n        if not next_after or not items:\n            set_state(\"wallet_cursor\", None)\n            break\n        w_after = next_after\n        time.sleep(0.25)\n\n    balances = []\n    try:\n        balances = delta_signed_get(api_key, api_secret, \"/v2/wallet/balances\").get(\"result\", []) or []\n        set_state(\"latest_balances\", balances)\n    except Exception:\n        balances = get_state(\"latest_balances\", [])\n\n    set_state(\"last_sync_at\", datetime.now().strftime(\"%d-%m-%Y %H:%M:%S\"))\n    total_fills = conn.execute(\"SELECT COUNT(*) FROM fills\").fetchone()[0]\n    total_wallet = conn.execute(\"SELECT COUNT(*) FROM wallet_tx\").fetchone()[0]\n    conn.close()\n    backup_name = create_db_backup()\n\n    return {\n        \"ok\": True,\n        \"fills_added\": fills_added,\n        \"wallet_added\": wallet_added,\n        \"total_fills\": total_fills,\n        \"total_wallet\": total_wallet,\n        \"pages_fetched\": pages_fetched,\n        \"balances\": balances,\n        \"last_sync_at\": get_state(\"last_sync_at\"),\n        \"backup\": backup_name,\n    }\n\n\ndef get_history_payload():\n    conn = sqlite3.connect(DB_PATH)\n    fills = conn.execute(\n        \"SELECT id, created_at, ts, symbol, side, size, price, commission, realized_pnl, currency FROM fills ORDER BY ts DESC LIMIT 10000\"\n    ).fetchall()\n    wtx = conn.execute(\n        \"SELECT id, created_at, ts, tx_type, amount, asset_symbol, balance FROM wallet_tx ORDER BY ts DESC LIMIT 10000\"\n    ).fetchall()\n    conn.close()\n    return {\n        \"fills\": [\n            {\n                \"id\": r[0], \"created_at\": r[1], \"ts\": r[2], \"symbol\": r[3],\n                \"side\": r[4], \"size\": r[5], \"price\": r[6], \"commission\": r[7],\n                \"realized_pnl\": r[8], \"currency\": r[9],\n            }\n            for r in fills\n        ],\n        \"wallet_tx\": [\n            {\n                \"id\": r[0], \"created_at\": r[1], \"ts\": r[2], \"tx_type\": r[3],\n                \"amount\": r[4], \"asset_symbol\": r[5], \"balance\": r[6],\n            }\n            for r in wtx\n        ],\n        \"balances\": get_state(\"latest_balances\", []),\n        \"last_sync_at\": get_state(\"last_sync_at\", \"अभी तक नहीं\"),\n    }\n\n\nclass DSMVPSHandler(BaseHTTPRequestHandler):\n    def log_message(self, fmt, *args):\n        pass\n\n    def send_json(self, obj, status=200):\n        raw = json.dumps(obj, ensure_ascii=False).encode(\"utf-8\")\n        self.send_response(status)\n        self.send_header(\"Content-Type\", \"application/json; charset=utf-8\")\n        self.send_header(\"Access-Control-Allow-Origin\", \"*\")\n        self.send_header(\"Access-Control-Allow-Headers\", \"Content-Type, X-DSM-Token\")\n        self.send_header(\"Access-Control-Allow-Methods\", \"GET, POST, OPTIONS\")\n        self.send_header(\"Cache-Control\", \"no-store\")\n        self.send_header(\"Content-Length\", str(len(raw)))\n        self.end_headers()\n        self.wfile.write(raw)\n\n    def do_OPTIONS(self):\n        self.send_response(204)\n        self.send_header(\"Access-Control-Allow-Origin\", \"*\")\n        self.send_header(\"Access-Control-Allow-Headers\", \"Content-Type, X-DSM-Token\")\n        self.send_header(\"Access-Control-Allow-Methods\", \"GET, POST, OPTIONS\")\n        self.end_headers()\n\n    def do_GET(self):\n        parsed = urllib.parse.urlparse(self.path)\n        qs = urllib.parse.parse_qs(parsed.query)\n\n        if parsed.path in (\"/api/download/server\", \"/api/download/install\"):\n            dl_name = \"dsm_vps_server.py\" if parsed.path.endswith(\"/server\") else \"install_vps.sh\"\n            dl_path = os.path.join(BASE_DIR, dl_name)\n            if os.path.exists(dl_path):\n                with open(dl_path, \"rb\") as f:\n                    data = f.read()\n                self.send_response(200)\n                self.send_header(\"Content-Type\", \"application/octet-stream\")\n                self.send_header(\"Content-Disposition\", f'attachment; filename=\"{dl_name}\"')\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n            else:\n                self.send_json({\"error\": \"फाइल नहीं मिली\"}, 404)\n            return\n\n        # Serve root static files and modular /styles/, /js/, /assets/ files safely with Gzip compression\n        req_path = parsed.path\n        static_fpath = None\n        static_mime = None\n        if req_path in STATIC_MIME:\n            fname, static_mime = STATIC_MIME[req_path]\n            static_fpath = os.path.join(BASE_DIR, fname)\n        elif \"/\" not in req_path.lstrip(\"/\") and req_path.lower().endswith((\".css\", \".js\", \".png\", \".json\", \".svg\")):\n            cand_root = os.path.realpath(os.path.join(BASE_DIR, req_path.lstrip(\"/\")))\n            if cand_root.startswith(os.path.realpath(BASE_DIR) + os.sep) and os.path.isfile(cand_root):\n                static_fpath = cand_root\n                ext_r = os.path.splitext(cand_root)[1].lower()\n                static_mime = {\n                    \".css\": \"text/css; charset=utf-8\",\n                    \".js\": \"application/javascript; charset=utf-8\",\n                    \".png\": \"image/png\",\n                    \".json\": \"application/manifest+json; charset=utf-8\",\n                    \".svg\": \"image/svg+xml\",\n                }.get(ext_r, \"application/octet-stream\")\n        elif req_path.startswith((\"/styles/\", \"/js/\", \"/assets/\")):\n            parts = req_path.lstrip(\"/\").split(\"/\", 1)\n            folder = parts[0]\n            rel_sub = parts[1] if len(parts) > 1 else \"\"\n            folder_real = os.path.realpath(os.path.join(BASE_DIR, folder))\n            cand = os.path.realpath(os.path.join(folder_real, rel_sub))\n            if cand.startswith(folder_real + os.sep) and os.path.isfile(cand):\n                static_fpath = cand\n                ext = os.path.splitext(cand)[1].lower()\n                static_mime = {\n                    \".css\": \"text/css; charset=utf-8\",\n                    \".js\": \"application/javascript; charset=utf-8\",\n                    \".html\": \"text/html; charset=utf-8\",\n                    \".png\": \"image/png\",\n                    \".json\": \"application/manifest+json; charset=utf-8\",\n                    \".svg\": \"image/svg+xml\",\n                }.get(ext, \"application/octet-stream\")\n\n        if static_fpath is not None:\n            if os.path.exists(static_fpath):\n                with open(static_fpath, \"rb\") as f:\n                    data = f.read()\n                compressible = static_mime.startswith((\"text/\", \"application/javascript\", \"application/manifest\", \"image/svg\"))\n                accept_enc = self.headers.get(\"Accept-Encoding\", \"\")\n                use_gz = compressible and (\"gzip\" in accept_enc) and len(data) > 1024\n                if use_gz:\n                    data = gzip.compress(data, compresslevel=6)\n                self.send_response(200)\n                self.send_header(\"Content-Type\", static_mime)\n                if use_gz:\n                    self.send_header(\"Content-Encoding\", \"gzip\")\n                    self.send_header(\"Vary\", \"Accept-Encoding\")\n                if req_path == \"/sw.js\":\n                    self.send_header(\"Service-Worker-Allowed\", \"/\")\n                    self.send_header(\"Cache-Control\", \"no-cache\")\n                elif req_path.startswith(\"/assets/\"):\n                    self.send_header(\"Cache-Control\", \"public, max-age=604800\")\n                else:\n                    self.send_header(\"Cache-Control\", \"no-cache\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n            else:\n                self.send_json({\"error\": \"फाइल नहीं मिली\"}, 404)\n            return\n\n        if parsed.path == \"/api/health\":\n            sec = load_secrets()\n            ver = load_app_version()\n            self.send_json({\n                \"ok\": True,\n                \"server\": \"DSM-Prime-Modular-VPS-v59\",\n                \"port\": PORT,\n                \"app_version\": ver.get(\"version\", 59),\n                \"updated_at\": ver.get(\"updated_at\", \"\"),\n                \"timeframes_count\": len(TIMEFRAMES),\n                \"pin_enabled\": bool(sec.get(\"pin_hash\")),\n                \"keys_saved\": bool(sec.get(\"api_key\") and sec.get(\"api_secret\")),\n            })\n            return\n\n        if parsed.path == \"/api/app-version\":\n            ver = load_app_version()\n            ver[\"ok\"] = True\n            ver[\"backups\"] = list_app_backups()\n            self.send_json(ver)\n            return\n\n        if not verify_session(self.headers):\n            self.send_json({\"ok\": False, \"auth_required\": True, \"error\": \"कृपया अपना निजी पिन डालकर लॉगिन करें\"}, 401)\n            return\n\n        if parsed.path == \"/api/my-ip\":\n            for svc in (\"https://api.ipify.org?format=json\", \"https://ifconfig.me/all.json\"):\n                try:\n                    data = http_get_json(svc, timeout=6)\n                    ip = data.get(\"ip\") or data.get(\"ip_addr\")\n                    if ip:\n                        self.send_json({\"ok\": True, \"ip\": ip})\n                        return\n                except Exception:\n                    continue\n            self.send_json({\"ok\": False, \"ip\": \"उपलब्ध नहीं\"})\n            return\n\n        if parsed.path == \"/api/scan\":\n            sym = (qs.get(\"symbol\", [\"BTCUSD\"])[0] or \"BTCUSD\").upper()\n            self.send_json(parallel_scan(sym))\n            return\n\n        if parsed.path == \"/api/options\":\n            asset = (qs.get(\"asset\", [\"BTC\"])[0] or \"BTC\").upper()\n            exp = qs.get(\"expiry\", [datetime.now().strftime(\"%d-%m-%Y\")])[0]\n            try:\n                url = f\"{DELTA_BASE}/v2/tickers?\" + urllib.parse.urlencode({\n                    \"contract_types\": \"call_options,put_options\",\n                    \"underlying_asset_symbols\": asset,\n                    \"expiry_date\": exp,\n                })\n                rows = http_get_json(url, timeout=12).get(\"result\", []) or []\n                rows.sort(key=lambda x: float(x.get(\"volume\", 0) or 0), reverse=True)\n                self.send_json({\"ok\": True, \"expiry\": exp, \"options\": rows[:16]})\n            except Exception as e:\n                self.send_json({\"ok\": False, \"error\": str(e), \"options\": []})\n            return\n\n        if parsed.path == \"/api/history\":\n            self.send_json(get_history_payload())\n            return\n\n        self.send_json({\"error\": \"अमान्य रास्ता\"}, 404)\n\n    def do_POST(self):\n        parsed = urllib.parse.urlparse(self.path)\n        length = int(self.headers.get(\"Content-Length\", \"0\"))\n        body = self.rfile.read(length).decode(\"utf-8\") if length > 0 else \"{}\"\n        try:\n            payload = json.loads(body)\n        except Exception:\n            payload = {}\n\n        if parsed.path == \"/api/login\":\n            pin = str(payload.get(\"pin\") or \"\").strip()\n            sec = load_secrets()\n            if not sec.get(\"pin_hash\"):\n                token = secrets.token_hex(24)\n                SESSIONS[token] = time.time() + SESSION_TTL\n                self.send_json({\"ok\": True, \"token\": token})\n                return\n            if hash_pin(pin, sec.get(\"pin_salt\", \"\")) == sec.get(\"pin_hash\"):\n                token = secrets.token_hex(24)\n                SESSIONS[token] = time.time() + SESSION_TTL\n                self.send_json({\"ok\": True, \"token\": token})\n            else:\n                self.send_json({\"ok\": False, \"error\": \"गलत पिन दर्ज किया गया\"}, 401)\n            return\n\n        if not verify_session(self.headers):\n            self.send_json({\"ok\": False, \"auth_required\": True, \"error\": \"कृपया पहले लॉगिन करें\"}, 401)\n            return\n\n        if parsed.path == \"/api/calc-fees\":\n            res = calculate_exact_delta_fees(\n                category=payload.get(\"category\", \"futures\"),\n                notional_inr=payload.get(\"notional_inr\", 0),\n                entry_type=payload.get(\"entry_type\", \"taker\"),\n                exit_type=payload.get(\"exit_type\", \"taker\"),\n                option_premium_inr=payload.get(\"option_premium_inr\", 0),\n                scalper_discount_pct=payload.get(\"scalper_discount_pct\", 0),\n                spot_side=payload.get(\"spot_side\", \"both\"),\n            )\n            self.send_json({\"ok\": True, \"result\": res})\n            return\n\n        if parsed.path == \"/api/set-pin\":\n            new_pin = str(payload.get(\"pin\") or \"\").strip()\n            if len(new_pin) < 4:\n                self.send_json({\"ok\": False, \"error\": \"पिन कम से कम 4 अंकों का होना चाहिए\"}, 400)\n                return\n            sec = load_secrets()\n            salt = secrets.token_hex(16)\n            sec[\"pin_salt\"] = salt\n            sec[\"pin_hash\"] = hash_pin(new_pin, salt)\n            save_secrets(sec)\n            token = secrets.token_hex(24)\n            SESSIONS[token] = time.time() + SESSION_TTL\n            self.send_json({\"ok\": True, \"token\": token, \"message\": \"निजी पिन सुरक्षित सेव हो गया\"})\n            return\n\n        if parsed.path == \"/api/save-keys\":\n            api_key = str(payload.get(\"api_key\") or \"\").strip()\n            api_secret = str(payload.get(\"api_secret\") or \"\").strip()\n            if not api_key or not api_secret:\n                self.send_json({\"ok\": False, \"error\": \"एपीआई कुंजी और सीक्रेट कुंजी दोनों भरें\"}, 400)\n                return\n            sec = load_secrets()\n            sec[\"api_key\"] = api_key\n            sec[\"api_secret\"] = api_secret\n            save_secrets(sec)\n            self.send_json({\"ok\": True, \"message\": \"एपीआई कुंजियां वीपीएस लॉक वॉल्ट में सुरक्षित सेव हो गईं\"})\n            return\n\n        if parsed.path == \"/api/sync\":\n            sec = load_secrets()\n            api_key = (payload.get(\"api_key\") or \"\").strip() or sec.get(\"api_key\", \"\")\n            api_secret = (payload.get(\"api_secret\") or \"\").strip() or sec.get(\"api_secret\", \"\")\n            start_date = (payload.get(\"start_date\") or \"\").strip()\n            reset_cursor = bool(payload.get(\"reset_cursor\", False))\n            if not api_key or not api_secret:\n                self.send_json({\"ok\": False, \"error\": \"पहले रीड-ओनली एपीआई कुंजी और सीक्रेट कुंजी सेव करें\"}, 400)\n                return\n            try:\n                res = sync_delta_history(api_key, api_secret, start_date, reset_cursor)\n                self.send_json(res)\n            except Exception as e:\n                self.send_json({\"ok\": False, \"error\": str(e)}, 500)\n            return\n\n        if parsed.path == \"/api/system-update\":\n            try:\n                res = perform_system_update(\n                    new_html_content=payload.get(\"content\", \"\"),\n                    note=payload.get(\"note\", \"\"),\n                )\n                self.send_json(res)\n            except ValueError as ve:\n                self.send_json({\"ok\": False, \"error\": str(ve)}, 400)\n            except Exception as e:\n                self.send_json({\"ok\": False, \"error\": str(e)}, 500)\n            return\n\n        if parsed.path == \"/api/system-rollback\":\n            try:\n                res = perform_system_rollback(backup_file=payload.get(\"backup_file\", \"\"))\n                self.send_json(res)\n            except ValueError as ve:\n                self.send_json({\"ok\": False, \"error\": str(ve)}, 400)\n            except Exception as e:\n                self.send_json({\"ok\": False, \"error\": str(e)}, 500)\n            return\n\n        if parsed.path == \"/api/backup\":\n            bname = create_db_backup()\n            self.send_json({\"ok\": True, \"backup\": bname})\n            return\n\n        self.send_json({\"error\": \"अमान्य पोस्ट रास्ता\"}, 404)\n\n\nif __name__ == \"__main__\":\n    init_db()\n    ensure_pwa_icons_from_html()\n    print(f\"DSM PRIME Cloud VPS v3 सर्वर चालू है: http://0.0.0.0:{PORT}\")\n    server = ThreadingHTTPServer((\"0.0.0.0\", PORT), DSMVPSHandler)\n    try:\n        server.serve_forever()\n    except KeyboardInterrupt:\n        print(\"\\nसर्वर बंद किया गया।\")\n"}, "install": {"name": "install_vps.sh", "mime": "text/x-shellscript", "content": "#!/usr/bin/env bash\n# ==============================================================================\n# डीएसएम प्राइम एक्सचेंज इंडिया — उबुंटू 24.04 मॉड्यूलर क्लाउड वीपीएस इंस्टॉलर\n# 1 जीबी रैम के लिए 2 जीबी स्वैप + 24x7 ऑटो-रीस्टार्ट + क्लाउडफ्लेयर एचटीटीपीएस\n# ==============================================================================\nset -e\n\nAPP_DIR=\"/opt/dsm-prime\"\nPORT=\"${DSM_PORT:-8787}\"\nSCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n\necho \"============================================================\"\necho \"  डीएसएम प्राइम मॉड्यूलर क्लाउड वीपीएस सेटअप शुरू हो रहा है\"\necho \"============================================================\"\n\n# 1. 1 जीबी रैम वाले वीपीएस पर 2 जीबी स्वैप मेमोरी बनाना\nif [ ! -f /swapfile ] && [ \"$(free -m | awk '/^Swap:/{print $2}')\" -lt 1024 ]; then\n  echo \"[1/6] 2 जीबी स्वैप मेमोरी बनाई जा रही है...\"\n  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048\n  chmod 600 /swapfile\n  mkswap /swapfile\n  swapon /swapfile\n  grep -q \"/swapfile\" /etc/fstab || echo \"/swapfile none swap sw 0 0\" >> /etc/fstab\nelse\n  echo \"[1/6] स्वैप मेमोरी पहले से सक्रिय है।\"\nfi\n\n# 2. आवश्यक पैकेज जांच व इंस्टॉल\necho \"[2/6] पायथन 3 और आवश्यक टूल जांचे जा रहे हैं...\"\napt-get update -y >/dev/null 2>&1 || true\napt-get install -y python3 curl ca-certificates >/dev/null 2>&1 || true\n\n# 3. मॉड्यूलर प्रोजेक्ट फोल्डर तैयार करना\necho \"[3/6] मॉड्यूलर फाइलें ${APP_DIR} में सुरक्षित कॉपी हो रही हैं...\"\nmkdir -p \"${APP_DIR}/styles\" \"${APP_DIR}/js\" \"${APP_DIR}/assets\" \"${APP_DIR}/backups\"\nfor fname in dsm_vps_server.py index.html manifest.json sw.js install_vps.sh; do\n  if [ -f \"${SCRIPT_DIR}/${fname}\" ]; then\n    cp \"${SCRIPT_DIR}/${fname}\" \"${APP_DIR}/${fname}\"\n  fi\ndone\nfor folder in styles js assets; do\n  if [ -d \"${SCRIPT_DIR}/${folder}\" ]; then\n    cp -r \"${SCRIPT_DIR}/${folder}/.\" \"${APP_DIR}/${folder}/\"\n  fi\ndone\nchmod +x \"${APP_DIR}/dsm_vps_server.py\"\n\n# 4. 24x7 ऑटो-रीस्टार्ट सिस्टम सर्विस बनाना\necho \"[4/6] 24 घंटे चलने वाली सिस्टम सर्विस सेट हो रही है...\"\ncat >/etc/systemd/system/dsm-prime.service <<EOF\n[Unit]\nDescription=DSM Prime Exchange India Modular Cloud VPS Server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nWorkingDirectory=${APP_DIR}\nEnvironment=DSM_HOST=0.0.0.0\nEnvironment=DSM_PORT=${PORT}\nExecStart=/usr/bin/python3 ${APP_DIR}/dsm_vps_server.py\nRestart=always\nRestartSec=3\nMemoryMax=450M\n\n[Install]\nWantedBy=multi-user.target\nEOF\n\nsystemctl daemon-reload\nsystemctl enable dsm-prime.service\nsystemctl restart dsm-prime.service\n\n# 5. फायरवॉल में पोर्ट खोलना (यदि सक्रिय हो)\necho \"[5/6] फायरवॉल और सुरक्षा जांच...\"\nif command -v ufw >/dev/null 2>&1; then\n  ufw allow \"${PORT}/tcp\" >/dev/null 2>&1 || true\nfi\n\n# 6. मुफ्त एचटीटीपीएस टनल के लिए क्लाउडफ्लेयर्ड तैयार करना\necho \"[6/6] क्लाउडफ्लेयर एचटीटीपीएस टूल जांचा जा रहा है...\"\nif ! command -v cloudflared >/dev/null 2>&1; then\n  ARCH=\"$(dpkg --print-architecture)\"\n  curl -fsSL \"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${ARCH}\" -o /usr/local/bin/cloudflared || true\n  chmod +x /usr/local/bin/cloudflared || true\nfi\n\nPUB_IP=\"$(curl -fsSL https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')\"\necho \"\"\necho \"============================================================\"\necho \"  सेटअप 100% सफल रहा!\"\necho \"  सर्वर आईपी (डेल्टा एपीआई वाइटलिस्ट हेतु): ${PUB_IP}\"\necho \"  सीधा लिंक: http://${PUB_IP}:${PORT}\"\necho \"  सुरक्षित एचटीटीपीएस (इंस्टॉल ऐप बटन हेतु) चलाने की कमांड:\"\necho \"    cloudflared tunnel --url http://127.0.0.1:${PORT}\"\necho \"============================================================\"\n"}, "manifest": {"name": "manifest.json", "mime": "application/manifest+json", "content": "{\n  \"name\": \"डीएसएम प्राइम एक्सचेंज इंडिया\",\n  \"short_name\": \"डीएसएम प्राइम\",\n  \"description\": \"डेल्टा एक्सचेंज इंडिया लाइव चार्ट, डीएसएमऑटोबॉट संस्करण 59, 7-टाइमफ्रेम दिमाग, पैटर्न पुस्तिका और लॉट कैलकुलेटर\",\n  \"start_url\": \"./\",\n  \"scope\": \"./\",\n  \"display\": \"standalone\",\n  \"orientation\": \"any\",\n  \"background_color\": \"#000000\",\n  \"theme_color\": \"#000000\",\n  \"lang\": \"hi\",\n  \"icons\": [\n    {\n      \"src\": \"./icon-192.png\",\n      \"sizes\": \"192x192\",\n      \"type\": \"image/png\",\n      \"purpose\": \"any maskable\"\n    },\n    {\n      \"src\": \"./icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\",\n      \"purpose\": \"any maskable\"\n    }\n  ]\n}"}, "sw": {"name": "sw.js", "mime": "application/javascript", "content": "const CACHE_NAME = \"dsm-prime-pwa-v59\";\nconst STATIC_ASSETS = [\n  \"./\",\n  \"./index.html\",\n  \"./style.css\",\n  \"./chart_engine.js\",\n  \"./wallet_replay.js\",\n  \"./option_split.js\",\n  \"./dsmautobot_brain.js\",\n  \"./tools_news.js\",\n  \"./broker_pro.js\",\n  \"./tax_14tf_vps.js\",\n  \"./manifest.json\",\n  \"./icon-192.png\",\n  \"./icon-512.png\"\n];\n\nself.addEventListener(\"install\", (event) => {\n  event.waitUntil(\n    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})\n  );\n  self.skipWaiting();\n});\n\nself.addEventListener(\"activate\", (event) => {\n  event.waitUntil(\n    caches.keys().then((keys) =>\n      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))\n    )\n  );\n  self.clients.claim();\n});\n\nself.addEventListener(\"message\", (event) => {\n  if (!event || !event.data) return;\n  if (event.data.type === \"SKIP_WAITING\") {\n    self.skipWaiting();\n  } else if (event.data.type === \"PURGE_CACHE\") {\n    event.waitUntil(\n      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))))\n    );\n  }\n});\n\nself.addEventListener(\"fetch\", (event) => {\n  const url = new URL(event.request.url);\n  if (url.pathname.indexOf(\"/api/\") !== -1) {\n    event.respondWith(\n      fetch(event.request, { cache: \"no-store\" }).catch(() =>\n        new Response(JSON.stringify({ ok: false, error: \"ऑफलाइन स्थिति\" }), {\n          headers: { \"Content-Type\": \"application/json; charset=utf-8\" }\n        })\n      )\n    );\n    return;\n  }\n\n  /* Network-First (no-store) for HTML, CSS and all modular JS files so GitHub/VPS updates reflect instantly */\n  const isAppCode =\n    event.request.mode === \"navigate\" ||\n    url.pathname.endsWith(\"/\") ||\n    url.pathname.endsWith(\".html\") ||\n    url.pathname.endsWith(\".css\") ||\n    url.pathname.endsWith(\".js\");\n\n  if (isAppCode && event.request.method === \"GET\") {\n    event.respondWith(\n      fetch(new Request(event.request.url, { cache: \"no-store\" }))\n        .then((resp) => {\n          if (resp && resp.status === 200) {\n            const clone = resp.clone();\n            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});\n          }\n          return resp;\n        })\n        .catch(() => caches.match(event.request).then((r) => r || caches.match(\"./index.html\")))\n    );\n    return;\n  }\n\n  event.respondWith(\n    fetch(event.request)\n      .then((resp) => {\n        if (resp && resp.status === 200 && event.request.method === \"GET\") {\n          const clone = resp.clone();\n          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});\n        }\n        return resp;\n      })\n      .catch(() => caches.match(event.request).then((r) => r || caches.match(\"./index.html\")))\n  );\n});\n"}};
+    var V15_TFS = [
+      { res: "1m", sec: 60, label: "1 मिनट", fb: null },
+      { res: "3m", sec: 180, label: "3 मिनट", fb: null },
+      { res: "5m", sec: 300, label: "5 मिनट", fb: null },
+      { res: "15m", sec: 900, label: "15 मिनट", fb: null },
+      { res: "30m", sec: 1800, label: "30 मिनट", fb: null },
+      { res: "1h", sec: 3600, label: "1 घंटा", fb: null },
+      { res: "2h", sec: 7200, label: "2 घंटा", fb: null },
+      { res: "4h", sec: 14400, label: "4 घंटा", fb: null },
+      { res: "6h", sec: 21600, label: "6 घंटा", fb: null },
+      { res: "12h", sec: 43200, label: "12 घंटा", fb: "6h" },
+      { res: "1d", sec: 86400, label: "1 दिन", fb: null },
+      { res: "1w", sec: 604800, label: "1 सप्ताह", fb: null },
+      { res: "2w", sec: 1209600, label: "2 सप्ताह", fb: "1w" },
+      { res: "1M", sec: 2592000, label: "1 महीना", fb: "1d" }
+    ];
+    var V15_FEES = {
+      futures:     { taker: 0.0005, maker: 0.0002, scalper: true },
+      options:     { taker: 0.0001, maker: 0.0001, cap: 0.035, scalper: false },
+      gold_silver: { taker: 0.0001, maker: 0.0001, scalper: false },
+      rwa:         { taker: 0.0002, maker: 0.0002, scalper: true },
+      spot:        { buy: 0.0, sell: 0.001, scalper: false }
+    };
+    var V15_GST = 0.18;
+
+    var v15ServerOk = false;
+    var v15Token = window.__dsmLS.getItem("dsm_v15_token") || "";
+    var v15PwaEvent = null;
+    var v15Sym = "BTCUSD";
+    var v15AutoTimer = null;
+    var v15TaxMode = "speculative";
+    var v15Trades = [];
+    var v15ItrChecks = {};
+    var v15LastTax = null;
+
+    function v15Toast(msg) {
+      if (typeof window.showSmartToast === "function") window.showSmartToast(msg);
+      else console.log(msg);
+    }
+
+    function v15Inr(n, dec) {
+      var d = dec || 0;
+      var num = Number(n) || 0;
+      return (num < 0 ? "-" : "") + "₹" + Math.abs(num).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+    }
+    function v15Plain(n) { return String(Math.round(Number(n) || 0)); }
+
+    function v15FY(dateStr) {
+      var d = new Date(dateStr);
+      if (isNaN(d.getTime())) return "2026-27";
+      var y = d.getFullYear(), m = d.getMonth() + 1;
+      var sy = m >= 4 ? y : y - 1;
+      return sy + "-" + String((sy + 1) % 100).padStart(2, "0");
+    }
+    function v15AY(fy) {
+      var sy = parseInt(fy.split("-")[0], 10) + 1;
+      return sy + "-" + String((sy + 1) % 100).padStart(2, "0");
+    }
+
+    /* PWA Registration & Native Install Prompt */
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      window.addEventListener("load", function() {
+        navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(function() {});
+      });
+    }
+    window.addEventListener("beforeinstallprompt", function(e) {
+      e.preventDefault();
+      v15PwaEvent = e;
+      var b = document.getElementById("v15PwaInstallBtn");
+      if (b) b.style.display = "inline-block";
+    });
+    window.v15TriggerPwaInstall = function() {
+      if (!v15PwaEvent) { v15Toast("क्रोम मेनू (3 बिंदु) खोलकर 'इंस्टॉल ऐप' चुनें"); return; }
+      v15PwaEvent.prompt();
+      v15PwaEvent.userChoice.then(function() { v15PwaEvent = null; });
+    };
+
+    window.openDsmV15Hub = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept('v15hub');
+      var ov = document.getElementById("dsmV15HubOverlay");
+      if (ov) ov.classList.add("open");
+      v15LoadLocal();
+      v15OnCatChange();
+      v15RecalcTax();
+      v15CheckVps();
+    };
+    window.closeDsmV15Hub = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var ov = document.getElementById("dsmV15HubOverlay");
+      if (ov) ov.classList.remove("open");
+    };
+    window.v15OpenTab = function(name, btn) {
+      document.querySelectorAll(".v15-pane").forEach(function(p) { p.classList.remove("active"); });
+      document.querySelectorAll(".v15-tbtn").forEach(function(b) { b.classList.remove("active"); });
+      var pane = document.getElementById("v15-pane-" + name);
+      if (pane) pane.classList.add("active");
+      if (btn) btn.classList.add("active");
+      if (name === "fees") { v15CalcExactTrade(); v15CalcDirect(); }
+      if (name === "tax" || name === "itr") { v15RecalcTax(); if (name === "itr" && typeof window.v57RefreshVersionInfo === "function") window.v57RefreshVersionInfo(false); }
+    };
+
+    function v15Fetch(path, opts) {
+      var o = Object.assign({}, opts || {});
+      o.headers = Object.assign({}, o.headers || {});
+      if (v15Token) o.headers["X-DSM-Token"] = v15Token;
+      return fetch(path, o).then(function(r) {
+        if (r.status === 401) {
+          document.getElementById("v15PinModal").classList.add("open");
+          throw new Error("AUTH_REQ");
+        }
+        return r;
+      });
+    }
+
+    function v15CheckVps() {
+      if (location.protocol !== "http:" && location.protocol !== "https:") {
+        v15ServerOk = false;
+        document.getElementById("v15SrvTxt").textContent = "वेब मोड (वीपीएस के बाद 24x7)";
+        v15FetchIp();
+        return;
+      }
+      fetch("/api/health", { cache: "no-store" }).then(function(r) { return r.json(); }).then(function(d) {
+        if (d && d.ok) {
+          v15ServerOk = true;
+          document.getElementById("v15SrvDot").classList.add("on");
+          document.getElementById("v15ModeBadge").textContent = "क्लाउड वीपीएस 24x7";
+          document.getElementById("v15ModeBadge").className = "v15-bdg up";
+          document.getElementById("v15SrvTxt").textContent = d.keys_saved ? "चालू · वॉल्ट लॉक" : ("चालू · पोर्ट " + d.port);
+          if (d.pin_enabled && !v15Token) {
+            document.getElementById("v15PinModal").classList.add("open");
+            return;
+          }
+          v15LoadVpsHistory();
+          v15FetchIp();
+        }
+      }).catch(function() {
+        v15ServerOk = false;
+        document.getElementById("v15SrvTxt").textContent = "वेब मोड (वीपीएस के बाद 24x7)";
+        v15FetchIp();
+      });
+    }
+
+    function v15FetchIp() {
+      var el = document.getElementById("v15IpVal");
+      var req = v15ServerOk ? v15Fetch("/api/my-ip") : fetch("https://api.ipify.org?format=json");
+      req.then(function(r) { return r.json(); }).then(function(d) {
+        if (el) el.textContent = (d && d.ip) ? d.ip : "उपलब्ध नहीं";
+      }).catch(function() { if (el) el.textContent = "इंटरनेट जांचें"; });
+    }
+
+    window.v15SubmitPin = function() {
+      var pin = (document.getElementById("v15PinInp").value || "").trim();
+      document.getElementById("v15PinErr").textContent = "";
+      fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin }) })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.ok && d.token) {
+            v15Token = d.token;
+            window.__dsmLS.setItem("dsm_v15_token", v15Token);
+            document.getElementById("v15PinModal").classList.remove("open");
+            document.getElementById("v15PinInp").value = "";
+            v15Toast("क्लाउड वीपीएस अनलॉक हो गया");
+            v15LoadVpsHistory(); v15FetchIp();
+          } else document.getElementById("v15PinErr").textContent = (d && d.error) || "गलत पिन";
+        }).catch(function() { document.getElementById("v15PinErr").textContent = "सर्वर संपर्क विफल"; });
+    };
+
+    window.v15SetPin = function() {
+      var pin = (document.getElementById("v15NewPin").value || "").trim();
+      if (pin.length < 4) { v15Toast("पिन कम से कम 4 अंकों का रखें"); return; }
+      if (!v15ServerOk) { v15Toast("पिन लॉक क्लाउड वीपीएस पर लाइव होने के बाद सक्रिय होगा"); return; }
+      v15Fetch("/api/set-pin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin }) })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.ok) {
+            if (d.token) { v15Token = d.token; window.__dsmLS.setItem("dsm_v15_token", v15Token); }
+            document.getElementById("v15NewPin").value = "";
+            v15Toast("निजी पिन लॉक सक्रिय हो गया");
+          } else v15Toast((d && d.error) || "त्रुटि");
+        }).catch(function() {});
+    };
+
+    /* 14-Timeframe Fast Scanner */
+    window.v15SelectSym = function(sym) {
+      v15Sym = sym;
+      document.getElementById("v15SymBtc").className = sym === "BTCUSD" ? "v15-btn sm" : "v15-btn sm sec";
+      document.getElementById("v15SymEth").className = sym === "ETHUSD" ? "v15-btn sm" : "v15-btn sm sec";
+      document.getElementById("v15SymXaut").className = sym === "XAUTUSD" ? "v15-btn sm" : "v15-btn sm sec";
+      document.getElementById("v15SymLbl").textContent = sym === "BTCUSD" ? "बीटीसी फ्यूचर्स" : (sym === "ETHUSD" ? "ईटीएच फ्यूचर्स" : "सोना (एक्सएयूटी)");
+      v15RunFastScan(false);
+    };
+
+    window.v15ToggleAuto = function() {
+      var b = document.getElementById("v15AutoBtn");
+      if (v15AutoTimer) {
+        clearInterval(v15AutoTimer); v15AutoTimer = null;
+        b.textContent = "ऑटो स्कैन: बंद"; b.className = "v15-btn sm sec";
+      } else {
+        v15RunFastScan(true);
+        v15AutoTimer = setInterval(function() { v15RunFastScan(false); }, 20000);
+        b.textContent = "ऑटो स्कैन: चालू"; b.className = "v15-btn sm grn";
+      }
+    };
+
+    function v15Agg(candles, res) {
+      var sorted = candles.slice().sort(function(a, b) { return a.ts - b.ts; });
+      var map = {}; var keys = [];
+      for (var i = 0; i < sorted.length; i++) {
+        var c = sorted[i], k = c.ts;
+        if (res === "12h") k = Math.floor(c.ts / 43200) * 43200;
+        else if (res === "2w") k = Math.floor(c.ts / 1209600) * 1209600;
+        else if (res === "1M") {
+          var dt = new Date(c.ts * 1000);
+          k = Math.floor(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), 1) / 1000);
+        }
+        if (!map[k]) { map[k] = { ts: k, o: c.o, h: c.h, l: c.l, c: c.c }; keys.push(k); }
+        else {
+          var b = map[k];
+          if (c.h > b.h) b.h = c.h;
+          if (c.l < b.l) b.l = c.l;
+          b.c = c.c;
+        }
+      }
+      keys.sort(function(a, b) { return a - b; });
+      return keys.map(function(k) { return map[k]; });
+    }
+
+    function v15Supertrend(candles) {
+      var n = candles.length;
+      if (n < 5) return { trend: "अस्पष्ट", dir: 0, signal: "कम डेटा", supertrend: 0, close: n ? Number(candles[n-1].c.toFixed(2)) : 0, breakout: "कोई नहीं" };
+      var eff = Math.min(100, Math.max(3, n - 2));
+      var tr = [], atr = [], up = [], lo = [], st = [], dir = [];
+      for (var i = 0; i < n; i++) {
+        var h = candles[i].h, l = candles[i].l;
+        tr[i] = i === 0 ? (h - l) : Math.max(h - l, Math.abs(h - candles[i-1].c), Math.abs(l - candles[i-1].c));
+        atr[i] = 0; up[i] = 0; lo[i] = 0; st[i] = 0; dir[i] = 1;
+      }
+      var s = 0; for (var j = 0; j < eff; j++) s += tr[j];
+      atr[eff - 1] = s / eff;
+      for (var k = eff; k < n; k++) atr[k] = (atr[k-1] * (eff - 1) + tr[k]) / eff;
+      for (var m = eff - 1; m < n; m++) {
+        var hl2 = (candles[m].h + candles[m].l) / 2;
+        var bu = hl2 + atr[m], bl = hl2 - atr[m];
+        if (m === eff - 1) {
+          up[m] = bu; lo[m] = bl; dir[m] = candles[m].c >= hl2 ? 1 : -1;
+          st[m] = dir[m] === 1 ? lo[m] : up[m];
+        } else {
+          var pc = candles[m-1].c;
+          up[m] = (bu < up[m-1] || pc > up[m-1]) ? bu : up[m-1];
+          lo[m] = (bl > lo[m-1] || pc < lo[m-1]) ? bl : lo[m-1];
+          dir[m] = dir[m-1] === 1 ? (candles[m].c < lo[m] ? -1 : 1) : (candles[m].c > up[m] ? 1 : -1);
+          st[m] = dir[m] === 1 ? lo[m] : up[m];
+        }
+      }
+      var ld = dir[n-1], pd = dir[n-2] || ld;
+      var sig = ld === 1 ? "तेज़ी जारी" : "मंदी जारी";
+      if (ld === 1 && pd === -1) sig = "ताज़ा खरीद सिग्नल";
+      if (ld === -1 && pd === 1) sig = "ताज़ा बिक्री सिग्नल";
+      var sl = candles.slice(Math.max(0, n - 21), n - 1), lc = candles[n-1].c, brk = "दायरे में";
+      if (sl.length) {
+        var hi = Math.max.apply(null, sl.map(function(x) { return x.h; }));
+        var lw = Math.min.apply(null, sl.map(function(x) { return x.l; }));
+        if (lc > hi) brk = "ऊपर ब्रेकआउट"; else if (lc < lw) brk = "नीचे ब्रेकडाउन";
+      }
+      return { trend: ld === 1 ? "तेज़ी" : "मंदी", dir: ld, signal: sig, supertrend: Number(st[n-1].toFixed(2)), close: Number(lc.toFixed(2)), breakout: brk };
+    }
+
+    function v15FetchRaw(sym, res, sec, bars) {
+      var ck = "dsm_v15_c_" + sym + "_" + res;
+      var cached = [];
+      try { cached = JSON.parse(window.__dsmLS.getItem(ck) || "[]"); } catch (e) {}
+      var now = Math.floor(Date.now() / 1000);
+      var st = cached.length ? Math.max(now - sec * bars, cached[cached.length - 1].ts - sec * 3) : (now - sec * bars);
+      var url = V15_DELTA + "/v2/history/candles?symbol=" + encodeURIComponent(sym) + "&resolution=" + encodeURIComponent(res) + "&start=" + st + "&end=" + now;
+      return fetch(url).then(function(r) { return r.json(); }).then(function(d) {
+        var list = (d && d.result) || [];
+        if (list.length) {
+          var mp = {};
+          cached.forEach(function(c) { mp[c.ts] = c; });
+          list.forEach(function(it) { mp[Number(it.time)] = { ts: Number(it.time), o: Number(it.open), h: Number(it.high), l: Number(it.low), c: Number(it.close) }; });
+          var merged = Object.keys(mp).map(function(k) { return mp[k]; }).sort(function(a, b) { return a.ts - b.ts; }).slice(-(bars + 20));
+          try { window.__dsmLS.setItem(ck, JSON.stringify(merged)); } catch (e) {}
+          return { candles: merged, source: "लाइव" };
+        }
+        return cached.length ? { candles: cached, source: "कैश" } : { candles: [], source: "खाली" };
+      }).catch(function() {
+        return cached.length ? { candles: cached, source: "कैश" } : { candles: [], source: "खाली" };
+      });
+    }
+
+    function v15FetchTf(sym, tf) {
+      return v15FetchRaw(sym, tf.res, tf.sec, 210).then(function(r) {
+        if (r.candles.length >= 5 || !tf.fb) return r;
+        var fbSec = { "6h": 21600, "1w": 604800, "1d": 86400 }[tf.fb];
+        var fbBars = { "6h": 420, "1w": 260, "1d": 900 }[tf.fb];
+        return v15FetchRaw(sym, tf.fb, fbSec, fbBars).then(function(b) {
+          if (b.candles.length) return { candles: v15Agg(b.candles, tf.res), source: "संयोजित" };
+          return r;
+        });
+      }).then(function(fin) {
+        if (!fin.candles.length) return { resolution: tf.res, label: tf.label, error: "डेटा उपलब्ध नहीं", source: "त्रुटि" };
+        var an = v15Supertrend(fin.candles);
+        an.resolution = tf.res; an.label = tf.label; an.source = fin.source;
+        return an;
+      });
+    }
+
+    window.v15RunFastScan = async function(notify) {
+      var t0 = performance.now();
+      var tbody = document.getElementById("v15ScanBody");
+      tbody.innerHTML = '<tr><td colspan="7" style="color:#98a2b3;">सभी 14 टाइमफ्रेम एक साथ जांचे जा रहे हैं...</td></tr>';
+      var rows = [], elapsed = 0;
+      if (v15ServerOk) {
+        try {
+          var rr = await v15Fetch("/api/scan?symbol=" + encodeURIComponent(v15Sym));
+          var dd = await rr.json();
+          rows = dd.timeframes || [];
+          elapsed = dd.elapsed_ms || Math.round(performance.now() - t0);
+        } catch (e) { rows = []; }
+      }
+      if (!rows.length) {
+        for (var i = 0; i < V15_TFS.length; i += 5) {
+          var part = await Promise.all(V15_TFS.slice(i, i + 5).map(function(tf) { return v15FetchTf(v15Sym, tf); }));
+          rows = rows.concat(part);
+        }
+        elapsed = Math.round(performance.now() - t0);
+      }
+      var bull = 0, bear = 0;
+      tbody.innerHTML = rows.map(function(r) {
+        if (r.error) return '<tr><td><strong>' + r.label + '</strong></td><td colspan="5" style="color:#98a2b3;">' + r.error + '</td><td><span class="v15-bdg dn">त्रुटि</span></td></tr>';
+        if (r.dir === 1) bull++;
+        if (r.dir === -1) bear++;
+        var tb = r.dir === 1 ? '<span class="v15-bdg up">तेज़ी</span>' : '<span class="v15-bdg dn">मंदी</span>';
+        var bc = r.breakout === "ऊपर ब्रेकआउट" ? "up" : (r.breakout === "नीचे ब्रेकडाउन" ? "dn" : "bl");
+        return '<tr><td><strong>' + r.label + '</strong></td><td>$' + r.close + '</td><td>$' + r.supertrend + '</td><td>' + tb + '</td><td>' + r.signal + '</td><td><span class="v15-bdg ' + bc + '">' + r.breakout + '</span></td><td><span class="v15-bdg bl">' + r.source + '</span></td></tr>';
+      }).join("");
+      document.getElementById("v15ScanSpeed").textContent = "गति: " + elapsed + " मिलीसेकंड";
+      document.getElementById("v15ScanTime").textContent = new Date().toLocaleTimeString("hi-IN");
+      var co = document.getElementById("v15Consensus");
+      if (bull >= 10) { co.textContent = "14 में से " + bull + " तेज़ी में"; co.className = "v15-sval g"; }
+      else if (bear >= 10) { co.textContent = "14 में से " + bear + " मंदी में"; co.className = "v15-sval r"; }
+      else { co.textContent = "मिश्रित (" + bull + " तेज़ी / " + bear + " मंदी)"; co.className = "v15-sval a"; }
+      if (notify) v15Toast("सभी 14 टाइमफ्रेम " + elapsed + " मिलीसेकंड में स्कैन हुए");
+    };
+
+    window.v15LoadOptions = async function(asset) {
+      var tb = document.getElementById("v15OptBody");
+      tb.innerHTML = '<tr><td colspan="5" style="color:#98a2b3;">आज की 5:30 बजे एक्सपायरी ऑप्शंस लोड हो रहे हैं...</td></tr>';
+      var now = new Date();
+      var exp = String(now.getDate()).padStart(2, "0") + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + now.getFullYear();
+      try {
+        var list = [];
+        if (v15ServerOk) {
+          var r = await v15Fetch("/api/options?asset=" + asset + "&expiry=" + exp);
+          list = (await r.json()).options || [];
+        } else {
+          var r2 = await fetch(V15_DELTA + "/v2/tickers?contract_types=call_options,put_options&underlying_asset_symbols=" + asset + "&expiry_date=" + exp);
+          list = ((await r2.json()).result || []).sort(function(a, b) { return Number(b.volume || 0) - Number(a.volume || 0); }).slice(0, 14);
+        }
+        if (!list.length) { tb.innerHTML = '<tr><td colspan="5" style="color:#98a2b3;">आज के ऑप्शंस डेटा अभी उपलब्ध नहीं हैं।</td></tr>'; return; }
+        tb.innerHTML = list.map(function(o) {
+          var ic = (o.contract_type || "").indexOf("call") !== -1;
+          var chg = Number(o.mark_change_24h || 0);
+          return '<tr><td><strong>' + o.symbol + '</strong></td><td><span class="v15-bdg ' + (ic ? 'up' : 'dn') + '">' + (ic ? 'कॉल (सीई)' : 'पुट (पीई)') + '</span></td><td>$' + Number(o.mark_price || 0).toFixed(2) + '</td><td style="color:' + (chg >= 0 ? '#00e676' : '#ff3d57') + '">' + chg.toFixed(2) + '%</td><td>' + Math.round(Number(o.volume || 0)) + '</td></tr>';
+        }).join("");
+      } catch (e) { tb.innerHTML = '<tr><td colspan="5" style="color:#98a2b3;">ऑप्शंस लोड नहीं हो सके।</td></tr>'; }
+    };
+
+    /* 100% Exact Delta Exchange India Fee Engine */
+    function v15ExactFees(cat, notionalInr, entryType, exitType, optPremInr, discPct, spotSide) {
+      var cfg = V15_FEES[cat] || V15_FEES.futures;
+      var notl = Math.max(0, Number(notionalInr) || 0);
+      var prem = Math.max(0, Number(optPremInr) || 0);
+      var disc = cfg.scalper ? Math.max(0, Math.min(50, Number(discPct) || 0)) : 0;
+      var mult = 1 - (disc / 100);
+      var eFee = 0, xFee = 0, capOn = false, ePct = 0, xPct = 0;
+
+      if (cat === "spot") {
+        if (spotSide === "buy") { eFee = 0; xFee = 0; ePct = 0; xPct = 0; }
+        else { eFee = 0; xFee = notl * cfg.sell; ePct = 0; xPct = 0.1; }
+      } else {
+        var er = (entryType === "maker" ? cfg.maker : cfg.taker) * mult;
+        var xr = (exitType === "maker" ? cfg.maker : cfg.taker) * mult;
+        ePct = er * 100; xPct = xr * 100;
+        eFee = notl * er; xFee = notl * xr;
+        if (cat === "options" && prem > 0) {
+          var capAmt = prem * cfg.cap;
+          if (eFee > capAmt) { eFee = capAmt; capOn = true; }
+          if (xFee > capAmt) { xFee = capAmt; capOn = true; }
+        }
+      }
+      var tfee = eFee + xFee;
+      var gst = tfee * V15_GST;
+      return { disc: disc, capOn: capOn, ePct: ePct, xPct: xPct, eFee: eFee, xFee: xFee, tfee: tfee, gst: gst, grand: tfee + gst };
+    }
+
+    window.v15OnCatChange = function() {
+      var cat = document.getElementById("v15FeeCat").value;
+      document.getElementById("v15OptPremWrap").style.display = cat === "options" ? "block" : "none";
+      document.getElementById("v15LevWrap").style.display = (cat === "options" || cat === "spot") ? "none" : "block";
+      document.getElementById("v15ScalperWrap").style.display = (cat === "futures" || cat === "rwa") ? "block" : "none";
+      v15CalcExactTrade(); v15CalcDirect();
+    };
+    window.v15ResetRisk = function() {
+      var f = Math.max(0, Number(document.getElementById("v15Fund").value) || 0);
+      document.getElementById("v15Risk").value = Math.round(f * 0.02);
+      v15CalcExactTrade(); v15Toast("नियम 1: पूंजी का 2% सेट किया गया");
+    };
+    window.v15Rule1Loss = function() {
+      var f = Math.max(0, Number(document.getElementById("v15Fund").value) || 0);
+      var r = Math.max(0, Number(document.getElementById("v15Risk").value) || 0);
+      var nf = Math.max(0, f - r);
+      document.getElementById("v15Fund").value = Math.round(nf);
+      document.getElementById("v15Risk").value = Math.round(nf * 0.02);
+      v15CalcExactTrade(); v15Toast("100% नुकसान दर्ज — वापस नई पूंजी के 2% पर");
+    };
+    window.v15Rule2Win = function() {
+      var f = Math.max(0, Number(document.getElementById("v15Fund").value) || 0);
+      var r = Math.max(0, Number(document.getElementById("v15Risk").value) || 0);
+      var p = r * 2, nf = f + p;
+      document.getElementById("v15Fund").value = Math.round(nf);
+      document.getElementById("v15Risk").value = Math.round((nf * 0.02) + (p * 0.5));
+      v15CalcExactTrade(); v15Toast("200% लक्ष्य पूरा — अगला ट्रेड कंपाउंड हुआ");
+    };
+
+    window.v15CalcExactTrade = function() {
+      var cat = document.getElementById("v15FeeCat").value;
+      var coin = document.getElementById("v15LotCoin").value;
+      var under = Math.max(0.01, Number(document.getElementById("v15UnderUsd").value) || 1);
+      var prem = Math.max(0.01, Number(document.getElementById("v15PremUsd").value) || 1);
+      var lev = Math.max(1, Number(document.getElementById("v15Lev").value) || 25);
+      var rate = Math.max(1, Number(document.getElementById("v15UsdRate").value) || 85);
+      var risk = Math.max(0, Number(document.getElementById("v15Risk").value) || 0);
+      var et = document.getElementById("v15EntryType").value;
+      var xt = document.getElementById("v15ExitType").value;
+      var disc = Number(document.getElementById("v15ScalperDisc").value) || 0;
+
+      var lpu = coin === "BTC" ? 1000 : (coin === "ETH" ? 100 : 1);
+      var notlLot = (under / lpu) * rate;
+      var premLot = cat === "options" ? (prem / lpu) * rate : 0;
+      var mrgLot = cat === "options" ? premLot : (cat === "spot" ? notlLot : notlLot / lev);
+      var lots = Math.max(1, Math.floor(risk / Math.max(0.01, mrgLot)));
+      var totMrg = lots * mrgLot, totNotl = lots * notlLot, totPrem = lots * premLot;
+
+      var f = v15ExactFees(cat, totNotl, et, xt, totPrem, disc, "both");
+      document.getElementById("v15OutLots").textContent = lots.toLocaleString("en-IN") + " लॉट";
+      document.getElementById("v15OutMargin").textContent = v15Inr(totMrg, 2);
+      document.getElementById("v15OutFee").textContent = v15Inr(f.grand, 2);
+      document.getElementById("v15OutNet").textContent = v15Inr((totMrg * 2) - f.grand, 2);
+
+      var xLbl = xt === "settlement" ? "सेटलमेंट फीस (टेकर दर लागू)" : (xt === "maker" ? "एग्जिट फीस (मेकर)" : "एग्जिट फीस (टेकर)");
+      var capN = f.capOn ? " — 3.5% ऑप्शन प्रीमियम अधिकतम सीमा लागू" : "";
+      var discN = f.disc > 0 ? (" (स्कैल्पर ऑफर " + f.disc + "% छूट बाद)") : "";
+      var rows = [
+        ["कुल नोशनल / ऑर्डर मूल्य", lots + " लॉट × " + v15Inr(notlLot, 2) + " प्रति लॉट", v15Inr(totNotl, 2)]
+      ];
+      if (cat === "options") rows.push(["कुल ऑप्शन प्रीमियम मूल्य", "3.5% अधिकतम फीस सीमा = " + v15Inr(totPrem * 0.035, 2) + " प्रति साइड", v15Inr(totPrem, 2)]);
+      rows.push(["एंट्री ट्रेडिंग फीस", f.ePct.toFixed(4) + "%" + discN + capN, v15Inr(f.eFee, 2)]);
+      rows.push([xLbl, f.xPct.toFixed(4) + "%" + discN + capN, v15Inr(f.xFee, 2)]);
+      rows.push(["कुल ट्रेडिंग फीस (दोनों तरफ)", "एंट्री + एग्जिट / सेटलमेंट", v15Inr(f.tfee, 2)]);
+      rows.push(["जीएसटी (18%)", "कुल ट्रेडिंग फीस का ठीक 18%", v15Inr(f.gst, 2)]);
+      rows.push(["अंतिम कुल कटौती (फीस + 18% जीएसटी)", "ट्रेड में कुल सटीक शुल्क", v15Inr(f.grand, 2)]);
+      document.getElementById("v15FeeBody").innerHTML = rows.map(function(r) {
+        return '<tr><td><strong>' + r[0] + '</strong></td><td style="color:#98a2b3;">' + r[1] + '</td><td><strong>' + r[2] + '</strong></td></tr>';
+      }).join("");
+    };
+
+    window.v15CalcDirect = function() {
+      var cat = document.getElementById("v15FeeCat").value;
+      var notl = Math.max(0, Number(document.getElementById("v15DirNotional").value) || 0);
+      var prem = Math.max(0, Number(document.getElementById("v15DirPrem").value) || 0);
+      var et = document.getElementById("v15EntryType").value;
+      var xt = document.getElementById("v15ExitType").value;
+      var disc = Number(document.getElementById("v15ScalperDisc").value) || 0;
+      var side = document.getElementById("v15DirSpot").value;
+      var f = v15ExactFees(cat, notl, et, xt, prem, disc, side);
+      var leg = cat === "spot" ? (side === "buy" ? 0 : f.xFee) : f.eFee;
+      var lgst = leg * V15_GST;
+      document.getElementById("v15DirOut").innerHTML =
+        "<strong>एक तरफ की सटीक फीस:</strong> " + v15Inr(leg, 2) + " + 18% जीएसटी (" + v15Inr(lgst, 2) + ") = <strong>" + v15Inr(leg + lgst, 2) + "</strong>" +
+        "<br><strong>पूरे ट्रेड (एंट्री + एग्जिट / सेटलमेंट) की कुल सटीक फीस:</strong> " + v15Inr(f.tfee, 2) + " + 18% जीएसटी (" + v15Inr(f.gst, 2) + ") = <strong style='color:#ffb300'>" + v15Inr(f.grand, 2) + "</strong>" +
+        (f.capOn ? ' <span class="v15-bdg up">3.5% ऑप्शन कैप लागू</span>' : "");
+    };
+
+    /* Real History Sync & CSV */
+    function v15SaveLocal() {
+      try { window.__dsmLS.setItem("dsm_v15_real_trades", JSON.stringify(v15Trades)); } catch (e) {}
+      document.getElementById("v15TradeCnt").textContent = String(v15Trades.length);
+      v15RenderHistory(); v15RecalcTax();
+    }
+    function v15LoadLocal() {
+      try {
+        v15Trades = JSON.parse(window.__dsmLS.getItem("dsm_v15_real_trades") || "[]");
+        v15ItrChecks = JSON.parse(window.__dsmLS.getItem("dsm_v15_itr_chk") || "{}");
+      } catch (e) { v15Trades = []; }
+      document.getElementById("v15TradeCnt").textContent = String(v15Trades.length);
+      v15RenderHistory();
+    }
+
+    window.v15SaveKeys = function() {
+      var k = (document.getElementById("v15ApiKey").value || "").trim();
+      var s = (document.getElementById("v15ApiSec").value || "").trim();
+      if (!k || !s) { v15Toast("दोनों कुंजियां भरें"); return; }
+      if (!v15ServerOk) { v15Toast("वीपीएस पर लाइव होने के बाद कुंजियां सर्वर वॉल्ट में सेव होंगी"); return; }
+      v15Fetch("/api/save-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ api_key: k, api_secret: s }) })
+        .then(function(r) { return r.json(); }).then(function(d) {
+          if (d && d.ok) {
+            document.getElementById("v15ApiKey").value = ""; document.getElementById("v15ApiSec").value = "";
+            v15Toast("कुंजियां वीपीएस वॉल्ट में सुरक्षित सेव हुईं"); v15CheckVps();
+          } else v15Toast((d && d.error) || "त्रुटि");
+        }).catch(function() {});
+    };
+
+    function v15LoadVpsHistory() {
+      v15Fetch("/api/history").then(function(r) { return r.json(); }).then(v15MergeServer).catch(function() {});
+    }
+
+    function v15MergeServer(d) {
+      var rate = Number(document.getElementById("v15HistUsdRate").value) || 85;
+      var mp = {}; v15Trades.forEach(function(t) { mp[t.id] = t; });
+      (d.fills || []).forEach(function(f) {
+        var mult = (f.currency || "USD").toUpperCase() === "INR" ? 1 : rate;
+        var dt = (f.created_at || "").slice(0, 10) || new Date((f.ts || 0) * 1000).toISOString().slice(0, 10);
+        mp["F_" + f.id] = { id: "F_" + f.id, date: dt, fy: v15FY(dt), symbol: f.symbol || "ट्रेड", pnl: Number(f.realized_pnl || 0) * mult, fee: Math.abs(Number(f.commission || 0)) * mult * 1.18, funding: 0 };
+      });
+      (d.wallet_tx || []).forEach(function(w) {
+        var tp = (w.tx_type || "").toLowerCase(), mult = (w.asset_symbol || "USD").toUpperCase() === "INR" ? 1 : rate;
+        var amt = Number(w.amount || 0) * mult, dt = (w.created_at || "").slice(0, 10) || new Date((w.ts || 0) * 1000).toISOString().slice(0, 10);
+        if (tp.indexOf("funding") !== -1) mp["W_" + w.id] = { id: "W_" + w.id, date: dt, fy: v15FY(dt), symbol: "फंडिंग चार्ज", pnl: 0, fee: 0, funding: amt };
+        else if (tp.indexOf("cashflow") !== -1 || tp.indexOf("settlement") !== -1 || tp.indexOf("pnl") !== -1) mp["W_" + w.id] = { id: "W_" + w.id, date: dt, fy: v15FY(dt), symbol: "वॉलेट सेटलमेंट", pnl: amt, fee: 0, funding: 0 };
+      });
+      if (d.balances && d.balances.length) {
+        var tot = 0;
+        d.balances.forEach(function(b) { tot += ((b.asset_symbol || "USD").toUpperCase() === "INR" ? Number(b.balance || 0) : Number(b.balance || 0) * rate); });
+        if (tot > 0) document.getElementById("v15CloseBal").value = Math.round(tot);
+      }
+      v15Trades = Object.keys(mp).map(function(k) { return mp[k]; }).sort(function(a, b) { return (b.date || "").localeCompare(a.date || ""); });
+      v15SaveLocal();
+    }
+
+    window.v15SyncApi = function(reset) {
+      var msg = document.getElementById("v15SyncMsg");
+      if (!v15ServerOk) {
+        msg.textContent = "सीधी एपीआई सिंक मुंबई क्लाउड वीपीएस पर लाइव करते ही चलेगी। अभी आप असली सीएसवी रिपोर्ट अपलोड कर सकते हैं।";
+        v15Toast("असली सीएसवी अपलोड करें या वीपीएस से जोड़ें"); return;
+      }
+      msg.textContent = "डेल्टा एक्सचेंज इंडिया से पूरी असली हिस्ट्री सिंक हो रही है...";
+      v15Fetch("/api/sync", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: (document.getElementById("v15ApiKey").value || "").trim(),
+          api_secret: (document.getElementById("v15ApiSec").value || "").trim(),
+          start_date: document.getElementById("v15StartDate").value,
+          reset_cursor: !!reset
+        })
+      }).then(function(r) { return r.json(); }).then(function(d) {
+        if (!d || !d.ok) { msg.textContent = "त्रुटि: " + ((d && d.error) || "सिंक विफल"); return; }
+        msg.textContent = "सिंक पूरा! नए ट्रेड: " + d.fills_added + ", वॉलेट एंट्री: " + d.wallet_added + ", कुल सेव: " + d.total_fills;
+        v15LoadVpsHistory(); v15Toast("असली हिस्ट्री सिंक हो गई");
+      }).catch(function(e) { if (e.message !== "AUTH_REQ") msg.textContent = "त्रुटि: " + e.message; });
+    };
+
+    function v15CsvSplit(line) {
+      var out = [], cur = "", q = false;
+      for (var i = 0; i < line.length; i++) {
+        var c = line[i];
+        if (c === '"') q = !q;
+        else if (c === "," && !q) { out.push(cur.trim()); cur = ""; }
+        else cur += c;
+      }
+      out.push(cur.trim()); return out;
+    }
+
+    window.v15HandleCsv = function(ev) {
+      var file = ev.target.files[0]; if (!file) return;
+      var rd = new FileReader();
+      rd.onload = function(e) {
+        var lines = (e.target.result || "").split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
+        if (lines.length < 2) { v15Toast("सीएसवी फाइल खाली है"); return; }
+        var hdr = v15CsvSplit(lines[0]).map(function(h) { return h.toLowerCase(); });
+        var fi = function(keys) { return hdr.findIndex(function(h) { return keys.some(function(k) { return h.indexOf(k) !== -1; }); }); };
+        var iD = fi(["time", "date", "created", "तारीख"]), iS = fi(["symbol", "contract", "product", "instrument"]);
+        var iP = fi(["realized", "pnl", "profit", "cashflow"]), iF = fi(["commission", "fee", "charge"]);
+        var iG = fi(["gst", "tax"]), iFu = fi(["funding"]), iC = fi(["currency", "asset", "settling"]);
+        var rate = Number(document.getElementById("v15HistUsdRate").value) || 85;
+        var mp = {}; v15Trades.forEach(function(t) { mp[t.id] = t; });
+        var added = 0;
+        for (var r = 1; r < lines.length; r++) {
+          var cols = v15CsvSplit(lines[r]); if (cols.length < 2) continue;
+          var rawD = iD >= 0 ? cols[iD] : new Date().toISOString().slice(0, 10);
+          var dtO = new Date(rawD), dt = !isNaN(dtO.getTime()) ? dtO.toISOString().slice(0, 10) : rawD.slice(0, 10);
+          var sym = iS >= 0 ? cols[iS] : "ट्रेड";
+          var mult = (iC >= 0 ? (cols[iC] || "INR").toUpperCase() : "INR").indexOf("USD") !== -1 ? rate : 1;
+          var pnl = iP >= 0 ? (parseFloat(cols[iP].replace(/[^\d.-]/g, "")) || 0) * mult : 0;
+          var fb = iF >= 0 ? Math.abs(parseFloat(cols[iF].replace(/[^\d.-]/g, "")) || 0) * mult : 0;
+          var gst = iG >= 0 ? Math.abs(parseFloat(cols[iG].replace(/[^\d.-]/g, "")) || 0) * mult : (fb * V15_GST);
+          var fnd = iFu >= 0 ? (parseFloat(cols[iFu].replace(/[^\d.-]/g, "")) || 0) * mult : 0;
+          var id = "CSV_" + dt + "_" + sym + "_" + pnl.toFixed(2) + "_" + r;
+          if (!mp[id]) { mp[id] = { id: id, date: dt, fy: v15FY(dt), symbol: sym, pnl: pnl, fee: fb + gst, funding: fnd }; added++; }
+        }
+        v15Trades = Object.keys(mp).map(function(k) { return mp[k]; }).sort(function(a, b) { return (b.date || "").localeCompare(a.date || ""); });
+        v15SaveLocal();
+        document.getElementById("v15CsvMsg").textContent = "असली सीएसवी से " + added + " रिकॉर्ड जोड़े गए।";
+        v15Toast(added + " असली रिकॉर्ड लोड हो गए");
+      };
+      rd.readAsText(file);
+    };
+
+    window.v15ClearTrades = function() {
+      if (!confirm("क्या आप लोकल सूची के सभी रिकॉर्ड हटाना चाहते हैं?")) return;
+      v15Trades = []; v15SaveLocal(); v15Toast("लोकल सूची साफ हो गई");
+    };
+    window.v15ExportBackup = function() {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(v15Trades, null, 2)], { type: "application/json" }));
+      a.download = "dsm_prime_v15_real_backup.json"; a.click();
+    };
+    window.v15RenderHistory = function() {
+      var fy = document.getElementById("v15HistFy").value;
+      var list = fy === "ALL" ? v15Trades : v15Trades.filter(function(t) { return t.fy === fy; });
+      var tb = document.getElementById("v15HistBody");
+      if (!list.length) { tb.innerHTML = '<tr><td colspan="6" style="color:#98a2b3;">अभी कोई असली ट्रेड रिकॉर्ड सिंक नहीं है।</td></tr>'; return; }
+      tb.innerHTML = list.slice(0, 400).map(function(t) {
+        return '<tr><td>' + t.date + '</td><td><span class="v15-bdg bl">' + t.fy + '</span></td><td>' + t.symbol + '</td><td style="color:' + (t.pnl >= 0 ? '#00e676' : '#ff3d57') + ';font-weight:700;">' + v15Inr(t.pnl, 2) + '</td><td>' + v15Inr(t.fee, 2) + '</td><td>' + v15Inr(t.funding || 0, 2) + '</td></tr>';
+      }).join("");
+    };
+
+    /* Indian Income Tax Calculator (FY 2024-25 to 2027-28) */
+    function v15Slabs(fy) {
+      if (fy === "2024-25") return { lim: 700000, maxR: 25000, slabs: [[0,300000,0,"₹0 से ₹3,00,000"],[300000,700000,0.05,"₹3,00,001 से ₹7,00,000"],[700000,1000000,0.10,"₹7,00,001 से ₹10,00,000"],[1000000,1200000,0.15,"₹10,00,001 से ₹12,00,000"],[1200000,1500000,0.20,"₹12,00,001 से ₹15,00,000"],[1500000,Infinity,0.30,"₹15,00,000 से अधिक"]] };
+      return { lim: 1200000, maxR: 60000, slabs: [[0,400000,0,"₹0 से ₹4,00,000"],[400000,800000,0.05,"₹4,00,001 से ₹8,00,000"],[800000,1200000,0.10,"₹8,00,001 से ₹12,00,000"],[1200000,1600000,0.15,"₹12,00,001 से ₹16,00,000"],[1600000,2000000,0.20,"₹16,00,001 से ₹20,00,000"],[2000000,2400000,0.25,"₹20,00,001 से ₹24,00,000"],[2400000,Infinity,0.30,"₹24,00,000 से अधिक"]] };
+    }
+    function v15ComputeSlab(incRaw, fy) {
+      var cfg = v15Slabs(fy), inc = Math.max(0, Math.round(incRaw)), base = 0, rows = [];
+      cfg.slabs.forEach(function(s) {
+        var amt = Math.max(0, Math.min(inc, s[1]) - s[0]), tx = amt * s[2];
+        base += tx;
+        rows.push({ lbl: s[3], pct: Math.round(s[2] * 100) + "%", amt: amt, tx: Math.round(tx) });
+      });
+      var reb = 0, mr = 0;
+      if (inc <= cfg.lim) reb = Math.min(base, cfg.maxR);
+      else if (base > (inc - cfg.lim)) mr = base - (inc - cfg.lim);
+      var after = Math.max(0, base - reb - mr), cess = Math.round(after * 0.04);
+      return { rows: rows, base: Math.round(base), reb: Math.round(reb), mr: Math.round(mr), after: Math.round(after), cess: cess, total: Math.round(after + cess), lim: cfg.lim };
+    }
+
+    window.v15SetTaxMode = function(m) {
+      v15TaxMode = m;
+      document.getElementById("v15ModeSpec").className = "v15-swopt" + (m === "speculative" ? " active" : "");
+      document.getElementById("v15ModeVda").className = "v15-swopt" + (m === "vda" ? " active" : "");
+      v15RecalcTax();
+    };
+
+    window.v15RecalcTax = function() {
+      var fy = document.getElementById("v15TaxFy").value;
+      var ex = Math.max(0, Number(document.getElementById("v15ExtraExp").value) || 0);
+      var adv = Math.max(0, Number(document.getElementById("v15AdvPaid").value) || 0);
+      var cbal = Math.max(0, Number(document.getElementById("v15CloseBal").value) || 0);
+      var list = v15Trades.filter(function(t) { return t.fy === fy; });
+      var gp = 0, gl = 0, tf = 0, nf = 0;
+      list.forEach(function(t) {
+        var p = Number(t.pnl || 0);
+        if (p > 0) gp += p; else if (p < 0) gl += Math.abs(p);
+        tf += Math.abs(Number(t.fee || 0)); nf += Number(t.funding || 0);
+      });
+      var turn = gp + gl, gnet = gp - gl, fexp = nf < 0 ? Math.abs(nf) : 0, finc = nf > 0 ? nf : 0;
+      var totExp = tf + fexp + ex, sNet = gnet + finc - totExp, sObj = v15ComputeSlab(sNet, fy);
+      var vTaxable = gp + finc, vBase = Math.round(vTaxable * 0.30), vCess = Math.round(vBase * 0.04), vTot = vBase + vCess;
+      var aNet = v15TaxMode === "speculative" ? sNet : vTaxable;
+      var aTax = v15TaxMode === "speculative" ? sObj.total : vTot;
+      var bal = Math.max(0, aTax - adv);
+
+      v15LastTax = { fy: fy, ay: v15AY(fy), turn: turn, gp: gp, gl: gl, gnet: gnet, tf: tf, fexp: fexp, finc: finc, ex: ex, totExp: totExp, sNet: sNet, sObj: sObj, vTaxable: vTaxable, vBase: vBase, vCess: vCess, vTot: vTot, aNet: aNet, aTax: aTax, adv: adv, bal: bal, cbal: cbal };
+
+      document.getElementById("v15KpiTurn").textContent = v15Inr(turn);
+      document.getElementById("v15KpiNet").textContent = v15Inr(aNet);
+      document.getElementById("v15KpiNet").className = "v15-sval " + (aNet >= 0 ? "g" : "r");
+      document.getElementById("v15KpiTax").textContent = v15Inr(aTax);
+      document.getElementById("v15KpiBal").textContent = v15Inr(bal);
+
+      var bRows = [
+        ["1", "कुल टर्नओवर (आईटीआर-3 नियम)", "मुनाफे वाले ट्रेड (" + v15Inr(gp) + ") + नुकसान का निरपेक्ष मान (" + v15Inr(gl) + ")", v15Inr(turn)],
+        ["2", "सकल ट्रेडिंग परिणाम", "कुल मुनाफा (" + v15Inr(gp) + ") − कुल नुकसान (" + v15Inr(gl) + ")", v15Inr(gnet)],
+        ["3", "कुल असली ट्रेडिंग खर्च व शुल्क", "असली फीस व जीएसटी (" + v15Inr(tf) + ") + फंडिंग खर्च (" + v15Inr(fexp) + ") + अन्य (" + v15Inr(ex) + ")", v15Inr(totExp)],
+        ["4", v15TaxMode === "speculative" ? "कर योग्य शुद्ध आय (सामान्य स्लैब)" : "कर योग्य लाभ (30% वीडीए — नुकसान नहीं घटता)", v15TaxMode === "speculative" ? "सकल परिणाम + फंडिंग आय − कुल खर्च" : "केवल मुनाफे वाले ट्रेड का जोड़", v15Inr(aNet)],
+        ["5", "मूल टैक्स, छूट व 4% उपकर (सेस)", v15TaxMode === "speculative" ? ("मूल टैक्स " + v15Inr(sObj.base) + " − छूट " + v15Inr(sObj.reb + sObj.mr) + " + 4% सेस " + v15Inr(sObj.cess)) : ("30% टैक्स " + v15Inr(vBase) + " + 4% सेस " + v15Inr(vCess)), v15Inr(aTax)],
+        ["6", "अंतिम बकाया टैक्स", "कुल देय टैक्स (" + v15Inr(aTax) + ") − पहले भरा एडवांस (" + v15Inr(adv) + ")", v15Inr(bal)]
+      ];
+      document.getElementById("v15BreakBody").innerHTML = bRows.map(function(r) {
+        return '<tr><td><strong>' + r[0] + '</strong></td><td><strong>' + r[1] + '</strong></td><td style="color:#98a2b3;">' + r[2] + '</td><td><strong>' + r[3] + '</strong></td></tr>';
+      }).join("");
+
+      document.getElementById("v15SlabTitle").textContent = "वित्त वर्ष " + fy + " स्लैब-वार टैक्स गणना";
+      var sh = sObj.rows.map(function(s) { return '<tr><td>' + s.lbl + '</td><td>' + s.pct + '</td><td>' + v15Inr(s.amt) + '</td><td>' + v15Inr(s.tx) + '</td></tr>'; }).join("");
+      sh += '<tr><td colspan="3"><strong>छूट (रिबेट — ' + v15Inr(sObj.lim) + ' तक आय पर)</strong></td><td style="color:#00e676;">-' + v15Inr(sObj.reb) + '</td></tr>';
+      if (sObj.mr > 0) sh += '<tr><td colspan="3"><strong>मार्जिनल रिलीफ</strong></td><td style="color:#00e676;">-' + v15Inr(sObj.mr) + '</td></tr>';
+      sh += '<tr><td colspan="3"><strong>4% उपकर (सेस)</strong></td><td>' + v15Inr(sObj.cess) + '</td></tr>';
+      sh += '<tr><td colspan="3"><strong>कुल अंतिम टैक्स (सामान्य स्लैब)</strong></td><td><strong>' + v15Inr(sObj.total) + '</strong></td></tr>';
+      document.getElementById("v15SlabBody").innerHTML = sh;
+
+      document.getElementById("v15CompBody").innerHTML =
+        '<tr><td>कर योग्य आय</td><td>' + v15Inr(Math.max(0, sNet)) + '</td><td>' + v15Inr(vTaxable) + '</td></tr>' +
+        '<tr><td>नुकसान व फीस की छूट</td><td><span class="v15-bdg up">हां, घटता है</span></td><td><span class="v15-bdg dn">नहीं घटता</span></td></tr>' +
+        '<tr><td>मूल टैक्स (छूट बाद)</td><td>' + v15Inr(sObj.after) + '</td><td>' + v15Inr(vBase) + '</td></tr>' +
+        '<tr><td>4% उपकर (सेस)</td><td>' + v15Inr(sObj.cess) + '</td><td>' + v15Inr(vCess) + '</td></tr>' +
+        '<tr><td><strong>कुल देय टैक्स</strong></td><td><strong style="color:#00e676;">' + v15Inr(sObj.total) + '</strong></td><td><strong style="color:#ff3d57;">' + v15Inr(vTot) + '</strong></td></tr>';
+
+      v15RenderItr(); v15RenderCal();
+    };
+
+    function v15RenderItr() {
+      if (!v15LastTax) return;
+      var r = v15LastTax;
+      document.getElementById("v15ItrTitle").textContent = v15TaxMode === "speculative"
+        ? ("आईटीआर-3 कॉपी-पेस्ट शीट (वित्त वर्ष " + r.fy + " / निर्धारण वर्ष " + r.ay + ")")
+        : ("आईटीआर-3 + शेड्यूल वीडीए शीट (वित्त वर्ष " + r.fy + " / निर्धारण वर्ष " + r.ay + ")");
+      var flds = v15TaxMode === "speculative" ? [
+        { id: "f1", sec: "सामान्य जानकारी", lbl: "व्यवसाय का नाम व कोड", val: "डेरिवेटिव ट्रेडिंग (13010)", cp: "13010" },
+        { id: "f2", sec: "प्रॉफिट एंड लॉस (भाग ए)", lbl: "स्पेक्युलेटिव व्यापार का कुल टर्नओवर", val: v15Inr(r.turn), cp: v15Plain(r.turn) },
+        { id: "f3", sec: "प्रॉफिट एंड लॉस (भाग ए)", lbl: "सकल लाभ / हानि", val: v15Inr(r.gnet + r.finc), cp: v15Plain(r.gnet + r.finc) },
+        { id: "f4", sec: "प्रॉफिट एंड लॉस (खर्च)", lbl: "कुल असली ट्रेडिंग व संचालन खर्च", val: v15Inr(r.totExp), cp: v15Plain(r.totExp) },
+        { id: "f5", sec: "शेड्यूल बीपी (व्यापार आय)", lbl: "स्पेक्युलेटिव व्यापार से शुद्ध कर योग्य आय", val: v15Inr(r.sNet), cp: v15Plain(r.sNet) },
+        { id: "f6", sec: "बैलेंस शीट (बिना ऑडिट)", lbl: "31 मार्च को एक्सचेंज वॉलेट शेष", val: v15Inr(r.cbal), cp: v15Plain(r.cbal) },
+        { id: "f7", sec: "पार्ट बी - टीटीआई", lbl: "कुल देय टैक्स (4% सेस सहित)", val: v15Inr(r.sObj.total), cp: v15Plain(r.sObj.total) },
+        { id: "f8", sec: "शेड्यूल आईटी (भुगतान)", lbl: "बकाया सेल्फ-असेसमेंट टैक्स चालान", val: v15Inr(r.bal), cp: v15Plain(r.bal) }
+      ] : [
+        { id: "v1", sec: "शेड्यूल वीडीए", lbl: "कुल मुनाफा लाभ (बिना नुकसान घटाए)", val: v15Inr(r.vTaxable), cp: v15Plain(r.vTaxable) },
+        { id: "v2", sec: "शेड्यूल वीडीए", lbl: "30% मूल वीडीए टैक्स", val: v15Inr(r.vBase), cp: v15Plain(r.vBase) },
+        { id: "v3", sec: "पार्ट बी - टीटीआई", lbl: "4% उपकर (सेस)", val: v15Inr(r.vCess), cp: v15Plain(r.vCess) },
+        { id: "v4", sec: "पार्ट बी - टीटीआई", lbl: "कुल देय वीडीए टैक्स", val: v15Inr(r.vTot), cp: v15Plain(r.vTot) },
+        { id: "v5", sec: "शेड्यूल आईटी (भुगतान)", lbl: "बकाया चालान राशि", val: v15Inr(r.bal), cp: v15Plain(r.bal) }
+      ];
+      var done = 0;
+      document.getElementById("v15ItrBody").innerHTML = flds.map(function(f) {
+        var k = r.fy + "_" + f.id, ch = !!v15ItrChecks[k];
+        if (ch) done++;
+        return '<tr style="opacity:' + (ch ? '0.58' : '1') + '"><td><input type="checkbox" ' + (ch ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:#00e676;" onchange="v15ToggleItr(\'' + k + '\', this.checked)"></td><td><strong>' + f.sec + '</strong></td><td>' + f.lbl + '</td><td><strong style="color:#00e5ff;">' + f.val + '</strong></td><td><button class="v15-copy" onclick="v15Copy(\'' + f.cp + '\', this)">कॉपी</button></td></tr>';
+      }).join("");
+      var pct = flds.length ? Math.round((done / flds.length) * 100) : 0;
+      document.getElementById("v15ItrProgLbl").textContent = flds.length + " में से " + done + " खाने भरे गए (" + pct + "%)";
+      document.getElementById("v15ItrProgFill").style.width = pct + "%";
+    }
+
+    window.v15ToggleItr = function(k, v) {
+      v15ItrChecks[k] = v;
+      try { window.__dsmLS.setItem("dsm_v15_itr_chk", JSON.stringify(v15ItrChecks)); } catch (e) {}
+      v15RenderItr();
+    };
+    window.v15ResetItr = function() {
+      v15ItrChecks = {};
+      try { window.__dsmLS.setItem("dsm_v15_itr_chk", "{}"); } catch (e) {}
+      v15RenderItr(); v15Toast("चेकलिस्ट रीसेट हो गई");
+    };
+
+    function v15RenderCal() {
+      var r = v15LastTax || { aTax: 0, fy: "2026-27" };
+      var sy = parseInt(r.fy.split("-")[0], 10) || 2026, ey = sy + 1, adv = r.aTax > 10000;
+      document.getElementById("v15AdvNote").innerHTML = adv
+        ? ("गणना किया टैक्स <strong>" + v15Inr(r.aTax) + "</strong> है (₹10,000 से अधिक), इसलिए नीचे 4 तारीखों पर एडवांस टैक्स किश्त भरनी ज़रूरी है।")
+        : ("अभी टैक्स <strong>" + v15Inr(r.aTax) + "</strong> है (₹10,000 या उससे कम), इसलिए अभी एडवांस टैक्स अनिवार्य नहीं है — केवल सालाना आईटीआर समय पर भरें।");
+      var evs = [
+        { dt: new Date(sy, 5, 15), l: "15 जून " + sy, t: "एडवांस टैक्स किश्त 1 (15%)", a: adv ? v15Inr(r.aTax * 0.15) : "लागू नहीं" },
+        { dt: new Date(sy, 8, 15), l: "15 सितंबर " + sy, t: "एडवांस टैक्स किश्त 2 (कुल 45%)", a: adv ? v15Inr(r.aTax * 0.45) : "लागू नहीं" },
+        { dt: new Date(sy, 11, 15), l: "15 दिसंबर " + sy, t: "एडवांस टैक्स किश्त 3 (कुल 75%)", a: adv ? v15Inr(r.aTax * 0.75) : "लागू नहीं" },
+        { dt: new Date(ey, 2, 15), l: "15 मार्च " + ey, t: "एडवांस टैक्स किश्त 4 (कुल 100%)", a: adv ? v15Inr(r.aTax) : "लागू नहीं" },
+        { dt: new Date(ey, 2, 31), l: "31 मार्च " + ey, t: "वित्त वर्ष समाप्त — वॉलेट बैलेंस सेव करें", a: "अनिवार्य रिकॉर्ड" },
+        { dt: new Date(ey, 6, 31), l: "31 जुलाई " + ey, t: "आईटीआर-3 अंतिम तारीख (बिना लेट फीस)", a: "आईटीआर फाइलिंग" },
+        { dt: new Date(ey, 11, 31), l: "31 दिसंबर " + ey, t: "विलंबित आईटीआर (लेट फीस सहित)", a: "बैकअप तारीख" }
+      ];
+      var today = new Date(), nxt = evs.find(function(e) { return e.dt >= today; });
+      document.getElementById("v15NextDead").textContent = nxt
+        ? ("अगली तारीख: " + nxt.l + " (" + Math.ceil((nxt.dt - today) / 86400000) + " दिन बाकी)")
+        : ("वित्त वर्ष " + r.fy + " पूर्ण");
+      document.getElementById("v15CalBody").innerHTML = evs.map(function(e) {
+        var p = e.dt < today;
+        return '<tr style="opacity:' + (p ? '0.55' : '1') + '"><td><strong>' + e.l + '</strong></td><td>' + e.t + '</td><td><span class="v15-bdg ' + (p ? 'bl' : 'wn') + '">' + e.a + '</span></td></tr>';
+      }).join("");
+    }
+
+    window.v15Copy = function(txt, btn) {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function() {});
+      else {
+        var ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+      if (btn) {
+        var old = btn.textContent; btn.textContent = "कॉपी हुआ"; btn.classList.add("ok");
+        setTimeout(function() { btn.textContent = old; btn.classList.remove("ok"); }, 1400);
+      }
+      v15Toast("क्लिपबोर्ड पर कॉपी हुआ: " + txt);
+    };
+
+    /* ================= v57 1-CLICK AUTO-UPDATE, AUTO-BACKUP, ROLLBACK & PWA AUTO-REFRESH ================= */
+    var v57KnownVer = null;
+
+    function v57PurgeSwAndReload(delayMs) {
+      try {
+        if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({ type: "PURGE_CACHE" });
+        }
+        if (window.caches && caches.keys) {
+          caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }).catch(function() {});
+        }
+      } catch (e) {}
+      setTimeout(function() { location.reload(); }, delayMs || 900);
+    }
+
+    window.v57RefreshVersionInfo = function(showMsg) {
+      var elCur = document.getElementById("v57CurVer");
+      var elBdg = document.getElementById("v57VerBadge");
+      var elUpd = document.getElementById("v57LastUpd");
+      var elCnt = document.getElementById("v57BkpCnt");
+      var elTbl = document.getElementById("v57BkpList");
+      var elNote = document.getElementById("v57UpdateModeNote");
+
+      if (location.protocol !== "http:" && location.protocol !== "https:") {
+        if (elNote) elNote.innerHTML = "<strong>फोन लोकल प्रीव्यू मोड:</strong> अभी आप सीधे फोन में फाइल जांच रहे हैं (किसी अपलोड की ज़रूरत नहीं)। वीपीएस चालू होने के बाद यही बटन 1 क्लिक में होम स्क्रीन ऐप को अपडेट कर देगा।";
+        if (elUpd) elUpd.textContent = "लोकल प्रीव्यू";
+        return;
+      }
+
+      fetch("/api/app-version", { cache: "no-store" })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (!d || !d.ok) return;
+          var vNum = Number(d.version || 57);
+          if (v57KnownVer !== null && vNum > v57KnownVer) {
+            v15Toast("नया संस्करण " + vNum + " मिला — ऐप अपने-आप ताज़ा हो रहा है...");
+            v57KnownVer = vNum;
+            v57PurgeSwAndReload(1200);
+            return;
+          }
+          v57KnownVer = vNum;
+          if (elCur) elCur.textContent = "संस्करण " + vNum;
+          if (elBdg) elBdg.textContent = "संस्करण " + vNum;
+          if (elUpd) elUpd.textContent = d.updated_at || "--";
+          var bks = Array.isArray(d.backups) ? d.backups : [];
+          if (elCnt) elCnt.textContent = String(bks.length);
+          if (elTbl) {
+            elTbl.innerHTML = bks.length
+              ? bks.map(function(b) {
+                  return '<tr><td>' + b.file + '</td><td>' + b.size_kb + ' केबी</td><td>' + b.time + '</td><td><button class="v15-btn sm amb" onclick="v57RollbackVersion(\'' + b.file + '\')">वापस लाएँ</button></td></tr>';
+                }).join("")
+              : '<tr><td colspan="4" style="color:#98a2b3;">अभी तक कोई पुराना बैकअप नहीं बना है — पहले अपडेट के साथ अपने-आप बन जाएगा।</td></tr>';
+          }
+          if (showMsg) v15Toast("सर्वर पर संस्करण " + vNum + " सक्रिय है");
+        })
+        .catch(function() {
+          if (showMsg) v15Toast("वीपीएस सर्वर से संपर्क नहीं हुआ");
+        });
+    };
+
+    window.v57RunOneClickUpdate = function() {
+      var msgEl = document.getElementById("v57UpdMsg");
+      if (location.protocol !== "http:" && location.protocol !== "https:") {
+        if (msgEl) msgEl.textContent = "अभी आप फोन के लोकल प्रीव्यू में हैं — वीपीएस चालू होने के बाद 1-क्लिक अपडेट यहाँ से काम करेगा।";
+        v15Toast("वीपीएस लाइव होने पर 1-क्लिक अपडेट काम करेगा");
+        return;
+      }
+      var inp = document.getElementById("v57UpdFile");
+      if (!inp || !inp.files || !inp.files[0]) {
+        if (msgEl) msgEl.textContent = "पहले नई अपडेट एचटीएमएल फाइल चुनें।";
+        v15Toast("पहले नई एचटीएमएल फाइल चुनें");
+        return;
+      }
+      var file = inp.files[0];
+      var note = (document.getElementById("v57UpdNote") && document.getElementById("v57UpdNote").value) || ("अपडेट: " + file.name);
+      if (msgEl) msgEl.textContent = "फाइल पढ़ी जा रही है और पुराना बैकअप सुरक्षित हो रहा है...";
+      var reader = new FileReader();
+      reader.onload = function() {
+        var text = String(reader.result || "");
+        v15Fetch("/api/system-update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name, content: text, note: note })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d && d.ok) {
+            if (msgEl) msgEl.textContent = d.message + " · 2 सेकंड में नया वर्ज़न खुल रहा है...";
+            v15Toast(d.message);
+            v57KnownVer = d.version;
+            v57PurgeSwAndReload(1400);
+          } else {
+            var err = (d && d.error) ? d.error : "अपडेट में त्रुटि आई";
+            if (msgEl) msgEl.textContent = "त्रुटि: " + err;
+            v15Toast(err);
+          }
+        })
+        .catch(function(e) {
+          if (e && e.message === "AUTH_REQ") {
+            if (msgEl) msgEl.textContent = "कृपया अपना पिन डालकर अनलॉक करें, फिर अपडेट दबाएँ।";
+          } else {
+            if (msgEl) msgEl.textContent = "नेटवर्क त्रुटि — दोबारा प्रयास करें।";
+          }
+        });
+      };
+      reader.readAsText(file, "utf-8");
+    };
+
+    window.v57RollbackVersion = function(bkpFile) {
+      var msgEl = document.getElementById("v57UpdMsg");
+      if (location.protocol !== "http:" && location.protocol !== "https:") {
+        v15Toast("रोलबैक सुविधा वीपीएस सर्वर पर काम करती है");
+        return;
+      }
+      if (msgEl) msgEl.textContent = "पिछला सुरक्षित वर्ज़न वापस लाया जा रहा है...";
+      v15Fetch("/api/system-rollback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ backup_file: bkpFile || "" })
+      })
+      .then(function(r) { return r.json(); })
+      .then(function(d) {
+        if (d && d.ok) {
+          if (msgEl) msgEl.textContent = d.message + " · 2 सेकंड में ऐप ताज़ा होगा...";
+          v15Toast(d.message);
+          v57KnownVer = d.version;
+          v57PurgeSwAndReload(1400);
+        } else {
+          var err = (d && d.error) ? d.error : "रोलबैक संभव नहीं हुआ";
+          if (msgEl) msgEl.textContent = "त्रुटि: " + err;
+          v15Toast(err);
+        }
+      })
+      .catch(function(e) {
+        if (e && e.message === "AUTH_REQ") {
+          if (msgEl) msgEl.textContent = "कृपया पहले पिन डालकर अनलॉक करें।";
+        }
+      });
+    };
+
+    /* Silent Background Auto-Update Watcher (Works on BOTH GitHub Pages AND Cloud VPS!) */
+    var v58StaticStamp = null;
+    function v58CheckStaticGithubUpdate() {
+      if (location.protocol !== "http:" && location.protocol !== "https:") return;
+      fetch("./index.html?vchk=" + Date.now(), { method: "HEAD", cache: "no-store" })
+        .then(function(r) {
+          if (!r || !r.ok) return;
+          var stamp = (r.headers.get("etag") || "") + "|" + (r.headers.get("last-modified") || "") + "|" + (r.headers.get("content-length") || "");
+          if (!stamp.replace(/\|/g, "")) return;
+          if (v58StaticStamp === null) {
+            v58StaticStamp = stamp;
+          } else if (stamp !== v58StaticStamp) {
+            v58StaticStamp = stamp;
+            v15Toast("नया अपडेट मिला — होम स्क्रीन ऐप अपने-आप ताज़ा हो रहा है...");
+            v57PurgeSwAndReload(1200);
+          }
+        })
+        .catch(function() {});
+    }
+
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      setTimeout(function() { v57RefreshVersionInfo(false); v58CheckStaticGithubUpdate(); }, 3500);
+      setInterval(function() { v57RefreshVersionInfo(false); v58CheckStaticGithubUpdate(); }, 60000);
+      document.addEventListener("visibilitychange", function() {
+        if (!document.hidden) v58CheckStaticGithubUpdate();
+      });
+    }
+
+    window.v15DownloadBundled = function(key) {
+      var item = V15_BUNDLED[key]; if (!item) return;
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([item.content], { type: item.mime + ";charset=utf-8" }));
+      a.download = item.name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      v15Toast(item.name + " डाउनलोड हो गई!");
+    };
+  })();
