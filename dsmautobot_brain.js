@@ -46,9 +46,7 @@
     var autoTradeTab = 'live'; /* 'live' | 'rules' | 'weekly' | 'risk' */
 
     var AT_STRAT_META = [
-      { id: 'dsmautobot', num: 1, icon: '📐', name: 'डीएसएम एआई · ट्रेंडलाइन ब्रेकआउट (₹500 · 100%)', desc: 'दोनों तरफ ट्रेंडलाइन खींचकर पहले से TP/SL नापता है · ब्रेकआउट पर एंट्री व TP/SL का इंतज़ार' },
-      { id: 'st1001',     num: 2, icon: '⚡', name: 'सुपरट्रेंड बॉट · BUY↔SELL फ्लिप (₹500 · 100%)', desc: 'बाय सिग्नल पर बाय और सेल सिग्नल पर पुराना ट्रेड काटकर तुरंत सेल (SL = उल्टा सिग्नल)' },
-      { id: 'opt2pct',    num: 3, icon: '💎', name: 'डीएसएमऑटोबॉट · ए टू ज़ेड दिमाग + 24x7 ऑप्शंस ($1-$100)', desc: 'कैंडल, चार्ट, ट्रेंडलाइन, लिक्विडेशन, OB, सभी टाइमफ्रेम व रेंको री-चेक + पूरी हिंदी निर्णय डायरी' }
+      { id: 'dsmautobot', num: 1, icon: '🤖', name: 'DSMAUTOBOT (एकल मास्टर इंजन · 7-TF + सभी पैटर्न + कैलकुलेटर)', desc: 'चार्ट व कैंडल पैटर्न, ट्रेंडलाइन, ऑर्डर ब्लॉक, लिक्विडिटी, ऑपरेटर एसएल-हंट, साइडवेज़ ऑटो-कट व सटीक जीएसटी लॉट' }
     ];
 
     /* ================= LIVE DELTA L2 ORDER BOOK & AGGRESSIVE TRADE FLOW STORE (ZERO LAG O(1)) ================= */
@@ -3751,14 +3749,7 @@
           continue;
         }
         var candList = [];
-        if (autoTrade.strategies && autoTrade.strategies.st1001 !== false) {
-          var rSig = dsmEval1hRenkoSuperTrendSignal(rSym, rRawBars, useTfR);
-          if (rSig) {
-            rSig.pureStLoop = true;
-            rSig.isStFlip = true;
-            candList.push(rSig);
-          }
-        }
+        /* v61: सुपरट्रेंड केवल चार्ट इंडिकेटर है — इसके नाम से कोई बॉट ट्रेड नहीं चलेगा (केवल एकल DSMAUTOBOT) */
         if (autoTrade.strategies && autoTrade.strategies.dsmautobot !== false) {
           var scanBarsTl = (rSym === currentSym && candles && candles.length >= 20) ? candles : rRawBars;
           var tlIdx = scanBarsTl.length - 1;
@@ -5673,36 +5664,188 @@
     }
 
 
-    /* ================= v60 AUTO-CHART CROSSHAIR SYNC + 0.0-SL STALE DEMO CLEANER ================= */
+    /* ================= v61 TWO-WAY AUTO-CHART CROSSHAIR + '+' BUTTON + SIDE MAIN BTC/ETH PRICE BAR ================= */
     var v60AcSyncTs = null;
-    window.v60SyncAutoChartCrosshair = function(tsSec) {
-      v60AcSyncTs = (tsSec && isFinite(tsSec)) ? Number(tsSec) : null;
-      if (autoChart && autoChart.open && typeof renderAutoChartOverlays === 'function') {
-        renderAutoChartOverlays();
-        if (v60AcSyncTs && elAcDrawCanvas && acDrawCtx && autoChart.candles && autoChart.candles.length) {
-          var w = elAcChartWrap ? elAcChartWrap.clientWidth : 360;
-          var h = elAcChartWrap ? elAcChartWrap.clientHeight : 260;
-          var idxA = findNearestCandleIdxByTime(autoChart.candles, v60AcSyncTs);
-          if (idxA >= 0) {
-            var acC = autoChart.candles[idxA];
-            var xA = acTimeToX(acC.time);
-            var yA = acPriceToY(acC.close);
-            if (xA !== null && yA !== null) {
-              acDrawCtx.save();
-              acDrawCtx.strokeStyle = 'rgba(255, 224, 71, 0.85)';
-              acDrawCtx.lineWidth = 1.1;
-              acDrawCtx.setLineDash([4, 3]);
-              acDrawCtx.beginPath(); acDrawCtx.moveTo(xA, 0); acDrawCtx.lineTo(xA, h - 22); acDrawCtx.stroke();
-              acDrawCtx.beginPath(); acDrawCtx.moveTo(0, yA); acDrawCtx.lineTo(w - 70, yA); acDrawCtx.stroke();
-              acDrawCtx.setLineDash([]);
-              acDrawCtx.fillStyle = '#FFE047';
-              acDrawCtx.beginPath(); acDrawCtx.arc(xA, yA, 3.8, 0, Math.PI * 2); acDrawCtx.fill();
-              acDrawCtx.restore();
-            }
-          }
+    var v61AcXh = { visible: false, x: 0, y: 0, price: 0, time: 0 };
+
+    function v61UpdateAutoChartSideMainPriceBar() {
+      var bar = document.getElementById('acMainPriceBar');
+      if (!bar) return;
+      if (!autoChart || !autoChart.open) { bar.classList.remove('open'); return; }
+      var symStr = String(autoChart.sym || '');
+      var isOptNow = !!(autoChart.isOpt || symStr.indexOf('C-') === 0 || symStr.indexOf('P-') === 0);
+      if (!isOptNow) { bar.classList.remove('open'); return; }
+      bar.classList.add('open');
+      var baseUnd = (symStr.indexOf('ETH') !== -1) ? 'ETHUSD' : 'BTCUSD';
+      var uObj = SYMBOLS[baseUnd] || SYMBOLS.BTCUSD;
+      var uPx = Number(uObj.price || uObj.seed || 0);
+      var uChg = Number(uObj.chg24 || 0);
+      var decU = uObj.dec || 1;
+      var stepU = (baseUnd === 'ETHUSD') ? 25 : 400;
+
+      var elSym = document.getElementById('acMpbSym');
+      var elLive = document.getElementById('acMpbLive');
+      var elChg = document.getElementById('acMpbChg');
+      var elTicks = document.getElementById('acMpbTicks');
+      if (elSym) elSym.textContent = baseUnd === 'ETHUSD' ? 'ETH मुख्य' : 'BTC मुख्य';
+      if (elLive) {
+        elLive.textContent = '$' + uPx.toFixed(decU);
+        elLive.classList.toggle('dn', uChg < 0);
+      }
+      if (elChg) {
+        elChg.textContent = (uChg >= 0 ? '+' : '') + uChg.toFixed(2) + '%';
+        elChg.classList.toggle('dn', uChg < 0);
+      }
+      if (elTicks && uPx > 0) {
+        var tks = [uPx + stepU * 2, uPx + stepU, uPx, uPx - stepU, uPx - stepU * 2];
+        elTicks.innerHTML = tks.map(function(v, idxT) {
+          var isMid = idxT === 2;
+          return '<div style="color:' + (isMid ? '#FFE047' : '#94A3B8') + ';font-weight:' + (isMid ? '900' : '700') + ';">' + v.toFixed(0) + '</div>';
+        }).join('');
+      }
+    }
+
+    function v61PaintAutoChartCrosshairUi(xA, yA, priceVal, timeSec) {
+      var elP = document.getElementById('acXhPriceTag');
+      var elT = document.getElementById('acXhTimeTag');
+      var elPlus = document.getElementById('acXhPlusBtn');
+      if (!v61AcXh.visible || !elAcChartWrap || !autoChart.open) {
+        if (elP) elP.style.display = 'none';
+        if (elT) elT.style.display = 'none';
+        if (elPlus) elPlus.classList.remove('open');
+        return;
+      }
+      var w = elAcChartWrap.clientWidth || 360;
+      var h = elAcChartWrap.clientHeight || 260;
+      var plotW = Math.max(80, w - 72);
+      var plotH = Math.max(80, h - 24);
+      var cx = Math.max(6, Math.min(plotW - 6, xA));
+      var cy = Math.max(12, Math.min(plotH - 12, yA));
+
+      if (elAcDrawCanvas && acDrawCtx) {
+        acDrawCtx.save();
+        acDrawCtx.strokeStyle = 'rgba(255, 224, 71, 0.88)';
+        acDrawCtx.lineWidth = 1.15;
+        acDrawCtx.setLineDash([4, 3]);
+        acDrawCtx.beginPath(); acDrawCtx.moveTo(cx, 0); acDrawCtx.lineTo(cx, plotH); acDrawCtx.stroke();
+        acDrawCtx.beginPath(); acDrawCtx.moveTo(0, cy); acDrawCtx.lineTo(plotW, cy); acDrawCtx.stroke();
+        acDrawCtx.setLineDash([]);
+        acDrawCtx.fillStyle = '#FFE047';
+        acDrawCtx.beginPath(); acDrawCtx.arc(cx, cy, 4, 0, Math.PI * 2); acDrawCtx.fill();
+        acDrawCtx.restore();
+      }
+      if (elP) {
+        elP.textContent = fmtPrice(priceVal, autoChart.sym, false);
+        elP.style.top = cy + 'px';
+        elP.style.display = 'block';
+      }
+      if (elT) {
+        var dT = new Date((timeSec || 0) * 1000 + 19800000);
+        var hhT = String(dT.getUTCHours()).padStart(2, '0');
+        var mmT = String(dT.getUTCMinutes()).padStart(2, '0');
+        elT.textContent = dT.getUTCDate() + ' · ' + hhT + ':' + mmT;
+        elT.style.left = Math.max(42, Math.min(plotW - 42, cx)) + 'px';
+        elT.style.display = 'block';
+      }
+      if (elPlus) {
+        elPlus.style.top = cy + 'px';
+        elPlus.classList.add('open');
+      }
+    }
+
+    window.v61OpenOrderFromAutoChart = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var px = v61AcXh.price || (autoChart.candles.length ? autoChart.candles[autoChart.candles.length - 1].close : 0);
+      if (typeof window.openLimitOrderTicket === 'function') {
+        window.openLimitOrderTicket(ev);
+        if (isFinite(px) && px > 0 && typeof loState !== 'undefined') {
+          loState.price = Number(px.toFixed(2));
+          if (typeof syncLoTicketUi === 'function') syncLoTicketUi();
         }
       }
     };
+
+    window.v60SyncAutoChartCrosshair = function(tsSec) {
+      v60AcSyncTs = (tsSec && isFinite(tsSec)) ? Number(tsSec) : null;
+      v61UpdateAutoChartSideMainPriceBar();
+      if (!autoChart || !autoChart.open) return;
+      if (typeof renderAutoChartOverlays === 'function') renderAutoChartOverlays();
+      if (v60AcSyncTs && autoChart.candles && autoChart.candles.length) {
+        var idxA = findNearestCandleIdxByTime(autoChart.candles, v60AcSyncTs);
+        if (idxA >= 0) {
+          var acC = autoChart.candles[idxA];
+          var xA = acTimeToX(acC.time);
+          var yA = acPriceToY(acC.close);
+          if (xA !== null && yA !== null) {
+            v61AcXh = { visible: true, x: xA, y: yA, price: acC.close, time: acC.time };
+            v61PaintAutoChartCrosshairUi(xA, yA, acC.close, acC.time);
+            return;
+          }
+        }
+      }
+      v61AcXh.visible = false;
+      v61PaintAutoChartCrosshairUi(0, 0, 0, 0);
+    };
+
+    (function bindAutoChartCrosshairV61() {
+      var wrap = document.getElementById('acChartWrap');
+      if (!wrap || wrap.__v61XhBound) return;
+      wrap.__v61XhBound = true;
+      var acHoldTmr = null, acDragging = false, startPt = null;
+
+      function getAcPt(ev) {
+        var r = wrap.getBoundingClientRect();
+        var s = (ev.touches && ev.touches[0]) ? ev.touches[0] : ev;
+        return { x: s.clientX - r.left, y: s.clientY - r.top };
+      }
+      function updateAcXhAt(px, py, isMoving) {
+        if (!autoChart || !autoChart.chart || !autoChart.series || !autoChart.candles.length) return;
+        var tRaw = null, pRaw = null;
+        try { tRaw = autoChart.chart.timeScale().coordinateToTime(px); } catch (e) {}
+        try { pRaw = autoChart.series.coordinateToPrice(py); } catch (e) {}
+        var idx = tRaw ? findNearestCandleIdxByTime(autoChart.candles, Number(tRaw)) : (autoChart.candles.length - 1);
+        if (idx < 0) idx = autoChart.candles.length - 1;
+        var bar = autoChart.candles[idx];
+        var exactPx = (pRaw !== null && isFinite(pRaw)) ? Number(pRaw) : bar.close;
+        v61AcXh = { visible: true, x: px, y: py, price: exactPx, time: bar.time };
+        if (typeof renderAutoChartOverlays === 'function') renderAutoChartOverlays();
+        v61PaintAutoChartCrosshairUi(px, py, exactPx, bar.time);
+        if (typeof syncCrosshairAcrossPanes === 'function') {
+          syncCrosshairAcrossPanes('AUTO_CHART', bar.time, isMoving);
+        }
+      }
+
+      wrap.addEventListener('touchstart', function(ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('#acXhPlusBtn, #acPosDock')) return;
+        var p = getAcPt(ev); startPt = p;
+        if (acHoldTmr) clearTimeout(acHoldTmr);
+        acHoldTmr = setTimeout(function() {
+          acHoldTmr = null; acDragging = true;
+          try { if (autoChart.chart) autoChart.chart.applyOptions({ handleScroll: false, handleScale: false }); } catch (e) {}
+          updateAcXhAt(p.x, p.y, false);
+        }, 220);
+      }, { passive: true });
+      wrap.addEventListener('touchmove', function(ev) {
+        var p = getAcPt(ev);
+        if (!acDragging && startPt && Math.hypot(p.x - startPt.x, p.y - startPt.y) > 8) {
+          if (acHoldTmr) { clearTimeout(acHoldTmr); acHoldTmr = null; }
+          return;
+        }
+        if (acDragging) {
+          ev.preventDefault();
+          updateAcXhAt(p.x, p.y, true);
+        }
+      }, { passive: false });
+      wrap.addEventListener('touchend', function() {
+        if (acHoldTmr) { clearTimeout(acHoldTmr); acHoldTmr = null; }
+        if (acDragging) {
+          acDragging = false;
+          try { if (autoChart.chart) autoChart.chart.applyOptions({ handleScroll: true, handleScale: true }); } catch (e) {}
+          updateAcXhAt(v61AcXh.x, v61AcXh.y, false);
+        }
+      }, { passive: true });
+      setInterval(v61UpdateAutoChartSideMainPriceBar, 1500);
+    })();
 
     /* One-time v60 cleaner: remove any stale broken demo positions with SL<=0 or TP<=0 (never touches Real Delta Bank or Drawings!) */
     (function v60CleanBrokenZeroSlPositions() {

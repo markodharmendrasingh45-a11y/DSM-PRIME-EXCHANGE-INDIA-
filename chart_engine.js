@@ -211,7 +211,15 @@
       var sDr = JSON.parse(window.__dsmLS.getItem('dsm_clean_drawings_v1') || 'null');
       if (sDr && typeof sDr === 'object') {
         Object.keys(sDr).forEach(function(k) {
-          if (Array.isArray(sDr[k])) drawingsBySym[k] = sDr[k];
+          if (Array.isArray(sDr[k])) {
+            sDr[k].forEach(function(item) {
+              if (item && (item.type === 'trend' || item.type === 'ray' || item.type === 'ext')) {
+                item.extLeft = false;
+                item.extRight = false;
+              }
+            });
+            drawingsBySym[k] = sDr[k];
+          }
         });
       }
     } catch (e) {}
@@ -221,9 +229,16 @@
       updateDrawCountUi();
     }
 
+    function getDrawingScopeKey() {
+      var base = currentSym || 'BTCUSD';
+      if (activeCtxPaneUid) return 'PANE_' + activeCtxPaneUid + '_' + base;
+      if (typeof replayState !== 'undefined' && replayState && replayState.active) return 'REPLAY_' + base;
+      return base;
+    }
     function getDrawings() {
-      if (!drawingsBySym[currentSym]) drawingsBySym[currentSym] = [];
-      return drawingsBySym[currentSym];
+      var k = getDrawingScopeKey();
+      if (!drawingsBySym[k]) drawingsBySym[k] = [];
+      return drawingsBySym[k];
     }
 
     /* ================= RUNTIME STATE ================= */
@@ -4024,9 +4039,11 @@
           var dist2 = distPointToSeg(mx, my, s2.ax, s2.ay, s2.bx, s2.by);
           if (Math.min(dist1, dist2) <= HIT_R) return { drawing: d, part: 'body', idx: -1 };
         } else if (pts.length >= 2) {
-          var extL = (d.type === 'ext') || !!d.extLeft;
-          var extR = (d.type === 'ray' || d.type === 'ext') || !!d.extRight;
-          var seg = getExtendedSegment(pts[0].x, pts[0].y, pts[1].x, pts[1].y, extL, extR, b.plotW, b.plotH);
+          var isUserTlHit = (d.type === 'trend' || d.type === 'ray' || d.type === 'ext');
+          var endHitPt = (isUserTlHit && pts.length >= 3) ? pts[2] : pts[1];
+          var extL = isUserTlHit ? false : !!d.extLeft;
+          var extR = isUserTlHit ? false : !!d.extRight;
+          var seg = getExtendedSegment(pts[0].x, pts[0].y, endHitPt.x, endHitPt.y, extL, extR, b.plotW, b.plotH);
           if (distPointToSeg(mx, my, seg.ax, seg.ay, seg.bx, seg.by) <= HIT_R) {
             return { drawing: d, part: 'body', idx: -1 };
           }
@@ -4417,9 +4434,11 @@
         }
         labelX = (pts[0].x + pts[1].x) * 0.5; labelY = (pts[0].y + pts[1].y) * 0.5 - 10;
       } else if (pts.length >= 2) {
-        var extL = (d.type === 'ext') || !!d.extLeft;
-        var extR = (d.type === 'ray' || d.type === 'ext') || !!d.extRight;
-        var seg = getExtendedSegment(pts[0].x, pts[0].y, pts[1].x, pts[1].y, extL, extR, b.plotW, b.plotH);
+        var isUserTlDraw = (d.type === 'trend' || d.type === 'ray' || d.type === 'ext');
+        var endDrawPt = (isUserTlDraw && pts.length >= 3) ? pts[2] : pts[1];
+        var extL = isUserTlDraw ? false : !!d.extLeft;
+        var extR = isUserTlDraw ? false : !!d.extRight;
+        var seg = getExtendedSegment(pts[0].x, pts[0].y, endDrawPt.x, endDrawPt.y, extL, extR, b.plotW, b.plotH);
         ctx.beginPath(); ctx.moveTo(seg.ax, seg.ay); ctx.lineTo(seg.bx, seg.by); ctx.stroke();
 
         labelX = (pts[0].x + pts[1].x) * 0.5;
@@ -9766,15 +9785,28 @@
       setTimeout(v60UpdateDisplayMetrics, 220);
     };
 
-    /* Trigger full-display cleanly on first gesture on any device (Mobile / Tablet / TV / Curved Monitor) */
+    /* v61 Persistent 3-Tier Force Full-Display Engine (Zero Uninstall Needed · Portrait + Landscape + Any Device) */
     (function bindV60AutoFullscreen() {
-      var autoTriggered = false;
-      function onFirstTouch() {
-        if (autoTriggered || !v60FsUserWanted) return;
-        autoTriggered = true;
+      var lastFsTryTs = 0;
+      function onFirstTouch(ev) {
+        if (!v60FsUserWanted || v60IsFullscreenNow()) return;
+        if (ev && ev.target && ev.target.id === 'v60FsToggleBtn') return;
+        var nowT = Date.now();
+        if (nowT - lastFsTryTs < 900) return;
+        lastFsTryTs = nowT;
         window.v60RequestFullDisplay(true);
       }
-      document.addEventListener('pointerdown', onFirstTouch, { passive: true, once: true });
+      document.addEventListener('click', onFirstTouch, { capture: true, passive: true });
+      document.addEventListener('touchend', onFirstTouch, { capture: true, passive: true });
+      document.addEventListener('visibilitychange', function() {
+        if (!document.hidden && v60FsUserWanted) {
+          lastFsTryTs = 0;
+          setTimeout(function() {
+            v60UpdateDisplayMetrics();
+            if (typeof resize === 'function') resize();
+          }, 180);
+        }
+      });
       document.addEventListener('fullscreenchange', function() {
         v60UpdateDisplayMetrics();
         setTimeout(function() {

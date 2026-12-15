@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v60";
+const CACHE_NAME = "dsm-prime-pwa-v61";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -61,7 +61,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname.endsWith("/") ||
     url.pathname.endsWith(".html") ||
     url.pathname.endsWith(".css") ||
-    url.pathname.endsWith(".js");
+    url.pathname.endsWith(".js") ||
+    url.pathname.endsWith(".json");
 
   if (isAppCode && event.request.method === "GET") {
     event.respondWith(

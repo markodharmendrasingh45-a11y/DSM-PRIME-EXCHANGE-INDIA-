@@ -1072,8 +1072,7 @@
     var elRpl7dBtn = document.getElementById('rpl7dBtn');
 
     var RB_STRAT_META = [
-      { id: 'dsmautobot', name: '📐 डीएसएम एआई · ट्रेंडलाइन ब्रेकआउट (₹500 · 100%)', short: 'DSM-TL', color: '#FFE047' },
-      { id: 'st1001',     name: '⚡ सुपरट्रेंड बॉट · BUY↔SELL फ्लिप (₹500 · 100%)', short: 'ST-FLIP', color: '#00FFAA' }
+      { id: 'dsmautobot', name: '🤖 DSMAUTOBOT (एकल मास्टर बॉट · सभी पैटर्न · अधिकतम 25x)', short: 'DSMAUTOBOT', color: '#FFE047' }
     ];
     var RB_DAYS = 14;
     var RB_MAX_FUND_INR = 100000;
@@ -1166,8 +1165,9 @@
 
     function rbCalcRealDeltaOrder(fundInr, entryPx, leverage, symObj, allowAutoBoost) {
       var lotSize = (symObj && symObj.contractSize) ? symObj.contractSize : 0.001;
-      var baseLev = Math.max(1, Math.min(200, Number(leverage) || 25));
+      var baseLev = Math.max(1, Math.min(25, Number(leverage) || 25));
       var effLev = baseLev;
+      allowAutoBoost = false;
       var boosted = false;
       var px = Math.max(0.01, Number(entryPx) || 47636.5);
       var availInr = Math.max(0, Number(fundInr) || 0);
@@ -2103,7 +2103,7 @@
     /* ================= v52 1-CLICK CLEAR ALL DRAWINGS + 3-POINT EXACT-STOP TRENDLINE CONTROLLER ================= */
     window.clearAllDrawingsInstant = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      drawingsBySym[currentSym] = [];
+      drawingsBySym[getDrawingScopeKey()] = [];
       draftPoints = [];
       selectedId = null;
       aimMode = null;
@@ -2287,9 +2287,7 @@
 
             /* Clear Anchor Dots: P1 (Start), P2 (Middle 2nd Support/Resistance), P3 (User End Stop) */
             var anchors = [{ ax: x1, ay: y1, r: 4.5, c: cls.color }, { ax: x2, ay: y2, r: 4.5, c: cls.color }];
-            if (Math.hypot(x3 - x2, y3 - y2) > 6) {
-              anchors.push({ ax: x3, ay: y3, r: 4.8, c: '#FFE047' });
-            }
+            anchors.push({ ax: x3, ay: y3, r: 5.0, c: '#FFE047' });
             anchors.forEach(function(ap) {
               ctx.fillStyle = '#000000';
               ctx.beginPath(); ctx.arc(ap.ax, ap.ay, ap.r, 0, Math.PI * 2); ctx.fill();
@@ -2469,43 +2467,142 @@
     }
 
     function rbDetectSignalsAt(bars, idx, symId, stArr, st100Arr) {
-      if (!bars || idx < 2 || idx >= bars.length) return [];
+      if (!bars || idx < 22 || idx >= bars.length) return [];
       var curB = bars[idx];
       if (curB && curB.isLiveForming) {
-        if (idx - 1 >= 2) { idx = idx - 1; curB = bars[idx]; }
+        if (idx - 1 >= 22) { idx = idx - 1; curB = bars[idx]; }
         else return [];
       }
-      var out = [];
+      var prevB = bars[idx - 1];
+      var isEth = (String(symId || '').indexOf('ETH') !== -1);
+      var dec = isEth ? 2 : 1;
 
-      /* 1. DSM AI BOT: Pure Trendline Breakout + Pre-Measured Target & Stop Loss */
-      var tlPlan = dsmAiBuildTrendlinePlan(bars, idx, symId, false);
-      if (tlPlan && tlPlan.breakout) {
-        out.push(tlPlan.breakout);
+      var hi6 = -Infinity, lo6 = Infinity, rng20 = 0, avgVol = 0;
+      for (var k = idx - 5; k <= idx; k++) {
+        if (bars[k].high > hi6) hi6 = bars[k].high;
+        if (bars[k].low < lo6) lo6 = bars[k].low;
+      }
+      for (var j = idx - 19; j <= idx; j++) {
+        rng20 += (bars[j].high - bars[j].low);
+        avgVol += Math.max(1, Number(bars[j].volume) || 1);
+      }
+      rng20 /= 20; avgVol /= 20;
+      if (v59Cfg.sidewaysAutoCut && (hi6 - lo6) < rng20 * 1.45 && (Number(curB.volume) || 1) < avgVol * 0.7) {
+        return [];
       }
 
-      /* 2. SUPERTREND BOT: Pure Own-Signal BUY <-> SELL Flip (SL = Opposite Signal) */
-      var stPer = Math.max(2, Math.min(200, Math.round(Number(st100State.period || chartTypeState.stPeriod || 10))));
-      var stMult = Math.max(0.5, Math.min(10, Number(st100State.multiplier || chartTypeState.stMult || 2.0)));
-      var srcSt = (st100Arr && st100Arr.length > idx) ? st100Arr : dsmComputeRenkoSuperTrend(bars, stPer, stMult);
-      if (srcSt && srcSt[idx]) {
-        var it = srcSt[idx];
-        if (it.dir === 1 && curB.close >= curB.open) {
+      var stDir = 0;
+      if (st100Arr && st100Arr[idx]) stDir = st100Arr[idx].dir || 0;
+      else if (stArr && stArr[idx]) stDir = stArr[idx].dir || 0;
+
+      var entry = Number(curB.close.toFixed(dec));
+      var minSl = isEth ? 45 : 200;
+      var out = [];
+
+      var tlPlan = dsmAiBuildTrendlinePlan(bars, idx, symId, false);
+      if (tlPlan && tlPlan.breakout) {
+        var bo = tlPlan.breakout;
+        var ln = tlPlan.line;
+        bo.stratId = 'dsmautobot';
+        bo.pureStLoop = false;
+        bo.patternDraw = ln ? {
+          kind: 'trendline',
+          label: '📐 ट्रेंडलाइन ब्रेकआउट',
+          pts: [{ t: ln.t1, p: ln.p1 }, { t: ln.t2, p: ln.p2 }, { t: curB.time, p: entry }]
+        } : { kind: 'trendline', label: '📐 ट्रेंडलाइन ब्रेकआउट', pts: [{ t: bars[idx - 8].time, p: bars[idx - 8].close }, { t: curB.time, p: entry }] };
+        out.push(bo);
+        return out;
+      }
+
+      var bsl = -Infinity, ssl = Infinity, bslT = bars[idx - 16].time, sslT = bars[idx - 16].time;
+      for (var li = idx - 16; li < idx; li++) {
+        if (bars[li].high > bsl) { bsl = bars[li].high; bslT = bars[li].time; }
+        if (bars[li].low < ssl)  { ssl = bars[li].low;  sslT = bars[li].time; }
+      }
+      var body = Math.abs(curB.close - curB.open);
+      var lWick = Math.min(curB.open, curB.close) - curB.low;
+      var uWick = curB.high - Math.max(curB.open, curB.close);
+
+      if (curB.low < ssl && curB.close > ssl && lWick > body * 0.85) {
+        var slS = Number(Math.min(curB.low, entry - minSl).toFixed(dec));
+        var rS = Math.max(minSl, entry - slS);
+        out.push({
+          stratId: 'dsmautobot', side: 'long', pureStLoop: false,
+          exactSl: slS, exactTp: Number((entry + rS * 3).toFixed(dec)),
+          reason: '⚡ DSMAUTOBOT · ऑपरेटर SSL स्वीप खरीद',
+          patternDraw: { kind: 'liq', label: '⚡ ऑपरेटर SSL स्वीप', level: ssl, t1: sslT, t2: curB.time, sweep: curB.low }
+        });
+        return out;
+      }
+      if (curB.high > bsl && curB.close < bsl && uWick > body * 0.85) {
+        var slB = Number(Math.max(curB.high, entry + minSl).toFixed(dec));
+        var rB = Math.max(minSl, slB - entry);
+        out.push({
+          stratId: 'dsmautobot', side: 'short', pureStLoop: false,
+          exactSl: slB, exactTp: Number(Math.max(0.1, entry - rB * 3).toFixed(dec)),
+          reason: '⚡ DSMAUTOBOT · ऑपरेटर BSL स्वीप बिक्री',
+          patternDraw: { kind: 'liq', label: '⚡ ऑपरेटर BSL स्वीप', level: bsl, t1: bslT, t2: curB.time, sweep: curB.high }
+        });
+        return out;
+      }
+
+      var peaks = [], troughs = [];
+      for (var si = idx - 22; si <= idx - 2; si++) {
+        if (si < 2) continue;
+        if (bars[si].high >= bars[si - 1].high && bars[si].high >= bars[si + 1].high) peaks.push(bars[si]);
+        if (bars[si].low <= bars[si - 1].low && bars[si].low <= bars[si + 1].low) troughs.push(bars[si]);
+      }
+      if (troughs.length >= 2 && curB.close > curB.open && stDir >= 0) {
+        var w1 = troughs[troughs.length - 2], w2 = troughs[troughs.length - 1];
+        if (Math.abs(w1.low - w2.low) / Math.max(1, w1.low) < 0.005 && entry > w2.low + rng20 * 0.8) {
+          var slW = Number(Math.min(w1.low, w2.low, entry - minSl).toFixed(dec));
+          var rW = Math.max(minSl, entry - slW);
           out.push({
-            stratId: 'st1001',
-            side: 'long',
-            isStFlip: true,
-            pureStLoop: true,
-            reason: '⚡ सुपरट्रेंड BUY सिग्नल @ ' + curB.close + ' (SL = उल्टा SELL सिग्नल)'
+            stratId: 'dsmautobot', side: 'long', pureStLoop: false,
+            exactSl: slW, exactTp: Number((entry + rW * 3).toFixed(dec)),
+            reason: '📊 DSMAUTOBOT · डबल बॉटम (W पैटर्न)',
+            patternDraw: { kind: 'double', label: '📊 डबल बॉटम (W)', pts: [{ t: w1.time, p: w1.low }, { t: w2.time, p: w2.low }, { t: curB.time, p: entry }] }
           });
-        } else if (it.dir === -1 && curB.close <= curB.open) {
-          out.push({
-            stratId: 'st1001',
-            side: 'short',
-            isStFlip: true,
-            pureStLoop: true,
-            reason: '⚡ सुपरट्रेंड SELL सिग्नल @ ' + curB.close + ' (SL = उल्टा BUY सिग्नल)'
-          });
+          return out;
         }
+      }
+      if (peaks.length >= 2 && curB.close < curB.open && stDir <= 0) {
+        var m1 = peaks[peaks.length - 2], m2 = peaks[peaks.length - 1];
+        if (Math.abs(m1.high - m2.high) / Math.max(1, m1.high) < 0.005 && entry < m2.high - rng20 * 0.8) {
+          var slM = Number(Math.max(m1.high, m2.high, entry + minSl).toFixed(dec));
+          var rM = Math.max(minSl, slM - entry);
+          out.push({
+            stratId: 'dsmautobot', side: 'short', pureStLoop: false,
+            exactSl: slM, exactTp: Number(Math.max(0.1, entry - rM * 3).toFixed(dec)),
+            reason: '📊 DSMAUTOBOT · डबल टॉप (M पैटर्न)',
+            patternDraw: { kind: 'double', label: '📊 डबल टॉप (M)', pts: [{ t: m1.time, p: m1.high }, { t: m2.time, p: m2.high }, { t: curB.time, p: entry }] }
+          });
+          return out;
+        }
+      }
+
+      var pBody = Math.abs(prevB.close - prevB.open);
+      if (stDir === 1 && curB.close > curB.open && prevB.close < prevB.open && curB.close >= prevB.open && body > pBody * 1.15) {
+        var slE1 = Number(Math.min(curB.low, prevB.low, entry - minSl).toFixed(dec));
+        var rE1 = Math.max(minSl, entry - slE1);
+        out.push({
+          stratId: 'dsmautobot', side: 'long', pureStLoop: false,
+          exactSl: slE1, exactTp: Number((entry + rE1 * 3).toFixed(dec)),
+          reason: '🕯 DSMAUTOBOT · बुलिश एंगल्फिंग + ऑर्डर ब्लॉक',
+          patternDraw: { kind: 'ob', label: '🕯 बुलिश एंगल्फिंग OB', t1: prevB.time, t2: curB.time, high: Math.max(prevB.high, curB.high), low: Math.min(prevB.low, curB.low) }
+        });
+        return out;
+      }
+      if (stDir === -1 && curB.close < curB.open && prevB.close > prevB.open && curB.close <= prevB.open && body > pBody * 1.15) {
+        var slE2 = Number(Math.max(curB.high, prevB.high, entry + minSl).toFixed(dec));
+        var rE2 = Math.max(minSl, slE2 - entry);
+        out.push({
+          stratId: 'dsmautobot', side: 'short', pureStLoop: false,
+          exactSl: slE2, exactTp: Number(Math.max(0.1, entry - rE2 * 3).toFixed(dec)),
+          reason: '🕯 DSMAUTOBOT · बियरिश एंगल्फिंग + ऑर्डर ब्लॉक',
+          patternDraw: { kind: 'ob', label: '🕯 बियरिश एंगल्फिंग OB', t1: prevB.time, t2: curB.time, high: Math.max(prevB.high, curB.high), low: Math.min(prevB.low, curB.low) }
+        });
+        return out;
       }
       return out;
     }
@@ -2729,7 +2826,10 @@
           pnlInr: netInr,
           bankTakeInr: rbBankTake,
           newFund: newFund,
-          reason: pos.reason
+          reason: pos.reason,
+          sl: pos.sl,
+          tp: pos.tp,
+          patternDraw: pos.patternDraw || null
         });
         if (stateObj.closedTrades.length > 220) stateObj.closedTrades.length = 220;
         if (typeof scheduleReplayBankUiSync === 'function') scheduleReplayBankUiSync(false, rbBankTake > 0);
@@ -2884,7 +2984,8 @@
           tslPx: null,
           maxR: 0,
           trailMoves: 0,
-          reason: sg.reason + ' · 100% फंड (' + ord.lots + 'L·' + ord.lev + 'x)'
+          reason: sg.reason + ' · 100% फंड (' + ord.lots + 'L·' + ord.lev + 'x)',
+          patternDraw: sg.patternDraw || null
         };
         stObj.lastBarT = curBar.time;
         stObj.lastPatLevelKey = sg.levelKey || 0;
@@ -2956,28 +3057,109 @@
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, b.plotW, b.plotH); ctx.clip();
 
+      function drawV61ReplayPattern(pd) {
+        if (!pd) return;
+        ctx.save();
+        if ((pd.kind === 'trendline' || pd.kind === 'double') && pd.pts && pd.pts.length >= 2) {
+          var scr = [];
+          for (var pi = 0; pi < pd.pts.length; pi++) {
+            var sx = timeToX(pd.pts[pi].t), sy = priceToY(pd.pts[pi].p);
+            if (sx !== null && sy !== null) scr.push({ x: sx, y: sy });
+          }
+          if (scr.length >= 2) {
+            ctx.strokeStyle = '#FFE047';
+            ctx.lineWidth = 2.0;
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.moveTo(scr[0].x, scr[0].y);
+            for (var si = 1; si < scr.length; si++) ctx.lineTo(scr[si].x, scr[si].y);
+            ctx.stroke();
+            scr.forEach(function(ptP) {
+              ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.arc(ptP.x, ptP.y, 4, 0, Math.PI * 2); ctx.fill();
+              ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 1.8; ctx.stroke();
+            });
+            ctx.fillStyle = '#FFE047';
+            ctx.font = '900 9px sans-serif';
+            ctx.fillText(pd.label || 'पैटर्न', scr[scr.length - 1].x - 36, Math.max(14, scr[scr.length - 1].y - 8));
+          }
+        } else if (pd.kind === 'liq' && isFinite(pd.level)) {
+          var lx1 = timeToX(pd.t1), lx2 = timeToX(pd.t2), ly = priceToY(pd.level);
+          if (ly !== null) {
+            ctx.strokeStyle = '#00E5FF'; ctx.lineWidth = 1.6; ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.moveTo(lx1 !== null ? lx1 : 10, ly); ctx.lineTo(lx2 !== null ? lx2 + 24 : b.plotW - 10, ly); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#00E5FF'; ctx.font = '900 9px sans-serif';
+            ctx.fillText(pd.label || 'एसएल स्वीप', (lx2 !== null ? lx2 : 40) - 34, Math.max(14, ly - 5));
+          }
+        } else if (pd.kind === 'ob') {
+          var ox1 = timeToX(pd.t1), ox2 = timeToX(pd.t2), oy1 = priceToY(pd.high), oy2 = priceToY(pd.low);
+          if (ox1 !== null && oy1 !== null && oy2 !== null) {
+            var ow = Math.max(28, ((ox2 !== null ? ox2 : ox1 + 28) - ox1) + 22);
+            ctx.fillStyle = 'rgba(255, 224, 71, 0.14)'; ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 1.4;
+            ctx.fillRect(ox1, Math.min(oy1, oy2), ow, Math.max(8, Math.abs(oy2 - oy1)));
+            ctx.strokeRect(ox1, Math.min(oy1, oy2), ow, Math.max(8, Math.abs(oy2 - oy1)));
+            ctx.fillStyle = '#FFE047'; ctx.font = '900 8.8px sans-serif';
+            ctx.fillText(pd.label || 'ऑर्डर ब्लॉक', ox1 + 2, Math.max(14, Math.min(oy1, oy2) - 4));
+          }
+        }
+        ctx.restore();
+      }
+
       var closed = rplBot.closedTrades;
-      var maxClosed = Math.min(closed.length, 40);
+      var maxClosed = Math.min(closed.length, 12);
       ctx.font = '900 8.5px ui-monospace, monospace';
       for (var ci = 0; ci < maxClosed; ci++) {
         var tr = closed[ci];
+        if (tr.patternDraw) drawV61ReplayPattern(tr.patternDraw);
         var ex = timeToX(tr.entryTime), ey = priceToY(tr.entry);
         var xx = timeToX(tr.exitTime),  xy = priceToY(tr.exit);
         if (ex === null || ey === null) continue;
         var win = tr.pnlInr >= 0;
-        var meta = rbMetaById(tr.stratId);
-        if (xx !== null && xy !== null) {
-          ctx.strokeStyle = win ? 'rgba(0,255,170,0.45)' : 'rgba(255,51,85,0.45)';
-          ctx.lineWidth = 1.2;
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(xx, xy); ctx.stroke();
-          ctx.setLineDash([]);
-
-          ctx.fillStyle = win ? '#00FFAA' : '#FF3355';
-          ctx.beginPath(); ctx.arc(xx, xy, 3.2, 0, Math.PI * 2); ctx.fill();
+        var boxWCl = (xx !== null && xx > ex + 10) ? Math.min(180, xx - ex) : 34;
+        if (isFinite(tr.tp) && tr.tp > 0 && isFinite(tr.sl) && tr.sl > 0) {
+          var tpYCl = priceToY(tr.tp), slYCl = priceToY(tr.sl);
+          if (tpYCl !== null && slYCl !== null) {
+            ctx.fillStyle = 'rgba(0, 255, 170, 0.13)';
+            ctx.fillRect(ex, Math.min(ey, tpYCl), boxWCl, Math.abs(tpYCl - ey));
+            ctx.fillStyle = 'rgba(255, 51, 85, 0.14)';
+            ctx.fillRect(ex, Math.min(ey, slYCl), boxWCl, Math.abs(slYCl - ey));
+            ctx.strokeStyle = '#00FFAA'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(ex, tpYCl); ctx.lineTo(ex + boxWCl, tpYCl); ctx.stroke();
+            ctx.strokeStyle = '#FF3355';
+            ctx.beginPath(); ctx.moveTo(ex, slYCl); ctx.lineTo(ex + boxWCl, slYCl); ctx.stroke();
+          }
         }
-        ctx.fillStyle = meta.color;
-        ctx.beginPath(); ctx.arc(ex, ey, 3.4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex + boxWCl, ey); ctx.stroke();
+        if (xx !== null && xy !== null) {
+          ctx.fillStyle = win ? '#00FFAA' : '#FF3355';
+          ctx.beginPath(); ctx.arc(xx, xy, 3.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      if (rplBot.openByStrat && rplBot.openByStrat.dsmautobot) {
+        var actRb = rplBot.openByStrat.dsmautobot;
+        if (actRb.patternDraw) drawV61ReplayPattern(actRb.patternDraw);
+        var aEx = timeToX(actRb.entryTime), aEy = priceToY(actRb.entry);
+        var aTpY = isFinite(actRb.tp) ? priceToY(actRb.tp) : null;
+        var aSlY = isFinite(actRb.sl) ? priceToY(actRb.sl) : null;
+        if (aEx !== null && aEy !== null && aTpY !== null && aSlY !== null) {
+          var aW = Math.max(48, Math.min(b.plotW - aEx - 10, 140));
+          ctx.fillStyle = 'rgba(0, 255, 170, 0.22)';
+          ctx.fillRect(aEx, Math.min(aEy, aTpY), aW, Math.abs(aTpY - aEy));
+          ctx.fillStyle = 'rgba(255, 51, 85, 0.22)';
+          ctx.fillRect(aEx, Math.min(aEy, aSlY), aW, Math.abs(aSlY - aEy));
+          ctx.strokeStyle = '#00FFAA'; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.moveTo(aEx, aTpY); ctx.lineTo(aEx + aW, aTpY); ctx.stroke();
+          ctx.strokeStyle = '#FF3355'; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.moveTo(aEx, aSlY); ctx.lineTo(aEx + aW, aSlY); ctx.stroke();
+          ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 2.0;
+          ctx.beginPath(); ctx.moveTo(aEx, aEy); ctx.lineTo(aEx + aW, aEy); ctx.stroke();
+          ctx.fillStyle = '#00FFAA'; ctx.font = '900 8.8px ui-monospace, monospace';
+          ctx.fillText('TP ' + actRb.tp, aEx + 4, aTpY - 3);
+          ctx.fillStyle = '#FF4D6A';
+          ctx.fillText('SL ' + actRb.sl, aEx + 4, aSlY + 10);
+        }
       }
 
       var rowOffset = 0;
@@ -5885,7 +6067,7 @@
 
       return '<div class="at-card" style="border-color:#FFE047;">' +
         '<div class="at-card-lbl">' +
-          '<span>🧠 डीएसएमऑटोबॉट 7-टाइमफ्रेम व कैलकुलेटर इंजन (v60)</span>' +
+          '<span>🤖 DSMAUTOBOT मास्टर इंजन (7-TF + कैलकुलेटर · v61)</span>' +
           '<button class="v59-tog ' + (v59Cfg.enabledOverlay ? 'on' : '') + '" onclick="v59ToggleOverlay(event)">चार्ट चित्र: ' + (v59Cfg.enabledOverlay ? 'चालू' : 'बंद') + '</button>' +
         '</div>' +
         '<div class="v59-mtf7-grid">' + mtfHtml + '</div>' +
