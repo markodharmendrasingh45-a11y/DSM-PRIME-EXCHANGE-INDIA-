@@ -5841,34 +5841,39 @@
         moved: false,
         startTime: Date.now()
       };
+      var _holdPaneUid = activeCtxPaneUid;
       inspectState.holdTimer = setTimeout(function() {
-        inspectState.holdTimer = null;
-        if (dragState && dragState.kind === 'empty' && !dragState.moved) {
-          /* Halka sa hold detected -> Activate balanced Inspect Crosshair & Candle Details Bubble! */
-          closeAllPopovers();
-          closeDrawSettings();
-          closeAutoStratPop();
-          selectedId = null;
-          elFloatBar.classList.remove('open');
+        var _runHold = function() {
+          inspectState.holdTimer = null;
+          if (dragState && dragState.kind === 'empty' && !dragState.moved) {
+            /* Halka sa hold detected -> Activate balanced Inspect Crosshair & Candle Details Bubble on EXACT touched pane! */
+            closeAllPopovers();
+            closeDrawSettings();
+            closeAutoStratPop();
+            selectedId = null;
+            elFloatBar.classList.remove('open');
 
-          inspectState.active = true;
-          setChartInteractive(false);
-          if (navigator.vibrate) { try { navigator.vibrate(9); } catch (e) {} }
+            inspectState.active = true;
+            setChartInteractive(false);
+            if (navigator.vibrate) { try { navigator.vibrate(9); } catch (e) {} }
 
-          var bHold = getPlotBounds();
-          var clrHold = computeThumbClearPoint(dragState.startX, dragState.startY, bHold);
-          dragState.kind = 'inspect';
-          dragState.fromHold = true;
-          dragState.origXh = { x: clrHold.x, y: clrHold.y };
-          dragState.lastX = dragState.startX;
-          dragState.lastY = dragState.startY;
-          dragState.lastTime = Date.now();
-          dragState.accDx = 0;
-          dragState.accDy = 0;
-          markXhStopped();
-          updateInspectAt(clrHold.x, clrHold.y);
-        }
-      }, 240);
+            var bHold = getPlotBounds();
+            var clrHold = computeThumbClearPoint(dragState.startX, dragState.startY, bHold);
+            dragState.kind = 'inspect';
+            dragState.fromHold = true;
+            dragState.origXh = { x: clrHold.x, y: clrHold.y };
+            dragState.lastX = dragState.startX;
+            dragState.lastY = dragState.startY;
+            dragState.lastTime = Date.now();
+            dragState.accDx = 0;
+            dragState.accDy = 0;
+            markXhStopped();
+            updateInspectAt(clrHold.x, clrHold.y);
+          }
+        };
+        if (_holdPaneUid && typeof withTargetPane === 'function') withTargetPane(_holdPaneUid, _runHold);
+        else _runHold();
+      }, 220);
     }
 
     function onStageMove(ev) {
@@ -9698,3 +9703,96 @@
         drawFallback();
       }
     }
+
+
+    /* ================= v60 AUTO FULL-DISPLAY & UNIVERSAL DPI / DEVICE SCALING ENGINE ================= */
+    var v60FsUserWanted = true;
+    try {
+      if (window.__dsmLS.getItem('dsm_v60_fs_off') === '1') v60FsUserWanted = false;
+    } catch (e) {}
+
+    function v60IsFullscreenNow() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+    }
+
+    function v60UpdateDisplayMetrics() {
+      var w = window.innerWidth || document.documentElement.clientWidth || 360;
+      var h = window.innerHeight || document.documentElement.clientHeight || 640;
+      var dpr = Math.min(window.devicePixelRatio || 1, 3);
+      var orient = (w >= h) ? 'आड़ा (Landscape)' : 'खड़ा (Portrait)';
+      var cls = (w >= 2400) ? '4K / बड़ा टीवी' : (w >= 1200 ? 'मॉनिटर / लैपटॉप' : (w >= 720 ? 'टैबलेट / आड़ा फोन' : 'मोबाइल'));
+      var lbl = document.getElementById('v60ScreenInfoLbl');
+      if (lbl) lbl.textContent = w + '×' + h + ' · ' + dpr.toFixed(1) + 'x · ' + cls;
+      var fsBtn = document.getElementById('v60FsToggleBtn');
+      if (fsBtn) {
+        var on = v60IsFullscreenNow();
+        fsBtn.textContent = on ? '✓ फुल-डिस्प्ले चालू (बंद करें)' : '⛶ 100% फुल-डिस्प्ले चालू करें';
+      }
+      document.documentElement.style.setProperty('--v60-dpr', String(dpr));
+      document.documentElement.setAttribute('data-v60-orient', w >= h ? 'land' : 'port');
+    }
+
+    window.v60RequestFullDisplay = function(silent) {
+      try {
+        if (v60IsFullscreenNow()) { v60UpdateDisplayMetrics(); return; }
+        var el = document.documentElement;
+        var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+        if (req) {
+          var p = req.call(el, { navigationUI: 'hide' });
+          if (p && typeof p.then === 'function') {
+            p.then(function() {
+              v60UpdateDisplayMetrics();
+              setTimeout(function() { if (typeof resize === 'function') resize(); }, 160);
+            }).catch(function() {});
+          }
+        }
+      } catch (e) {}
+    };
+
+    window.v60ToggleFullscreen = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      try {
+        if (v60IsFullscreenNow()) {
+          v60FsUserWanted = false;
+          window.__dsmLS.setItem('dsm_v60_fs_off', '1');
+          var ex = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+          if (ex) ex.call(document);
+        } else {
+          v60FsUserWanted = true;
+          window.__dsmLS.setItem('dsm_v60_fs_off', '0');
+          window.v60RequestFullDisplay(false);
+        }
+      } catch (e) {}
+      setTimeout(v60UpdateDisplayMetrics, 220);
+    };
+
+    /* Trigger full-display cleanly on first gesture on any device (Mobile / Tablet / TV / Curved Monitor) */
+    (function bindV60AutoFullscreen() {
+      var autoTriggered = false;
+      function onFirstTouch() {
+        if (autoTriggered || !v60FsUserWanted) return;
+        autoTriggered = true;
+        window.v60RequestFullDisplay(true);
+      }
+      document.addEventListener('pointerdown', onFirstTouch, { passive: true, once: true });
+      document.addEventListener('fullscreenchange', function() {
+        v60UpdateDisplayMetrics();
+        setTimeout(function() {
+          if (typeof resize === 'function') resize();
+          if (typeof resizeAutoChartWindow === 'function' && autoChart && autoChart.open) resizeAutoChartWindow();
+        }, 140);
+      });
+      document.addEventListener('webkitfullscreenchange', function() {
+        v60UpdateDisplayMetrics();
+        setTimeout(function() { if (typeof resize === 'function') resize(); }, 140);
+      });
+      window.addEventListener('resize', v60UpdateDisplayMetrics);
+      window.addEventListener('orientationchange', function() {
+        setTimeout(function() {
+          v60UpdateDisplayMetrics();
+          if (typeof resize === 'function') resize();
+          if (typeof resizeAutoChartWindow === 'function' && autoChart && autoChart.open) resizeAutoChartWindow();
+        }, 180);
+      });
+      setTimeout(v60UpdateDisplayMetrics, 400);
+    })();

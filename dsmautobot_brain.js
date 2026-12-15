@@ -2004,8 +2004,11 @@
           var xR = Math.max(xL + 60, acTimeToX(actPos.entryTime + tfObj.sec * 12) || (xL + 110));
           var boxW = Math.min(plotW - xL - 8, xR - xL);
           if (boxW < 36) boxW = 64;
-          var eY = acPriceToY(actPos.entry), tpY = acPriceToY(actPos.tp), slY = acPriceToY(actPos.sl);
-          if (eY !== null && tpY !== null && slY !== null) {
+          var _hasRealSlTp = (isFinite(actPos.sl) && Number(actPos.sl) > 0 && isFinite(actPos.tp) && Number(actPos.tp) > 0);
+          var eY = acPriceToY(actPos.entry);
+          var tpY = _hasRealSlTp ? acPriceToY(actPos.tp) : null;
+          var slY = _hasRealSlTp ? acPriceToY(actPos.sl) : null;
+          if (eY !== null && tpY !== null && slY !== null && Math.abs(tpY - eY) < plotH * 1.4 && Math.abs(slY - eY) < plotH * 1.4) {
             var prof = pm.pnlUsd >= 0;
             acDrawCtx.fillStyle = prof ? 'rgba(0, 245, 160, 0.30)' : 'rgba(0, 245, 160, 0.18)';
             acDrawCtx.fillRect(xL, Math.min(eY, tpY), boxW, Math.abs(tpY - eY));
@@ -2089,6 +2092,8 @@
       }
       autoChart.open = true;
       elAutoChartWin.classList.add('open');
+      if (typeof hideTopQuickTradeBar === 'function') hideTopQuickTradeBar();
+      var _tqtEl = document.getElementById('topQuickTradeBar'); if (_tqtEl) _tqtEl.classList.remove('open');
       initAutoChartInstance();
       syncAutoChartSymOptions();
       requestAnimationFrame(function() {
@@ -4019,7 +4024,17 @@
         if (autoTradeOpen) renderAutoTradePanel();
         return;
       }
-      /* v47: 100% फुल बैलेंस उपयोग (सभी पुराने 0.25% व 1.05% DD लॉक हटाए गए) */
+      /* v60: सख्त ₹2,000 फ्यूचर्स गेट, अधिकतम 25x लेवरेज व शून्य SL/TP निषेध */
+      lev = Math.min(25, Math.max(1, Number(lev) || 10));
+      if (!isOpt) {
+        var _liveTotFund = (typeof getTotalCapitalInr === 'function') ? Number(getTotalCapitalInr() || 0) : 0;
+        if (_liveTotFund <= 2000 && !isManualTest) {
+          autoTrade.lastStatusNote = '🔒 पूंजी ₹' + Math.round(_liveTotFund) + ' (₹2,000 तक केवल 5m ऑप्शंस चालू — फ्यूचर्स लॉक)';
+          autoTrade.lastStatusLevel = 'warn';
+          if (autoTradeOpen) renderAutoTradePanel();
+          return;
+        }
+      }
       if (!isOpt) {
         var fullOrdLive = rbCalcRealDeltaOrder(totalTradableWallet, entryPx, lev, sObj, true);
         if (fullOrdLive && fullOrdLive.lots >= 1) {
@@ -4027,8 +4042,12 @@
           calc.usedTotalInr = fullOrdLive.usedTotalInr;
           lev = fullOrdLive.lev;
         }
-        if (metaObj.pureStLoop || stratId === 'st1001') {
-          sltp = { sl: null, tp: null, risk: Math.max(1, entryPx * 0.01) };
+        if (!sltp || !isFinite(sltp.sl) || sltp.sl <= 0 || !isFinite(sltp.tp) || sltp.tp <= 0) {
+          var _symBtc = (String(targetSym || '').indexOf('ETH') === -1);
+          var _defRisk = _symBtc ? Math.max(200, entryPx * 0.0045) : Math.max(45, entryPx * 0.0085);
+          var _slVal = (posSide === 'long') ? Math.max(0.1, entryPx - _defRisk) : (entryPx + _defRisk);
+          var _tpVal = (posSide === 'long') ? (entryPx + _defRisk * 3.0) : Math.max(0.1, entryPx - _defRisk * 3.0);
+          sltp = { sl: Number(_slVal.toFixed(sObj.dec || 1)), tp: Number(_tpVal.toFixed(sObj.dec || 1)), risk: _defRisk };
         }
       }
       autoTrade.lastStatusNote = (stratId === 'st1001' ? '⚡ सुपरट्रेंड फ्लिप' : '📐 डीएसएम एआई ट्रेंडलाइन') + ' (100% फंड): ' + targetSym + ' (' + calc.lots + ' लॉट · ' + lev + 'x)';
@@ -5463,7 +5482,7 @@
             runHtml +
           '</div>' +
           '<div class="at-card">' +
-            '<div class="at-card-lbl"><span>DSMAUTOBOT 1-टैप टेस्ट (' + fmtInr(perStratMargin) + ')</span></div>' +
+            '<div class="at-card-lbl"><span>डीएसएमऑटोबॉट 1-टैप कैलकुलेटर टेस्ट (' + (typeof v60GetOptCalcLabel === 'function' ? v60GetOptCalcLabel() : fmtInr(perStratMargin)) + ')</span></div>' +
             '<div class="at-seg-2">' +
               '<button class="wl-sm-btn green" style="height:31px;" onclick="triggerAll5AutoTest(\'long\',event)">▲ ' + (autoTrade.targetMode === 'futures' ? 'Long टेस्ट' : 'CE <$100 खरीदें') + '</button>' +
               '<button class="wl-sm-btn red" style="height:31px;" onclick="triggerAll5AutoTest(\'short\',event)">▼ ' + (autoTrade.targetMode === 'futures' ? 'Short टेस्ट' : 'PE <$100 खरीदें') + '</button>' +
@@ -5652,3 +5671,50 @@
           logsHtml +
         '</div>';
     }
+
+
+    /* ================= v60 AUTO-CHART CROSSHAIR SYNC + 0.0-SL STALE DEMO CLEANER ================= */
+    var v60AcSyncTs = null;
+    window.v60SyncAutoChartCrosshair = function(tsSec) {
+      v60AcSyncTs = (tsSec && isFinite(tsSec)) ? Number(tsSec) : null;
+      if (autoChart && autoChart.open && typeof renderAutoChartOverlays === 'function') {
+        renderAutoChartOverlays();
+        if (v60AcSyncTs && elAcDrawCanvas && acDrawCtx && autoChart.candles && autoChart.candles.length) {
+          var w = elAcChartWrap ? elAcChartWrap.clientWidth : 360;
+          var h = elAcChartWrap ? elAcChartWrap.clientHeight : 260;
+          var idxA = findNearestCandleIdxByTime(autoChart.candles, v60AcSyncTs);
+          if (idxA >= 0) {
+            var acC = autoChart.candles[idxA];
+            var xA = acTimeToX(acC.time);
+            var yA = acPriceToY(acC.close);
+            if (xA !== null && yA !== null) {
+              acDrawCtx.save();
+              acDrawCtx.strokeStyle = 'rgba(255, 224, 71, 0.85)';
+              acDrawCtx.lineWidth = 1.1;
+              acDrawCtx.setLineDash([4, 3]);
+              acDrawCtx.beginPath(); acDrawCtx.moveTo(xA, 0); acDrawCtx.lineTo(xA, h - 22); acDrawCtx.stroke();
+              acDrawCtx.beginPath(); acDrawCtx.moveTo(0, yA); acDrawCtx.lineTo(w - 70, yA); acDrawCtx.stroke();
+              acDrawCtx.setLineDash([]);
+              acDrawCtx.fillStyle = '#FFE047';
+              acDrawCtx.beginPath(); acDrawCtx.arc(xA, yA, 3.8, 0, Math.PI * 2); acDrawCtx.fill();
+              acDrawCtx.restore();
+            }
+          }
+        }
+      }
+    };
+
+    /* One-time v60 cleaner: remove any stale broken demo positions with SL<=0 or TP<=0 (never touches Real Delta Bank or Drawings!) */
+    (function v60CleanBrokenZeroSlPositions() {
+      try {
+        if (autoTrade && Array.isArray(autoTrade.positions) && autoTrade.positions.length) {
+          var beforeN = autoTrade.positions.length;
+          autoTrade.positions = autoTrade.positions.filter(function(p) {
+            return p && isFinite(p.sl) && Number(p.sl) > 0 && isFinite(p.tp) && Number(p.tp) > 0;
+          });
+          if (autoTrade.positions.length !== beforeN && typeof saveAutoTradeState === 'function') {
+            saveAutoTradeState();
+          }
+        }
+      } catch (e) {}
+    })();

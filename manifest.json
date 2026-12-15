@@ -1,10 +1,10 @@
 {
   "name": "डीएसएम प्राइम एक्सचेंज इंडिया",
   "short_name": "डीएसएम प्राइम",
-  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, डीएसएमऑटोबॉट संस्करण 59, 7-टाइमफ्रेम दिमाग, पैटर्न पुस्तिका और लॉट कैलकुलेटर",
+  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, डीएसएमऑटोबॉट संस्करण 60, ऑटो फुल-डिस्प्ले, एकीकृत क्रॉसहेयर सिंक और कैलकुलेटर नियम",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "any",
   "background_color": "#000000",
   "theme_color": "#000000",
@@ -22,5 +22,10 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "display_override": [
+    "fullscreen",
+    "standalone",
+    "minimal-ui"
   ]
 }

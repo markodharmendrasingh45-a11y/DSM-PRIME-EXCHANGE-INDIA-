@@ -2076,7 +2076,21 @@
     }
 
     var isSyncingXh = false;
+    var v60SyncRaf = 0;
+    var v60PendingSync = null;
     function syncCrosshairAcrossPanes(sourceUid, tsSec, isMoving) {
+      if (isSyncingXh || !isFinite(tsSec)) return;
+      v60PendingSync = { sourceUid: sourceUid, tsSec: tsSec, isMoving: !!isMoving };
+      if (v60SyncRaf) return;
+      v60SyncRaf = requestAnimationFrame(function() {
+        v60SyncRaf = 0;
+        if (!v60PendingSync) return;
+        var req = v60PendingSync;
+        v60PendingSync = null;
+        _syncCrosshairAcrossPanesNow(req.sourceUid, req.tsSec, req.isMoving);
+      });
+    }
+    function _syncCrosshairAcrossPanesNow(sourceUid, tsSec, isMoving) {
       if (isSyncingXh || !isFinite(tsSec)) return;
       isSyncingXh = true;
       try {
@@ -2129,12 +2143,17 @@
             renderDrawings();
           });
         }
+        /* 3. Sync Timestamp Crosshair to Dedicated Auto-Chart Window (#autoChartWin) */
+        if (typeof window.v60SyncAutoChartCrosshair === 'function') {
+          window.v60SyncAutoChartCrosshair(tsSec);
+        }
       } finally {
         isSyncingXh = false;
       }
     }
 
     function clearSyncedCrosshairsExcept(sourceUid) {
+      if (typeof window.v60SyncAutoChartCrosshair === 'function') window.v60SyncAutoChartCrosshair(null);
       if (isSyncingXh) return;
       isSyncingXh = true;
       try {
@@ -2218,7 +2237,7 @@
       /* 1. Direct Chart Canvas Interactions (Hold Crosshair + Sync + Draw Aim + Box/Line Handles + Body Tap) */
       function onEpDown(ev) {
         if (ev.type.indexOf('touch') === 0) lastTouchTs = Date.now();
-        else if (Date.now() - lastTouchTs < 650) return;
+        else if (Date.now() - lastTouchTs < 300) return;
         if (ev.type === 'mousedown' && ev.button !== 0) return;
         if (isExtraPaneUiEl(ev.target)) return;
         setFocusedPane(extraPanes.indexOf(p) + 1);
@@ -2233,7 +2252,7 @@
         if (!stripEl) return;
         function startEpSlide(ev) {
           if (ev.type.indexOf('touch') === 0) lastTouchTs = Date.now();
-          else if (Date.now() - lastTouchTs < 650) return;
+          else if (Date.now() - lastTouchTs < 300) return;
           runInExtraPane(p, function() {
             var pos = getActivePosition();
             if (!pos) return;

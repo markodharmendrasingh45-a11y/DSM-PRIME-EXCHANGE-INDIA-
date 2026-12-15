@@ -1773,11 +1773,35 @@
       return best;
     }
 
+    var v60MeasSlPreset = { btc: 200, eth: 50 };
+    try {
+      var _svSl = JSON.parse(window.__dsmLS.getItem('dsm_v60_meas_sl_v1') || 'null');
+      if (_svSl && typeof _svSl === 'object') {
+        if (_svSl.btc === 200 || _svSl.btc === 400) v60MeasSlPreset.btc = _svSl.btc;
+        if (_svSl.eth === 40 || _svSl.eth === 50 || _svSl.eth === 60) v60MeasSlPreset.eth = _svSl.eth;
+      }
+    } catch (e) {}
+
+    window.v60CycleMeasureSlPreset = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var isEth = (String(currentSym || '').indexOf('ETH') !== -1);
+      if (isEth) {
+        v60MeasSlPreset.eth = (v60MeasSlPreset.eth === 40) ? 50 : (v60MeasSlPreset.eth === 50 ? 60 : 40);
+      } else {
+        v60MeasSlPreset.btc = (v60MeasSlPreset.btc === 200) ? 400 : 200;
+      }
+      try { window.__dsmLS.setItem('dsm_v60_meas_sl_v1', JSON.stringify(v60MeasSlPreset)); } catch (e) {}
+      var lbl = document.getElementById('v60MeasSlLbl');
+      if (lbl) lbl.textContent = v60MeasSlPreset.btc + '/' + v60MeasSlPreset.eth;
+      showSmartToast('📏 नाप SL: बीटीसी ' + v60MeasSlPreset.btc + ' पॉइंट · ईटीएच ' + v60MeasSlPreset.eth + ' पॉइंट');
+    };
+
     function dsmComputeAutoMeasureSl(isLong, candleIdx, entryPx) {
       var prevIdx = Math.max(0, candleIdx - 1);
       var prevB = (candles && candles[prevIdx]) ? candles[prevIdx] : null;
       var dec = getSymObj().dec || 1;
-      var slOffset = 200;
+      var isEth = (String(currentSym || '').indexOf('ETH') !== -1);
+      var slOffset = isEth ? (v60MeasSlPreset.eth || 50) : (v60MeasSlPreset.btc || 200);
       if (prevB) {
         if (isLong) return Number(Math.max(0.1, prevB.low - slOffset).toFixed(dec));
         return Number((prevB.high + slOffset).toFixed(dec));
@@ -2027,21 +2051,25 @@
         } else if (measDrag.part === 'tp') {
           d.tpCustom = true;
           var tpY = (priceToY(measDrag.origPts[2].p) !== null ? priceToY(measDrag.origPts[2].p) : pt.y) + dy;
-          var snTp = dsmFindSnapLowHighNear(pt.x, tpY, isML ? 'high' : 'low');
-          if (snTp && Math.abs(tpY - snTp.y) <= 22) {
-            d.pts[2].p = Number(snTp.p.toFixed(dec));
+          /* Short Target snaps to hovered candle LOW; Long Target snaps to hovered candle HIGH */
+          var tpIdx = dsmFindNearestCandleIdxByTime(xToTime(pt.x));
+          var tpBar = (tpIdx >= 0 && candles[tpIdx]) ? candles[tpIdx] : null;
+          if (tpBar) {
+            var targetEdgePx = isML ? tpBar.high : tpBar.low;
+            var targetEdgeY = priceToY(targetEdgePx);
+            if (targetEdgeY !== null && Math.abs(tpY - targetEdgeY) <= 36) {
+              d.pts[2].p = Number(targetEdgePx.toFixed(dec));
+            } else {
+              d.pts[2].p = Number(yToPrice(tpY).toFixed(dec));
+            }
           } else {
             d.pts[2].p = Number(yToPrice(tpY).toFixed(dec));
           }
         } else if (measDrag.part === 'sl') {
+          /* Red Stop-Loss moves 100% freely — NEVER stuck to candle wicks */
           d.slCustom = true;
           var slY = (priceToY(measDrag.origPts[1].p) !== null ? priceToY(measDrag.origPts[1].p) : pt.y) + dy;
-          var snSl = dsmFindSnapLowHighNear(pt.x, slY, isML ? 'low' : 'high');
-          if (snSl && Math.abs(slY - snSl.y) <= 20) {
-            d.pts[1].p = Number(snSl.p.toFixed(dec));
-          } else {
-            d.pts[1].p = Number(yToPrice(slY).toFixed(dec));
-          }
+          d.pts[1].p = Number(Math.max(0.1, yToPrice(slY)).toFixed(dec));
         } else if (measDrag.part === 'width') {
           d.spanBars = Math.max(8, Math.min(90, Math.round(measDrag.origSpan + dx / 8)));
         }
@@ -2181,9 +2209,14 @@
         var pt = getPt(ev);
         var d = tlDragV51.d;
         if (tlDragV51.ptIdx === 2) {
-          /* Slide 3rd point strictly along P1 -> P2 ray: stops EXACTLY where user drops it! */
-          var rawEnd = { t: xToTime(pt.x), p: yToPrice(pt.y) };
-          d.pts[2] = dsmProjectPointOnTrendRay(d.pts[0], d.pts[1], rawEnd);
+          /* 3rd point full control: snaps to 3rd candle High/Low when brought near, or extends/stops freely! */
+          var sn3 = dsmSnapTrendlinePoint(pt.x, pt.y, d.pts[1]);
+          if (sn3 && sn3.snapped) {
+            d.pts[2] = { t: sn3.t, p: sn3.p };
+          } else {
+            var rawEnd = { t: xToTime(pt.x), p: yToPrice(pt.y) };
+            d.pts[2] = dsmProjectPointOnTrendRay(d.pts[0], d.pts[1], rawEnd);
+          }
         } else {
           var otherIdx = (tlDragV51.ptIdx === 0) ? 1 : 0;
           var snapped = dsmSnapTrendlinePoint(pt.x, pt.y, d.pts[otherIdx]);
@@ -5338,12 +5371,21 @@
     };
 
     /* ================= DEEP LIVE MARKET ANALYZER (PATTERNS + OB + LIQUIDITY + OPERATOR TRAP + SIDEWAYS) ================= */
+    var v60BrainCacheKey = '';
+    var v60BrainCacheTs = 0;
     function v59EvaluateChartBrain(barArr) {
       var arr = barArr || candles || [];
       var n = arr.length;
       if (n < 22) return v59Runtime.liveState;
 
       var last = arr[n - 1], prev = arr[n - 2], p2 = arr[n - 3];
+      var _cKey = (currentSym || '') + '|' + (currentTf || '') + '|' + n + '|' + last.time + '|' + last.close;
+      var _nowMs = Date.now();
+      if (_cKey === v60BrainCacheKey && (_nowMs - v60BrainCacheTs) < 600) {
+        return v59Runtime.liveState;
+      }
+      v60BrainCacheKey = _cKey;
+      v60BrainCacheTs = _nowMs;
       var slice20 = arr.slice(n - 20);
       var slice6 = arr.slice(n - 6);
 
@@ -5514,24 +5556,67 @@
     }
 
     /* ================= ₹100 -> ₹300 BANK COMPOUNDING (1-SLOT / 1-TRADE) & ₹2,000 FUTURES GATE ================= */
+    /* Exact Delta Exchange India Options Fee + 18% GST & Calculator Lot/Margin Engine */
+    window.v60CalcExactOptionOrder = function(coin, spotUsd, premUsd, allocBudgetInr) {
+      var usdRate = Number(USD_INR) || 85;
+      var cSize = (coin === 'ETH') ? 0.01 : 0.001; /* BTC: 1,000 lots/BTC | ETH: 100 lots/ETH */
+      var premInrPerLot = Math.max(0.0001, Number(premUsd || 0) * cSize * usdRate);
+      var notionalInrPerLot = Math.max(0, Number(spotUsd || 0) * cSize * usdRate);
+      /* Delta India Options Fee: 0.01% of Notional per leg, strictly capped at 3.5% of Option Premium per leg */
+      var rawLegFee = notionalInrPerLot * 0.0001;
+      var capLegFee = premInrPerLot * 0.035;
+      var legFee = (capLegFee > 0) ? Math.min(rawLegFee, capLegFee) : rawLegFee;
+      var roundTripFeeNoGst = legFee * 2.0;
+      var gst18PerLot = roundTripFeeNoGst * 0.18;
+      var totalFeeGstPerLot = roundTripFeeNoGst + gst18PerLot;
+      var effectiveCostPerLot = premInrPerLot + totalFeeGstPerLot;
+      var safeBudget = Math.max(0, Number(allocBudgetInr || 0));
+      var lots = (effectiveCostPerLot > 0) ? Math.floor(safeBudget / effectiveCostPerLot) : 0;
+      var reqMarginInr = lots * premInrPerLot;
+      var totalFeesInr = lots * totalFeeGstPerLot;
+      return {
+        coin: coin,
+        lots: lots,
+        premInrPerLot: premInrPerLot,
+        reqMarginInr: reqMarginInr,
+        feeGstInr: totalFeesInr,
+        totalUsedInr: reqMarginInr + totalFeesInr,
+        capApplied: rawLegFee > capLegFee
+      };
+    };
+
+    window.v60GetOptCalcLabel = function() {
+      var c = v59GetCapitalStatus();
+      return 'खाता ₹' + Math.round(c.totalCapInr).toLocaleString('en-IN') + ' · 2% स्लॉट ₹' + c.optRisk2PctInr.toFixed(1);
+    };
+
     function v59GetCapitalStatus() {
-      var cap = Number(v59Cfg.testCapitalInr || 100);
+      /* Dynamic Live Account Fund (Real Delta Wallet if connected, else Live Demo Wallet — NEVER hardcoded ₹100!) */
+      var cap = 0;
       try {
         if (typeof getTotalCapitalInr === 'function') {
-          var liveCap = Number(getTotalCapitalInr() || 0);
-          if (typeof isRealDeltaLiveNow === 'function' && isRealDeltaLiveNow() && liveCap > 0) cap = liveCap;
+          cap = Number(getTotalCapitalInr() || 0);
         }
       } catch (e) {}
+      if (!isFinite(cap) || cap <= 0) cap = Number(v59Cfg.testCapitalInr || 500);
+
       var futuresAllowed = cap > (Number(v59Cfg.futuresMinCapInr) || 2000);
+      var optRisk2PctInr = Number((cap * 0.02).toFixed(2));
+      var carryNetProfit = (typeof opt2pctCfg !== 'undefined' && isFinite(opt2pctCfg.prevNetProfitInr)) ? Math.max(0, Number(opt2pctCfg.prevNetProfitInr)) : 0;
+      var activeOptBudgetInr = Number((optRisk2PctInr + carryNetProfit).toFixed(2));
       var pct = (v59Cfg.fundUseMode === '25pct') ? 0.25 : 1.0;
       var bc = v59Cfg.bankComp;
-      var nextSlotInr = (bc.remainingSlotsQueue && bc.remainingSlotsQueue.length)
-        ? Number(bc.remainingSlotsQueue[0])
-        : Math.max(10, Math.round(cap * pct));
+      var nextSlotInr = futuresAllowed
+        ? ((bc.remainingSlotsQueue && bc.remainingSlotsQueue.length) ? Number(bc.remainingSlotsQueue[0]) : Math.max(10, Math.round(cap * pct)))
+        : activeOptBudgetInr;
       return {
         totalCapInr: cap,
+        optRisk2PctInr: optRisk2PctInr,
+        activeOptBudgetInr: activeOptBudgetInr,
         futuresAllowed: futuresAllowed,
-        activeMarketLabel: futuresAllowed ? 'ऑप्शंस (5m) + फ्यूचर्स (1h) दोनों चालू' : 'केवल ऑप्शंस (5m) · फ्यूचर्स ₹2,000 के बाद खुलेगा',
+        activeMarketLabel: futuresAllowed
+          ? ('ऑप्शंस (5m · 2%+कम्पाउंड) + फ्यूचर्स (1h · 25x)')
+          : ('केवल ऑप्शंस (5m · खाता 2% = ₹' + optRisk2PctInr.toFixed(1) + ') · फ्यूचर्स ₹2,000+ पर'),
         maxLev: Math.min(25, Number(v59Cfg.maxLeverage) || 25),
         nextSlotInr: nextSlotInr,
         bankLockedInr: Number(bc.bankLockedInr || 0),
@@ -5792,7 +5877,7 @@
             return '<div class="v59-opt-hunt-row">' +
               '<span style="color:' + (p.side === 'call' ? '#00FFAA' : '#FF4D6A') + ';font-weight:900;">' + p.symbol + '</span>' +
               '<span>$' + p.mark.toFixed(2) + '</span>' +
-              '<span style="color:#FFE047;">₹' + Math.round(p.lotInr) + '/लॉट</span>' +
+              '<span style="color:#FFE047;">₹' + (p.lotInr < 10 ? p.lotInr.toFixed(2) : Math.round(p.lotInr)) + '/लॉट (' + (window.v60CalcExactOptionOrder(oh.coin, oh.spot, p.mark, cap.activeOptBudgetInr).lots) + 'L)</span>' +
               '<span style="color:#00E5FF;text-align:right;">तेज़ TP: ' + p.fastScore + '%</span>' +
             '</div>';
           }).join('')
@@ -5800,7 +5885,7 @@
 
       return '<div class="at-card" style="border-color:#FFE047;">' +
         '<div class="at-card-lbl">' +
-          '<span>🧠 डीएसएमऑटोबॉट 7-टाइमफ्रेम व ऑपरेटर दिमाग (v59)</span>' +
+          '<span>🧠 डीएसएमऑटोबॉट 7-टाइमफ्रेम व कैलकुलेटर इंजन (v60)</span>' +
           '<button class="v59-tog ' + (v59Cfg.enabledOverlay ? 'on' : '') + '" onclick="v59ToggleOverlay(event)">चार्ट चित्र: ' + (v59Cfg.enabledOverlay ? 'चालू' : 'बंद') + '</button>' +
         '</div>' +
         '<div class="v59-mtf7-grid">' + mtfHtml + '</div>' +
@@ -5858,7 +5943,7 @@
             '<div class="v59-rbox"><strong>कंपाउंडिंग बैंक चक्र</strong>₹100→₹300 ⇒ ₹100 बैंक + ₹200 (1-1 स्लॉट)</div>' +
           '</div>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-top:3px;">' +
-            '<div><label style="font-size:8.4px;color:#94A3B8;display:block;margin-bottom:2px;">टेस्ट पूंजी (₹)</label>' +
+            '<div><label style="font-size:8.4px;color:#94A3B8;display:block;margin-bottom:2px;">अतिरिक्त फंड (₹)</label>' +
               '<input class="at-inp" type="number" min="50" step="50" value="' + (v59Cfg.testCapitalInr || 100) + '" onchange="v59SetTestCap(this.value)"></div>' +
             '<div><label style="font-size:8.4px;color:#94A3B8;display:block;margin-bottom:2px;">फंड उपयोग</label>' +
               '<button class="at-opt-btn active" style="width:100%;height:29px;" onclick="v59FlipFundMode(event)">' + (v59Cfg.fundUseMode === '25pct' ? '25% स्लॉट' : '100% फंड') + '</button></div>' +
@@ -5886,7 +5971,7 @@
               return '<div class="v59-opt-hunt-row">' +
                 '<span style="color:' + (p.side === 'call' ? '#00FFAA' : '#FF4D6A') + ';font-weight:900;">' + p.symbol + '</span>' +
                 '<span>मार्क $' + p.mark.toFixed(2) + '</span>' +
-                '<span style="color:#FFE047;">1 लॉट ₹' + Math.round(p.lotInr) + '</span>' +
+                '<span style="color:#FFE047;">₹' + (p.lotInr < 10 ? p.lotInr.toFixed(2) : Math.round(p.lotInr)) + ' · ' + (window.v60CalcExactOptionOrder(oh.coin, oh.spot, p.mark, cap.activeOptBudgetInr).lots) + ' लॉट (GST सहित)</span>' +
                 '<span style="color:#00E5FF;text-align:right;">स्कोर ' + p.fastScore + '%</span>' +
               '</div>';
             }).join('') : '<div style="font-size:9.5px;color:#94A3B8;">स्कैन बटन दबाकर लाइव स्ट्राइक लोड करें।</div>') +
