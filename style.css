@@ -8387,3 +8387,256 @@
     .mc-pos-dock .pnl-pro-usd { font-size: 11px !important; }
     .mc-pos-dock .pnl-pro-inr { font-size: 9.2px !important; }
     .mc-pos-dock .pnl-lvl-chip { font-size: 8.2px !important; padding: 2px 4px !important; }
+
+
+    /* ================= v69 UNIFORM DELTA-BROKER SIZE & POSITION FOR EVERY LEFT-PATTI WINDOW (CRYSTAL-CLEAR CHART ON RIGHT!) ================= */
+    #brokerBackdrop,
+    #walletBackdrop,
+    #autoTradeBackdrop,
+    #optChainBackdrop,
+    #calcBackdrop,
+    #newsBackdrop,
+    #rplBotBackdrop,
+    #dsmBankBackdrop {
+      position: fixed !important;
+      inset: 0 !important;
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      pointer-events: none !important;
+    }
+
+    #brokerPanel:not(.fullscreen),
+    #walletPanel:not(.fullscreen),
+    #autoTradePanel:not(.fullscreen),
+    #optChainPanel:not(.fullscreen),
+    #calcPanel:not(.fullscreen),
+    #newsPanel:not(.fullscreen),
+    #rplBotPanel:not(.fullscreen),
+    #dsmBankDrawer,
+    #dsmV15HubOverlay {
+      position: fixed !important;
+      top: calc(8px + var(--sat, 0px)) !important;
+      left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
+      right: auto !important;
+      bottom: auto !important;
+      width: min(392px, calc(100vw - var(--patti-w) - var(--sal, 0px) - 14px)) !important;
+      height: min(630px, calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      margin: 0 !important;
+      border-radius: 14px !important;
+      pointer-events: auto !important;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.96), 0 0 0 1px rgba(255, 224, 71, 0.20) !important;
+      overflow: hidden !important;
+    }
+
+    /* When Left Patti is collapsed, shift windows smoothly to left edge */
+    #brokerPanel.patti-closed:not(.fullscreen),
+    #walletPanel.patti-closed:not(.fullscreen),
+    #autoTradePanel.patti-closed:not(.fullscreen),
+    #optChainPanel.patti-closed:not(.fullscreen),
+    #calcPanel.patti-closed:not(.fullscreen),
+    #newsPanel.patti-closed:not(.fullscreen),
+    #rplBotPanel.patti-closed:not(.fullscreen),
+    body.v69-patti-closed #dsmBankDrawer,
+    body.v69-patti-closed #dsmV15HubOverlay,
+    body.v69-patti-closed #tfPopover,
+    body.v69-patti-closed #drawPopover,
+    body.v69-patti-closed #multiPopover,
+    body.v69-patti-closed #chartTypePopover,
+    body.v69-patti-closed #symPopover {
+      left: calc(var(--sal, 0px) + 8px) !important;
+      width: min(392px, calc(100vw - var(--sal, 0px) - 16px)) !important;
+    }
+
+    /* Keep Bank & Tax-14 crisp with matching golden/cyan border & scrollable interior */
+    #dsmBankDrawer {
+      border: 1.6px solid #D4AF37 !important;
+      display: flex !important;
+      flex-direction: column !important;
+    }
+    #dsmBankDrawer .bnk-body {
+      flex: 1 1 auto !important;
+      overflow-y: auto !important;
+    }
+    #dsmV15HubOverlay {
+      border: 1.6px solid #00E5FF !important;
+      background: rgba(5, 7, 11, 0.97) !important;
+      z-index: 120 !important;
+    }
+    #dsmV15HubOverlay .v15-body,
+    #dsmV15HubOverlay .v15-wrap {
+      overflow-y: auto !important;
+    }
+
+    /* Uniform side alignment & crisp multi-column fill for all Popovers (TF, Draw, Multi, ChartType, Sym) */
+    #tfPopover,
+    #drawPopover,
+    #multiPopover,
+    #chartTypePopover,
+    #symPopover {
+      position: fixed !important;
+      top: calc(8px + var(--sat, 0px)) !important;
+      left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
+      width: min(392px, calc(100vw - var(--patti-w) - var(--sal, 0px) - 14px)) !important;
+      height: min(630px, calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      border-radius: 14px !important;
+      border: 1.5px solid #FFE047 !important;
+      background: rgba(5, 7, 11, 0.97) !important;
+      overflow-y: auto !important;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.96) !important;
+    }
+    #tfPopover .tf-grid {
+      grid-template-columns: repeat(4, 1fr) !important;
+      gap: 6px !important;
+    }
+    #rplBotPanel:not(.fullscreen) .rb-body {
+      flex: 1 1 auto !important;
+      max-height: none !important;
+      overflow-y: auto !important;
+    }
+
+    @media (max-height: 460px) {
+      #brokerPanel:not(.fullscreen),
+      #walletPanel:not(.fullscreen),
+      #autoTradePanel:not(.fullscreen),
+      #optChainPanel:not(.fullscreen),
+      #calcPanel:not(.fullscreen),
+      #newsPanel:not(.fullscreen),
+      #rplBotPanel:not(.fullscreen),
+      #dsmBankDrawer,
+      #dsmV15HubOverlay,
+      #tfPopover,
+      #drawPopover,
+      #multiPopover,
+      #chartTypePopover,
+      #symPopover {
+        top: calc(5px + var(--sat, 0px)) !important;
+        height: calc(100dvh - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+        max-height: calc(100dvh - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      }
+    }
+
+    /* ================= v69 CLASSIC SCREENSHOT-STYLE REPLAY POPUP (PURE DSMAUTOSP) ================= */
+    .v69-top-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .v69-btn-green {
+      height: 31px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #00E896, #00C982);
+      color: #000000;
+      font-size: 9.8px;
+      font-weight: 900;
+      border: 1px solid #00FFAA;
+      cursor: pointer;
+    }
+    .v69-btn-dark {
+      height: 31px;
+      border-radius: 8px;
+      background: #0D1824;
+      color: #7CE8FF;
+      font-size: 9.8px;
+      font-weight: 900;
+      border: 1px solid #2A5B74;
+      cursor: pointer;
+    }
+    .v69-btn-gold {
+      height: 33px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #433716, #2A230D);
+      color: #FFE047;
+      font-size: 10.2px;
+      font-weight: 900;
+      border: 1.3px solid #D4AF37;
+      cursor: pointer;
+    }
+    .v69-btn-live-go {
+      height: 33px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #00F09C, #00C982);
+      color: #000000;
+      font-size: 10.2px;
+      font-weight: 900;
+      border: 1.3px solid #00FFAA;
+      cursor: pointer;
+    }
+    .v69-spd-grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 3px;
+      margin-top: 4px;
+    }
+    .v69-spd-btn {
+      height: 25px;
+      border-radius: 6px;
+      background: #0A101D;
+      border: 1px solid #2C374F;
+      color: #CBD5E1;
+      font-size: 8.6px;
+      font-weight: 900;
+      font-family: ui-monospace, monospace;
+      cursor: pointer;
+      padding: 0;
+    }
+    .v69-spd-btn.active {
+      background: rgba(0, 255, 170, 0.18);
+      border-color: #00FFAA;
+      color: #00FFAA;
+    }
+    .v69-prog-wrap {
+      background: #070C16;
+      border: 1px solid #243047;
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin: 5px 0;
+    }
+    .v69-prog-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.8px;
+      color: #CBD5E1;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .v69-prog-bar {
+      height: 5px;
+      background: #1A2336;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .v69-prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #00FFAA, #FFE047);
+      width: 0%;
+      transition: width 0.12s linear;
+    }
+    .v69-live-card {
+      background: linear-gradient(160deg, #0B1220 0%, #060912 100%);
+      border: 1.3px solid #2C3A56;
+      border-radius: 10px;
+      padding: 8px 9px;
+      margin-top: 4px;
+    }
+    .v69-lc-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      padding: 2.5px 0;
+    }
+    .v69-lc-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 8.8px;
+      color: #CBD5E1;
+      padding-top: 5px;
+      margin-top: 4px;
+      border-top: 1px solid #1E293B;
+    }

@@ -2080,23 +2080,49 @@
     var isSyncingXh = false;
     var v60SyncRaf = 0;
     var v60PendingSync = null;
-    function syncCrosshairAcrossPanes(sourceUid, tsSec, isMoving) {
+    function syncCrosshairAcrossPanes(sourceUid, tsSec, isMoving, srcPrice, srcYRatio, srcSym) {
       if (isSyncingXh || !isFinite(tsSec)) return;
-      v60PendingSync = { sourceUid: sourceUid, tsSec: tsSec, isMoving: !!isMoving };
+      v60PendingSync = {
+        sourceUid: sourceUid,
+        tsSec: tsSec,
+        isMoving: !!isMoving,
+        srcPrice: isFinite(srcPrice) ? Number(srcPrice) : null,
+        srcYRatio: isFinite(srcYRatio) ? Math.max(0.02, Math.min(0.98, Number(srcYRatio))) : 0.5,
+        srcSym: srcSym || ''
+      };
       if (v60SyncRaf) return;
       v60SyncRaf = requestAnimationFrame(function() {
         v60SyncRaf = 0;
         if (!v60PendingSync) return;
         var req = v60PendingSync;
         v60PendingSync = null;
-        _syncCrosshairAcrossPanesNow(req.sourceUid, req.tsSec, req.isMoving);
+        _syncCrosshairAcrossPanesNow(req.sourceUid, req.tsSec, req.isMoving, req.srcPrice, req.srcYRatio, req.srcSym);
       });
     }
-    function _syncCrosshairAcrossPanesNow(sourceUid, tsSec, isMoving) {
+    function _syncCrosshairAcrossPanesNow(sourceUid, tsSec, isMoving, srcPrice, srcYRatio, srcSym) {
       if (isSyncingXh || !isFinite(tsSec)) return;
       isSyncingXh = true;
       try {
-        /* 1. Sync to Main Pane (#stage) if source was a Secondary Pane */
+        function resolve4WayY(targetSym, fallbackClose) {
+          var tb = getPlotBounds();
+          var ph = (tb && tb.plotH > 20) ? tb.plotH : 260;
+          /* Same Coin (e.g. BTC 5m + BTC 15m): Match EXACT Price vertically; Different Coin: Match smooth proportional height! */
+          if (srcSym && targetSym === srcSym && srcPrice !== null && isFinite(srcPrice)) {
+            var pyExact = priceToY(srcPrice);
+            if (pyExact !== null && isFinite(pyExact) && pyExact >= 4 && pyExact <= ph - 4) {
+              return { y: pyExact, p: srcPrice };
+            }
+          }
+          if (isFinite(srcYRatio)) {
+            var pyProp = Math.max(6, Math.min(ph - 6, srcYRatio * ph));
+            var pProp = yToPrice(pyProp);
+            return { y: pyProp, p: isFinite(pProp) ? pProp : fallbackClose };
+          }
+          var pyDef = priceToY(fallbackClose);
+          return { y: (pyDef !== null && isFinite(pyDef)) ? pyDef : (ph * 0.5), p: fallbackClose };
+        }
+
+        /* 1. Sync 4-Way to Main Pane (#stage) if source was a Secondary Pane */
         if (sourceUid !== null && candles.length) {
           var mIdx = findNearestCandleIdxByTime(candles, tsSec);
           if (mIdx >= 0) {
@@ -2110,16 +2136,16 @@
                 mx = timeToX(mc.time);
               } catch (e) {}
             }
-            var my = priceToY(mc.close);
-            if (mx !== null && my !== null) {
+            var mRes = resolve4WayY(currentSym, mc.close);
+            if (mx !== null && isFinite(mRes.y)) {
               inspectState.active = true;
               inspectState.candleIdx = mIdx;
               xh.mode = 'inspect';
               xh.x = xh.rawX = mx;
-              xh.y = xh.rawY = my;
+              xh.y = xh.rawY = mRes.y;
               xh.snapKind = null;
               xh.snapCandleTime = mc.time;
-              xh.snapPrice = mc.close;
+              xh.snapPrice = mRes.p;
               xh.visible = true;
               xhIsActivelyMoving = !!isMoving;
               updateHudCandle(mc);
@@ -2128,7 +2154,7 @@
             }
           }
         }
-        /* 2. Sync to ALL Secondary Panes except sourceUid */
+        /* 2. Sync 4-Way to ALL Secondary Panes except sourceUid */
         for (var i = 0; i < extraPanes.length; i++) {
           var ep = extraPanes[i];
           if (ep.uid === sourceUid || !ep.candles.length) continue;
@@ -2145,16 +2171,16 @@
                 ex = timeToX(ec.time);
               } catch (e) {}
             }
-            var ey = priceToY(ec.close);
-            if (ex === null || ey === null) return;
+            var eRes = resolve4WayY(currentSym, ec.close);
+            if (ex === null || !isFinite(eRes.y)) return;
             inspectState.active = true;
             inspectState.candleIdx = eIdx;
             xh.mode = 'inspect';
             xh.x = xh.rawX = ex;
-            xh.y = xh.rawY = ey;
+            xh.y = xh.rawY = eRes.y;
             xh.snapKind = null;
             xh.snapCandleTime = ec.time;
-            xh.snapPrice = ec.close;
+            xh.snapPrice = eRes.p;
             xh.visible = true;
             xhIsActivelyMoving = !!isMoving;
             renderInspectBubble(eIdx);

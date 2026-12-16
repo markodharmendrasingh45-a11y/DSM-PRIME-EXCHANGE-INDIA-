@@ -881,7 +881,7 @@
       if (typeof updateMouseCursorVisual === 'function') updateMouseCursorVisual();
       if (typeof topQuickState !== 'undefined' && topQuickState.open && typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
       if (typeof syncCrosshairAcrossPanes === 'function') {
-        syncCrosshairAcrossPanes(activeCtxPaneUid, c.time, xhIsActivelyMoving);
+        syncCrosshairAcrossPanes(activeCtxPaneUid, c.time, xhIsActivelyMoving, xh.snapPrice, (b && b.plotH > 0 ? Math.max(0.02, Math.min(0.98, cy / b.plotH)) : 0.5), currentSym);
       }
     }
 
@@ -5719,7 +5719,9 @@
         target.closest('#dsmReplayBankPullHandle') ||
         target.closest('#dsmReplayBankBackdrop') ||
         target.closest('#dsmautospBankNotif') ||
-        target.closest('#rplBotPanel')
+        target.closest('#rplBotPanel') ||
+        target.closest('#dsmV15HubOverlay') ||
+        target.closest('#dsmBankDrawer')
       );
     }
 
@@ -5979,7 +5981,7 @@
       var sx = pt.x - rect.left;
       var sy = pt.y - rect.top;
       var totalRawDist = Math.hypot(sx - dragState.startX, sy - dragState.startY);
-      if (totalRawDist >= 7) {
+      if (totalRawDist >= 8) {
         dragState.moved = true;
         if (dragState.kind === 'empty' && inspectState.holdTimer) {
           clearTimeout(inspectState.holdTimer);
@@ -6183,14 +6185,27 @@
       }
 
       if (st.kind === 'empty') {
-        if (!st.moved && (Date.now() - st.startTime < 400)) {
-          var _rplPanOpen = !!(typeof rplBot !== 'undefined' && rplBot && rplBot.panelOpen);
-          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || settingsOpen || tfMenuOpen || symMenuOpen || drawMenuOpen || autoStratOpen || chartTypeMenuOpen || _rplPanOpen);
+        if (!st.moved && (Date.now() - st.startTime < 350)) {
+          var _anyWinOpen = !!(
+            (typeof rplBot !== 'undefined' && rplBot && rplBot.panelOpen) ||
+            (typeof walletOpen !== 'undefined' && walletOpen) ||
+            (typeof brokerOpen !== 'undefined' && brokerOpen) ||
+            (typeof autoTradeOpen !== 'undefined' && autoTradeOpen) ||
+            (typeof optState !== 'undefined' && optState && optState.open) ||
+            (typeof calcOpen !== 'undefined' && calcOpen) ||
+            (typeof newsOpen !== 'undefined' && newsOpen) ||
+            (typeof dsmBankOpen !== 'undefined' && dsmBankOpen) ||
+            (document.getElementById('dsmV15HubOverlay') && document.getElementById('dsmV15HubOverlay').classList.contains('open'))
+          );
+          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || settingsOpen || tfMenuOpen || symMenuOpen || drawMenuOpen || autoStratOpen || chartTypeMenuOpen || _anyWinOpen);
           if (hadAnything) {
-            closeAllPopovers();
-            closeDrawSettings();
-            closeAutoStratPop();
-            if (_rplPanOpen && typeof closeReplayBotPanel === 'function') closeReplayBotPanel();
+            if (typeof window.dsmCloseAllModalsExcept === 'function') {
+              window.dsmCloseAllModalsExcept(null);
+            } else {
+              closeAllPopovers();
+              closeDrawSettings();
+              closeAutoStratPop();
+            }
             selectedId = null;
             elFloatBar.classList.remove('open');
             renderDrawings();
@@ -6629,6 +6644,7 @@
 
     window.toggleLeftPatti = function() {
       pattiOpen = !pattiOpen;
+      if (document.body) document.body.classList.toggle('v69-patti-closed', !pattiOpen);
       elPatti.classList.toggle('open', pattiOpen);
       elToggle.classList.toggle('open', pattiOpen);
       elChartHud.classList.toggle('shifted', pattiOpen);
