@@ -406,11 +406,13 @@
       syncBrokerChrome();
       renderBrokerPanel();
 
-      brokerFetch('/health', 'GET').then(function(h) {
+      brokerFetch('/api/health', 'GET').catch(function() {
+        return brokerFetch('/health', 'GET');
+      }).then(function(h) {
         if (!h || !h.ok) throw new Error('ब्रिज सर्वर तैयार नहीं है');
         brokerState.wifiIp = h.wifi_ip || '--';
         brokerState.publicIp = h.public_ip || '--';
-        brokerState.mode = h.mode || brokerState.mode;
+        if (h.mode) brokerState.mode = String(h.mode).toUpperCase();
         brokerState.connected = true;
         brokerState.connecting = false;
         brokerState.setupCollapsed = true; brokerState.activeTab = 'wallet';
@@ -418,6 +420,9 @@
         syncBrokerChrome();
         startBrokerPolling();
         syncBrokerNow(true);
+        if (typeof window.dsmautospOnBrokerConnected === 'function') {
+          window.dsmautospOnBrokerConnected(h);
+        }
       }).catch(function(err) {
         brokerState.connected = false;
         brokerState.connecting = false;
@@ -1093,8 +1098,8 @@
       panelOpen: false,
       fullscreen: false,
       tab: 'live',          /* 'live' | 'matrix' | 'trades' */
-      enabled: false,
-      selectedTf: '1h',
+      enabled: true,
+      selectedTf: '5m',
       startFundInr: 500,    /* v47: दोनों बॉट को ₹500 - ₹500 अलग खाता · 100% पूरा उपयोग! */
       leverage: 25,         /* Default 25x Isolated (सेटिंग में बदल सकते हैं) */
       autoLevBoost: true,   /* v47: ₹500 खाते में 1+ लॉट सुनिश्चित करने हेतु ऑटो लीवरेज सपोर्ट */
@@ -6290,13 +6295,15 @@
     })();
 
 
-    /* ================= v63 DSMAUTOSP REPLAY FUTURES ENGINE (ONLY FUTURES · 100% MARGIN · 25x · 25% SPIKE SL · 50% REPLAY BANK) ================= */
+    /* ================= v64 DSMAUTOSP REPLAY ENGINE (AUTO-ACTIVE · ₹500 START · ₹2,000 FUTURES GATE · <=₹2k OPTIONS SIM + >₹2k FUTURES 25x/25% SPIKE SL) ================= */
     var dsmautospRpl = {
       fundInr: 500,
       baseInr: 500,
       bankLockedInr: 0,
+      optCarryProfitInr: 0,
       leverage: 25,
-      pos: null,
+      pos: null,       /* Active Replay Futures Position (> ₹2,000) */
+      optPos: null,    /* Active Replay Options Simulator Position (<= ₹2,000) */
       lockedDirAfterSpike: null,
       lastClosedBarTime: 0,
       wins: 0,
@@ -6310,24 +6317,61 @@
       dsmautospRpl.fundInr = 500;
       dsmautospRpl.baseInr = 500;
       dsmautospRpl.bankLockedInr = 0;
+      dsmautospRpl.optCarryProfitInr = 0;
       dsmautospRpl.pos = null;
+      dsmautospRpl.optPos = null;
       dsmautospRpl.lockedDirAfterSpike = null;
       dsmautospRpl.lastClosedBarTime = 0;
       dsmautospRpl.wins = 0;
       dsmautospRpl.losses = 0;
       dsmautospRpl.spikeStops = 0;
       dsmautospRpl.trades = [];
-      showSmartToast('🔄 रीप्ले DSMAUTOSP खाता ₹500 पर रीसेट किया गया');
+      rplBot.enabled = true;
+      showSmartToast('🔄 रीप्ले DSMAUTOSP खाता ₹500 पर रीसेट व सक्रिय किया गया');
       if (rplBot.panelOpen) renderReplayBotPanel();
       renderDrawings();
     };
 
     window.dsmautospEnsureReplayInit = function() {
+      rplBot.enabled = true;
       if (!isFinite(dsmautospRpl.fundInr) || dsmautospRpl.fundInr <= 0) {
         dsmautospRpl.fundInr = 500;
         dsmautospRpl.baseInr = 500;
       }
     };
+
+    /* Realistic Replay Option Premium Simulator (Delta 0.45 + Theta decay for <$100 Options) */
+    function dsmautospSimOptPrem(op, curFutPx, curTimeSec) {
+      var dFut = op.isCall ? (curFutPx - op.entryFutPx) : (op.entryFutPx - curFutPx);
+      var deltaMove = dFut * 0.45;
+      var elapsedHrs = Math.max(0, (curTimeSec - op.entryTime) / 3600);
+      var thetaDecay = op.entryPrem * 0.015 * Math.min(24, elapsedHrs);
+      return Number(Math.max(0.1, op.entryPrem + deltaMove - thetaDecay).toFixed(2));
+    }
+
+    function dsmautospCloseReplayOptPos(curFutPx, exitTime, reasonTxt) {
+      var op = dsmautospRpl.optPos;
+      if (!op) return;
+      var exitPrem = dsmautospSimOptPrem(op, curFutPx, exitTime);
+      var cSize = (op.coin === 'ETH') ? 0.01 : 0.001;
+      var grossInr = (exitPrem - op.entryPrem) * op.lots * cSize * (Number(USD_INR) || 85);
+      var netInr = Number((grossInr - (op.feeGstInr || 0)).toFixed(2));
+      if (netInr < -op.marginInr) netInr = -op.marginInr;
+
+      dsmautospRpl.fundInr = Math.max(0, Number((dsmautospRpl.fundInr + netInr).toFixed(2)));
+      if (netInr >= 0) dsmautospRpl.wins++; else dsmautospRpl.losses++;
+
+      /* Calculator Rule 1 & Rule 2 */
+      if (netInr <= -(op.marginInr * 0.95)) dsmautospRpl.optCarryProfitInr = 0;
+      else if (netInr >= op.marginInr * 2.0) dsmautospRpl.optCarryProfitInr = Number((dsmautospRpl.optCarryProfitInr + netInr).toFixed(2));
+
+      dsmautospRpl.trades.unshift({
+        type: 'ऑप्शंस', side: op.isCall ? 'CE' : 'PE', entry: op.entryFutPx, exit: curFutPx,
+        entryTime: op.entryTime, exitTime: exitTime, lots: op.lots, pnlInr: netInr, bankTake: 0, reason: reasonTxt
+      });
+      if (dsmautospRpl.trades.length > 80) dsmautospRpl.trades.length = 80;
+      dsmautospRpl.optPos = null;
+    }
 
     function dsmautospCloseReplayPos(exitPx, exitTime, reasonTxt) {
       var p = dsmautospRpl.pos;
@@ -6355,7 +6399,7 @@
       }
 
       dsmautospRpl.trades.unshift({
-        side: p.side, entry: p.entry, exit: exitPx, entryTime: p.entryTime, exitTime: exitTime,
+        type: 'फ्यूचर्स', side: p.side, entry: p.entry, exit: exitPx, entryTime: p.entryTime, exitTime: exitTime,
         lots: p.lots, pnlInr: netInr, bankTake: bankTake, reason: reasonTxt
       });
       if (dsmautospRpl.trades.length > 80) dsmautospRpl.trades.length = 80;
@@ -6368,6 +6412,7 @@
       var dec = sObj.dec || 1;
       var lev = Math.max(1, Math.min(25, Number(dsmautospRpl.leverage) || 25));
 
+      /* 1. Intra-Candle / Close 25% Spike SL check for open Replay Futures */
       if (dsmautospRpl.pos && curBar.time > dsmautospRpl.pos.entryTime) {
         var rp = dsmautospRpl.pos;
         var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
@@ -6377,6 +6422,7 @@
         }
       }
 
+      /* 2. Strict Closed-Candle SuperTrend BUY/SELL Flip */
       var closedIdx = candles.length - 1;
       if (candles[closedIdx] && candles[closedIdx].isLiveForming && closedIdx >= 2) closedIdx--;
       var closedBar = candles[closedIdx];
@@ -6394,26 +6440,48 @@
       else if (pSt.dir === 1 && cSt.dir === -1) flipSide = 'short';
 
       if (flipSide) {
+        var entryPx = Number(closedBar.close.toFixed(dec));
         if (dsmautospRpl.lockedDirAfterSpike && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
           dsmautospRpl.lockedDirAfterSpike = null;
         }
-        var entryPx = Number(closedBar.close.toFixed(dec));
+        /* Always close opposite existing positions cleanly on SuperTrend Flip */
         if (dsmautospRpl.pos && dsmautospRpl.pos.side !== flipSide) {
           dsmautospCloseReplayPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
         }
-        if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide && dsmautospRpl.fundInr >= 10) {
-          var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
-          if (ord && ord.lots >= 1) {
-            var spkSl = window.dsmautospCalcSpikeSlPrice(flipSide, entryPx, lev, dec);
-            dsmautospRpl.pos = {
-              side: flipSide,
-              entry: entryPx,
-              entryTime: closedBar.time,
-              spikeSl: spkSl,
-              lots: ord.lots,
-              leverage: lev,
-              marginInr: Number(ord.usedTotalInr.toFixed(2)),
-              contractSize: sObj.contractSize || 0.001
+        if (dsmautospRpl.optPos && (dsmautospRpl.optPos.isCall !== (flipSide === 'long'))) {
+          dsmautospCloseReplayOptPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
+        }
+
+        /* STRICT ₹2,000 FUTURES GATE IN REPLAY:
+           - Fund <= ₹2,000: Futures LOCKED -> Runs Options Simulator (<$100, 2% Calculator rule + GST)
+           - Fund >  ₹2,000: Futures UNLOCKED -> 100% Margin · 25x · 25% Spike SL */
+        if (dsmautospRpl.fundInr > 2000) {
+          if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
+            var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
+            if (ord && ord.lots >= 1) {
+              var spkSl = window.dsmautospCalcSpikeSlPrice(flipSide, entryPx, lev, dec);
+              dsmautospRpl.pos = {
+                side: flipSide, entry: entryPx, entryTime: closedBar.time, spikeSl: spkSl,
+                lots: ord.lots, leverage: lev, marginInr: Number(ord.usedTotalInr.toFixed(2)),
+                contractSize: sObj.contractSize || 0.001
+              };
+            }
+          }
+        } else if (dsmautospRpl.fundInr >= 10 && !dsmautospRpl.optPos) {
+          var coinR = (String(sObj.id || '').indexOf('ETH') !== -1) ? 'ETH' : 'BTC';
+          var risk2 = Number((dsmautospRpl.fundInr * 0.02).toFixed(2));
+          var budgetR = Number((risk2 + Math.max(0, dsmautospRpl.optCarryProfitInr || 0)).toFixed(2));
+          var cSizeR = (coinR === 'ETH') ? 0.01 : 0.001;
+          var usdR = Number(USD_INR) || 85;
+          var simPrem = Math.min(85, Math.max(2, Number((budgetR / (cSizeR * usdR * 1.12)).toFixed(2))));
+          var ordO = (typeof window.v60CalcExactOptionOrder === 'function')
+            ? window.v60CalcExactOptionOrder(coinR, entryPx, simPrem, budgetR)
+            : { lots: 1, reqMarginInr: budgetR * 0.92, feeGstInr: budgetR * 0.08 };
+          if (ordO && ordO.lots >= 1) {
+            dsmautospRpl.optPos = {
+              coin: coinR, isCall: (flipSide === 'long'), entryFutPx: entryPx, entryPrem: simPrem,
+              entryTime: closedBar.time, lots: ordO.lots,
+              marginInr: Number(ordO.reqMarginInr.toFixed(2)), feeGstInr: Number(ordO.feeGstInr.toFixed(2))
             };
           }
         }
@@ -6422,11 +6490,13 @@
     };
 
     window.dsmautospDrawReplayOverlay = function(ctx, b) {
-      var activePos = (replayState && replayState.active) ? dsmautospRpl.pos : (typeof dsmautosp !== 'undefined' && dsmautosp.futPos && dsmautosp.futPos.symId === currentSym ? dsmautosp.futPos : null);
+      var isRpl = !!(replayState && replayState.active);
+      var activePos = isRpl ? dsmautospRpl.pos : (typeof dsmautosp !== 'undefined' && dsmautosp.futPos && dsmautosp.futPos.symId === currentSym ? dsmautosp.futPos : null);
+      var activeOpt = isRpl ? dsmautospRpl.optPos : (typeof dsmautosp !== 'undefined' && dsmautosp.optPos ? dsmautosp.optPos : null);
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, b.plotW, b.plotH); ctx.clip();
 
-      if (replayState && replayState.active && dsmautospRpl.trades.length) {
+      if (isRpl && dsmautospRpl.trades.length) {
         var lim = Math.min(dsmautospRpl.trades.length, 15);
         for (var i = 0; i < lim; i++) {
           var tr = dsmautospRpl.trades[i];
@@ -6444,20 +6514,18 @@
         }
       }
 
+      var livePx = candles.length ? candles[candles.length - 1].close : 0;
+      var liveTime = candles.length ? candles[candles.length - 1].time : Math.floor(Date.now() / 1000);
+
       if (activePos) {
         var eY = priceToY(activePos.entry);
         var sY = isFinite(activePos.spikeSl) ? priceToY(activePos.spikeSl) : null;
-        var livePx = candles.length ? candles[candles.length - 1].close : activePos.entry;
-        var diff = (activePos.side === 'long') ? (livePx - activePos.entry) : (activePos.entry - livePx);
+        var diff = (activePos.side === 'long') ? ((livePx || activePos.entry) - activePos.entry) : (activePos.entry - (livePx || activePos.entry));
         var pnl = Math.round(diff * activePos.lots * (activePos.contractSize || 0.001) * (Number(USD_INR) || 85));
-
         if (eY !== null && eY >= 4 && eY <= b.plotH - 4) {
-          ctx.strokeStyle = '#FFE047';
-          ctx.lineWidth = 1.6;
-          ctx.setLineDash([5, 3]);
-          ctx.beginPath(); ctx.moveTo(0, eY); ctx.lineTo(b.plotW, eY); ctx.stroke();
-          ctx.setLineDash([]);
-          var tagTxt = '⚡ DSMAUTOSP ' + (activePos.side === 'long' ? '▲L' : '▼S') + ' ' + activePos.lots + 'L · ' + (pnl >= 0 ? '+' : '') + '₹' + pnl;
+          ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 3]);
+          ctx.beginPath(); ctx.moveTo(0, eY); ctx.lineTo(b.plotW, eY); ctx.stroke(); ctx.setLineDash([]);
+          var tagTxt = '⚡ DSMAUTOSP FUT ' + (activePos.side === 'long' ? '▲L' : '▼S') + ' ' + activePos.lots + 'L · ' + (pnl >= 0 ? '+' : '') + '₹' + pnl;
           ctx.font = '900 9.5px ui-monospace, monospace';
           var tw = ctx.measureText(tagTxt).width + 12;
           var tx = Math.max(8, b.plotW - tw - 8);
@@ -6467,14 +6535,28 @@
           ctx.fillText(tagTxt, tx + 6, eY + 3);
         }
         if (sY !== null && sY >= 4 && sY <= b.plotH - 4) {
-          ctx.strokeStyle = '#FF3355';
-          ctx.lineWidth = 1.3;
-          ctx.setLineDash([4, 4]);
-          ctx.beginPath(); ctx.moveTo(0, sY); ctx.lineTo(b.plotW, sY); ctx.stroke();
-          ctx.setLineDash([]);
+          ctx.strokeStyle = '#FF3355'; ctx.lineWidth = 1.3; ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(0, sY); ctx.lineTo(b.plotW, sY); ctx.stroke(); ctx.setLineDash([]);
           ctx.font = '800 8.5px ui-monospace, monospace';
           ctx.fillStyle = '#FF4D6A';
           ctx.fillText('🛡️ 25% स्पाइक SL $' + activePos.spikeSl, 10, sY - 4);
+        }
+      } else if (activeOpt && isFinite(activeOpt.entryFutPx)) {
+        var oeY = priceToY(activeOpt.entryFutPx);
+        var curPrem = isRpl ? dsmautospSimOptPrem(activeOpt, livePx || activeOpt.entryFutPx, liveTime) : (activeOpt.livePrem || activeOpt.entryPrem);
+        var cSzO = (activeOpt.coin === 'ETH') ? 0.01 : 0.001;
+        var oPnl = Math.round((curPrem - activeOpt.entryPrem) * activeOpt.lots * cSzO * (Number(USD_INR) || 85) - (activeOpt.feeGstInr || 0));
+        if (oeY !== null && oeY >= 4 && oeY <= b.plotH - 4) {
+          ctx.strokeStyle = '#00E5FF'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.moveTo(0, oeY); ctx.lineTo(b.plotW, oeY); ctx.stroke(); ctx.setLineDash([]);
+          var oTag = '💎 DSMAUTOSP ' + (activeOpt.isCall ? 'CALL' : 'PUT') + ' <$100 (' + activeOpt.lots + 'L) · ' + (oPnl >= 0 ? '+' : '') + '₹' + oPnl;
+          ctx.font = '900 9.2px ui-monospace, monospace';
+          var otw = ctx.measureText(oTag).width + 12;
+          var otx = Math.max(8, b.plotW - otw - 8);
+          ctx.fillStyle = oPnl >= 0 ? '#00F5A0' : '#FF3355';
+          ctx.fillRect(otx, oeY - 9, otw, 17);
+          ctx.fillStyle = oPnl >= 0 ? '#000000' : '#FFFFFF';
+          ctx.fillText(oTag, otx + 6, oeY + 3);
         }
       }
       ctx.restore();
@@ -6483,27 +6565,33 @@
     window.dsmautospRenderReplayPanel = function(container) {
       var tot = dsmautospRpl.wins + dsmautospRpl.losses;
       var wr = tot ? Math.round((dsmautospRpl.wins / tot) * 100) : 0;
+      var futOpen = dsmautospRpl.fundInr > 2000;
+      var gatePct = Math.min(100, Math.round((dsmautospRpl.fundInr / 2000) * 100));
       container.innerHTML =
         '<div class="rb-card" style="border-color:#FFE047;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-            '<strong style="color:#FFE047;font-size:11.5px;">⚡ DSMAUTOSP · रीप्ले (केवल फ्यूचर्स)</strong>' +
-            '<span style="color:#00FFAA;font-size:10px;font-weight:900;">100% मार्जिन · 25x · 25% स्पाइक SL</span>' +
+            '<strong style="color:#FFE047;font-size:11.5px;">⚡ DSMAUTOSP · रीप्ले (स्वचालित सक्रिय)</strong>' +
+            '<span style="color:' + (futOpen ? '#00FFAA' : '#FFE047') + ';font-size:9.8px;font-weight:900;">' + (futOpen ? '🔓 फ्यूचर्स 25x चालू' : '🔒 ऑप्शंस सिम (₹2,000+ पर फ्यूचर्स)') + '</span>' +
+          '</div>' +
+          '<div style="background:#0A0F1A;border:1px solid #263147;border-radius:7px;padding:5px 7px;margin-bottom:6px;">' +
+            '<div style="display:flex;justify-content:space-between;font-size:8.6px;color:#CBD5E1;margin-bottom:3px;"><span>₹2,000 फ्यूचर्स ताला प्रगति</span><strong>₹' + Math.round(dsmautospRpl.fundInr) + ' / ₹2,000 (' + gatePct + '%)</strong></div>' +
+            '<div style="height:5px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="height:100%;width:' + gatePct + '%;background:' + (futOpen ? '#00FFAA' : '#FFE047') + ';"></div></div>' +
           '</div>' +
           '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:7px;text-align:center;">' +
-            '<div style="background:#0B111F;border:1px solid #2A354D;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">सक्रिय फंड</div><strong style="color:#FFFFFF;font-size:12px;">₹' + Math.round(dsmautospRpl.fundInr) + '</strong></div>' +
+            '<div style="background:#0B111F;border:1px solid #2A354D;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">रीप्ले फंड</div><strong style="color:#FFFFFF;font-size:12px;">₹' + Math.round(dsmautospRpl.fundInr) + '</strong></div>' +
             '<div style="background:#0B111F;border:1px solid #FFE047;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">रीप्ले बैंक (50%)</div><strong style="color:#FFE047;font-size:12px;">₹' + Math.round(dsmautospRpl.bankLockedInr) + '</strong></div>' +
             '<div style="background:#0B111F;border:1px solid #2A354D;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">ट्रेड / जीत%</div><strong style="color:#00FFAA;font-size:12px;">' + tot + ' (' + wr + '%)</strong></div>' +
           '</div>' +
-          '<div style="font-size:9.3px;color:#CBD5E1;margin-bottom:6px;">नियम: सुपरट्रेंड क्लोज़ फ्लिप ही TP/SL है · बड़े स्पाइक पर 25% SL सुरक्षा (स्पाइक कट: ' + dsmautospRpl.spikeStops + ') · 100% लाभ पर 50% बैंक।</div>' +
+          '<div style="font-size:9.2px;color:#CBD5E1;margin-bottom:6px;">₹500 से शुरुआत · ₹2,000 तक 5m ऑप्शंस (&lt;$100 · 2% नियम + GST) · ₹2,000+ पर फ्यूचर्स (100% मार्जिन · 25x · 25% स्पाइक SL · स्पाइक कट: ' + dsmautospRpl.spikeStops + ')।</div>' +
           '<button class="at-opt-btn" style="width:100%;" onclick="dsmautospResetReplay(event)">🔄 रीप्ले DSMAUTOSP खाता ₹500 पर रीसेट करें</button>' +
         '</div>' +
         '<div class="rb-card">' +
           '<div style="font-size:10px;font-weight:900;color:#FFE047;margin-bottom:4px;">हाल के रीप्ले ट्रेड (' + dsmautospRpl.trades.length + ')</div>' +
           (dsmautospRpl.trades.length ? dsmautospRpl.trades.slice(0, 15).map(function(t) {
             return '<div style="display:flex;justify-content:space-between;font-size:9.2px;padding:4px 0;border-bottom:1px solid #1E293B;">' +
-              '<span>' + (t.side === 'long' ? '▲ LONG' : '▼ SHORT') + ' ' + t.lots + 'L (' + t.reason + ')</span>' +
+              '<span>' + (t.type || 'ट्रेड') + ' · ' + (t.side === 'long' ? '▲ LONG' : (t.side === 'short' ? '▼ SHORT' : t.side)) + ' ' + t.lots + 'L (' + t.reason + ')</span>' +
               '<strong style="color:' + (t.pnlInr >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (t.pnlInr >= 0 ? '+' : '') + '₹' + Math.round(t.pnlInr) + '</strong>' +
             '</div>';
-          }).join('') : '<div style="font-size:9.5px;color:#94A3B8;text-align:center;padding:8px 0;">रीप्ले चलाएँ — सुपरट्रेंड फ्लिप पर अपने-आप ट्रेड लगेगा।</div>') +
+          }).join('') : '<div style="font-size:9.5px;color:#94A3B8;text-align:center;padding:8px 0;">रीप्ले चलाएँ — DSMAUTOSP अपने-आप सक्रिय होकर सुपरट्रेंड फ्लिप पर ट्रेड लगाएगा।</div>') +
         '</div>';
     };

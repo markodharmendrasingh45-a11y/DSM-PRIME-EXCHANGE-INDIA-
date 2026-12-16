@@ -62,6 +62,16 @@
         if (Array.isArray(savedWl.history) && savedWl.history.length) walletState.history = savedWl.history;
       }
     } catch (e) {}
+    /* v64 One-Time Clean ₹500 Manual + ₹500 Auto Demo Sync (Preserves Real Bank, Manual Bank & Drawings!) */
+    try {
+      if (window.__dsmLS.getItem('dsm_v64_wallet_500_sync') !== '1') {
+        walletState.manualBalanceInr = 500.00;
+        walletState.fnoBalanceInr = 500.00;
+        window.__dsmLS.setItem('dsm_v64_wallet_500_sync', '1');
+        window.__dsmLS.setItem('dsm_clean_wallet_v1', JSON.stringify(walletState));
+      }
+    } catch (e) {}
+
 
     function saveWalletState() {
       try { window.__dsmLS.setItem('dsm_clean_wallet_v1', JSON.stringify(walletState)); } catch (e) {}
@@ -2237,6 +2247,7 @@
       closeDrawSettings();
 
       replayState.active = true;
+      if (typeof rplBot !== 'undefined' && rplBot) { rplBot.enabled = true; if (typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit(); }
       replayState.allCandles = (rawCandles.length ? rawCandles : candles).slice();
       replayState.futureCandles = [];
       replayState.curTarget = null;
