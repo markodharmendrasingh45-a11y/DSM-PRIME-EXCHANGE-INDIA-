@@ -3832,12 +3832,22 @@
     window.runAll4Tf7DayMatrix = window.runAll4Tf14DayMatrix;
 
     function v67SyncReplaySplitLayout() {
-      var splitOn = !!(rplBot.panelOpen && !rplBot.fullscreen);
-      if (document.body) document.body.classList.toggle('v67-rpl-split', splitOn);
-      if (typeof resize === 'function') {
-        resize();
-        setTimeout(resize, 230);
+      if (document.body) document.body.classList.remove('v67-rpl-split');
+      if (!elRplBotPanel) return;
+      if (rplBot.fullscreen) {
+        elRplBotPanel.style.top = '0px';
+        return;
       }
+      /* Align Replay Window cleanly right beside #replayBtn icon (just like all other patti popovers!) */
+      var btn = document.getElementById('replayBtn');
+      var vh = window.innerHeight || 720;
+      var idealTop = 10;
+      if (btn && btn.getBoundingClientRect) {
+        var r = btn.getBoundingClientRect();
+        if (r && r.height > 0) idealTop = Math.round(r.top - 12);
+      }
+      var maxTop = Math.max(8, vh - 360);
+      elRplBotPanel.style.top = Math.max(8, Math.min(maxTop, idealTop)) + 'px';
     }
 
     window.toggleReplayBotPanel = function(ev) {
@@ -3846,7 +3856,10 @@
       rplBot.panelOpen = true;
       if (['1h','30m','15m','5m'].indexOf(currentTf) !== -1) rplBot.selectedTf = currentTf;
       syncReplayBotPattiPos();
+      if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept('replaybot');
       if (elRplBotBackdrop) elRplBotBackdrop.classList.add('open');
+      var _rBtnO = document.getElementById('replayBtn');
+      if (_rBtnO) _rBtnO.classList.add('active');
       v67SyncReplaySplitLayout();
       syncReplayBotChrome();
       renderReplayBotPanel();
@@ -3856,6 +3869,8 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       rplBot.panelOpen = false;
       if (elRplBotBackdrop) elRplBotBackdrop.classList.remove('open');
+      var _rBtnC = document.getElementById('replayBtn');
+      if (_rBtnC && (!replayState || !replayState.active)) _rBtnC.classList.remove('active');
       v67SyncReplaySplitLayout();
     };
 
@@ -6334,7 +6349,10 @@
     function v65SaveUnifiedBank() {
       try { window.__dsmLS.setItem(V65_UNIFIED_BANK_KEY, JSON.stringify(dsmautospUnifiedBank)); } catch (e) {}
       var hTxt = document.getElementById('dsmBankHandleTxt');
-      if (hTxt) hTxt.textContent = 'DSMAUTOSP बैंक ₹' + Math.round(dsmautospUnifiedBank.balanceInr || 0).toLocaleString('en-IN');
+      if (hTxt) {
+        var _bv = Number(dsmautospUnifiedBank.balanceInr || 0);
+        hTxt.textContent = _bv >= 100000 ? ('₹' + (_bv / 100000).toFixed(1) + 'L') : (_bv >= 1000 ? ('₹' + (_bv / 1000).toFixed(1) + 'k') : ('₹' + Math.round(_bv)));
+      }
     }
 
     function v65BankCredit(amountInr, sourceLbl) {
@@ -6605,6 +6623,7 @@
       var maxWin = 0, maxLoss = 0, curWStrk = 0, curLStrk = 0, maxWStrk = 0, maxLStrk = 0;
       var peakEquity = 500.0, maxDdPct = 0;
       var simTrades = [];
+      var simTimeline = [];
 
       var monthNames = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
       var monthly = {};
@@ -6722,6 +6741,13 @@
             }
           }
         }
+        /* Store lightweight per-bar live state for REAL Pro PNL Card during Auto Backtest stream */
+        simTimeline[i] = pos ? {
+          side: pos.side, entry: pos.entry, spikeSl: pos.spikeSl, lots: pos.lots, marginInr: pos.marginInr,
+          fund: fund, bank: bank, reloads: reloads, totalTrades: totalTrades, wins: wins
+        } : {
+          side: null, fund: fund, bank: bank, reloads: reloads, totalTrades: totalTrades, wins: wins
+        };
       }
       if (pos) closePosSim(bars[bars.length - 1].close, bars[bars.length - 1].time, 'END');
 
@@ -6768,7 +6794,8 @@
         netRoiPct: netRoiPct,
         verdict: verdict,
         monthly: monthList,
-        trades: simTrades
+        trades: simTrades,
+        timeline: simTimeline
       };
     }
 
@@ -6906,12 +6933,9 @@
         if (typeof commitReplayCutAt === 'function') {
           commitReplayCutAt(res.cutIdx);
         }
-        /* Keep Left Panel + Right Live Candle Window open together so user sees LIVE candles right away! */
-        rplBot.fullscreen = false;
-        if (elRplBotPanel) elRplBotPanel.classList.remove('fullscreen');
-        v67SyncReplaySplitLayout();
+        closeReplayBotPanel();
         if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
-        showSmartToast('▶ मैनुअल 1-साल रीप्ले दाईं खिड़की पर शुरू (' + tfId + ' · 1x से 5000x चुनें)');
+        showSmartToast('▶ मैनुअल 1-साल रीप्ले शुरू (' + tfId + ' · 1x से 5000x · लाइव PNL कार्ड सक्रिय)');
       } catch (err) {
         dsmautospRpl.lastError = 'रीप्ले त्रुटि: ' + String(err && err.message ? err.message : err);
         showSmartToast('⚠ ' + dsmautospRpl.lastError);
@@ -7057,14 +7081,7 @@
         if (eY !== null && eY >= 4 && eY <= b.plotH - 4) {
           ctx.strokeStyle = '#FFE047'; ctx.lineWidth = 1.6; ctx.setLineDash([5, 3]);
           ctx.beginPath(); ctx.moveTo(0, eY); ctx.lineTo(b.plotW, eY); ctx.stroke(); ctx.setLineDash([]);
-          var tagTxt = '⚡ DSMAUTOSP FUT ' + (activePos.side === 'long' ? '▲L' : '▼S') + ' ' + activePos.lots + 'L · ' + (pnl >= 0 ? '+' : '') + '₹' + pnl;
-          ctx.font = '900 9.5px ui-monospace, monospace';
-          var tw = ctx.measureText(tagTxt).width + 12;
-          var tx = Math.max(8, b.plotW - tw - 8);
-          ctx.fillStyle = pnl >= 0 ? '#00F5A0' : '#FF3355';
-          ctx.fillRect(tx, eY - 9, tw, 17);
-          ctx.fillStyle = pnl >= 0 ? '#000000' : '#FFFFFF';
-          ctx.fillText(tagTxt, tx + 6, eY + 3);
+          /* v68: Real AMOLED Pro PNL Card (#posPnlDock) renders the live P&L cleanly without duplicate canvas tags! */
         }
         if (sY !== null && sY >= 4 && sY <= b.plotH - 4) {
           ctx.strokeStyle = '#FF3355'; ctx.lineWidth = 1.3; ctx.setLineDash([4, 4]);
@@ -7285,9 +7302,15 @@
             '<strong style="color:#FFFFFF;font-size:10.2px;">लाइव रीप्ले स्थिति (₹' + Math.round(dsmautospRpl.fundInr) + ' · रीलोड ' + dsmautospRpl.reloadsUsed + '/5)</strong>' +
             '<span style="font-size:9.2px;color:#00FFAA;">' + tot + ' ट्रेड (' + wr + '%)</span>' +
           '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:5px;">' +
             '<button class="sp-pill-btn active" onclick="toggleDsmBankDrawer(event)">🏦 DSMAUTOSP बैंक ₹' + Math.round(dsmautospUnifiedBank.balanceInr || 0) + '</button>' +
             '<button class="sp-pill-btn" onclick="dsmautospResetReplay(event)">🔄 ₹500 रीसेट करें</button>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">' +
+            '<button class="sp-pill-btn green-act" onclick="v68StartCutPointReplay(event)">✂ कैंडल काटकर रीप्ले</button>' +
+            (replayState && replayState.active
+              ? '<button class="sp-pill-btn" style="border-color:#FF4D6A;color:#FF4D6A;" onclick="closeReplayBotPanel(event);exitReplayMode(event);">✕ रीप्ले बंद करें</button>'
+              : '<button class="sp-pill-btn" onclick="closeReplayBotPanel(event)">✕ विंडो बंद करें</button>') +
           '</div>' +
         '</div>';
     };
@@ -7303,16 +7326,102 @@
       if (rplBot.panelOpen) renderReplayBotPanel();
     };
 
+    window.__v68AutoBtLiveSnap = null;
+
+    /* Universal Real AMOLED Pro PNL Card Data Provider (Works identically on Manual Chart, Multi-Chart, Replay Manual & Replay Auto Backtest!) */
+    window.v68GetActiveSpPnlSnapshot = function(symId, paneUid) {
+      var usdRate = Number(USD_INR) || 85;
+      var sObj = SYMBOLS[symId] || SYMBOLS.BTCUSD;
+      var dec = sObj.dec || 1;
+      var livePx = (candles && candles.length) ? candles[candles.length - 1].close : (sObj.price || sObj.seed || 0);
+
+      /* Priority 1: Live Auto 1-Tap Backtest Streaming Frame */
+      if (window.__v68AutoBtLiveSnap && window.__v68AutoBtLiveSnap.symId === symId) {
+        return window.__v68AutoBtLiveSnap;
+      }
+
+      /* Priority 2: Replay Manual Backtest Active Futures Position (works on Main & Split Panes!) */
+      if (typeof replayState !== 'undefined' && replayState && replayState.active && dsmautospRpl && dsmautospRpl.pos) {
+        var rp = dsmautospRpl.pos;
+        if (symId === currentSym || paneUid) {
+          var diffR = (rp.side === 'long') ? (livePx - rp.entry) : (rp.entry - livePx);
+          var grossUsdR = diffR * rp.lots * (rp.contractSize || 0.001);
+          var feeUsdR = (rp.entry + livePx) * rp.lots * (rp.contractSize || 0.001) * 0.00059;
+          var pnlUsdR = Number((grossUsdR - feeUsdR).toFixed(2));
+          var pnlInrR = Number((pnlUsdR * usdRate).toFixed(1));
+          var roiR = rp.marginInr > 0 ? ((pnlInrR / rp.marginInr) * 100) : 0;
+          return {
+            symId: symId,
+            isLong: rp.side === 'long',
+            sideLabel: '⚡ ' + (rp.side === 'long' ? 'LONG' : 'SHORT') + ' ' + rp.leverage + 'x',
+            entry: rp.entry,
+            pnlUsd: pnlUsdR,
+            pnlInr: pnlInrR,
+            roiPct: roiR,
+            entryLabel: 'E $' + Number(rp.entry).toFixed(dec),
+            tpLabel: 'TP उल्टा सुपरट्रेंड फ्लिप',
+            slLabel: '🛡️ 25% SL $' + Number(rp.spikeSl).toFixed(dec),
+            metaLabel: rp.lots + 'L · ₹' + Math.round(rp.marginInr) + ' · रीलोड ' + dsmautospRpl.reloadsUsed + '/5 · 🏦₹' + Math.round(dsmautospUnifiedBank.balanceInr || 0)
+          };
+        }
+      }
+
+      /* Priority 3: Live / Demo DSMAUTOSP Active Futures Position */
+      if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
+        var fp = dsmautosp.futPos;
+        var diffF = (fp.side === 'long') ? (livePx - fp.entry) : (fp.entry - livePx);
+        var grossUsdF = diffF * fp.lots * (fp.contractSize || 0.001);
+        var feeUsdF = (fp.entry + livePx) * fp.lots * (fp.contractSize || 0.001) * 0.00059;
+        var pnlUsdF = Number((grossUsdF - feeUsdF).toFixed(2));
+        var pnlInrF = Number((pnlUsdF * usdRate).toFixed(1));
+        var roiF = fp.marginInr > 0 ? ((pnlInrF / fp.marginInr) * 100) : 0;
+        return {
+          symId: symId,
+          isLong: fp.side === 'long',
+          sideLabel: '⚡ ' + (fp.side === 'long' ? 'LONG' : 'SHORT') + ' ' + fp.leverage + 'x',
+          entry: fp.entry,
+          pnlUsd: pnlUsdF,
+          pnlInr: pnlInrF,
+          roiPct: roiF,
+          entryLabel: 'E $' + Number(fp.entry).toFixed(dec),
+          tpLabel: 'TP उल्टा सुपरट्रेंड फ्लिप',
+          slLabel: '🛡️ 25% SL $' + Number(fp.spikeSl).toFixed(dec),
+          metaLabel: fp.lots + 'L · ₹' + Math.round(fp.marginInr) + ' · DSMAUTOSP'
+        };
+      }
+
+      /* Priority 4: Live / Demo DSMAUTOSP Active Options (<$100) Position on its underlying 5m Futures chart */
+      if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.optPos) {
+        var op = dsmautosp.optPos;
+        var opUndSym = (op.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
+        if (symId === opUndSym || symId === op.symId) {
+          var cSzO = (op.coin === 'ETH') ? 0.01 : 0.001;
+          var curP = op.livePrem || op.entryPrem;
+          var pnlInrO = Number((((curP - op.entryPrem) * op.lots * cSzO * usdRate) - (op.feeGstInr || 0)).toFixed(1));
+          var pnlUsdO = Number((pnlInrO / usdRate).toFixed(2));
+          var roiO = op.marginInr > 0 ? ((pnlInrO / op.marginInr) * 100) : 0;
+          return {
+            symId: symId,
+            isLong: !!op.isCall,
+            sideLabel: '💎 ' + (op.isCall ? 'CALL' : 'PUT') + ' <$100',
+            entry: op.entryFutPx || livePx,
+            pnlUsd: pnlUsdO,
+            pnlInr: pnlInrO,
+            roiPct: roiO,
+            entryLabel: 'प्रीमियम $' + Number(op.entryPrem).toFixed(2) + '→$' + Number(curP).toFixed(2),
+            tpLabel: 'TP 5m फ्यूचर्स फ्लिप',
+            slLabel: '2% नियम + 18% GST',
+            metaLabel: op.lots + 'L · ' + op.symId
+          };
+        }
+      }
+      return null;
+    };
+
     window.v67PlayAutoBacktestLiveCandles = function(rawBars, cutIdx, symObj, isRenko, rep) {
       if (v67AutoVisTimer) { clearInterval(v67AutoVisTimer); v67AutoVisTimer = null; }
+      window.__v68AutoBtLiveSnap = null;
       if (!rawBars || rawBars.length < 30) return;
-
-      /* Ensure Right Chart Window is visible next to Left Backtest Panel */
-      if (rplBot.fullscreen) {
-        rplBot.fullscreen = false;
-        if (elRplBotPanel) elRplBotPanel.classList.remove('fullscreen');
-      }
-      v67SyncReplaySplitLayout();
 
       var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
       if (currentTf !== tfId && TF_MAP[tfId]) {
@@ -7329,30 +7438,29 @@
         : rawBars.slice();
       if (!dispBars || dispBars.length < 25) return;
 
-      /* Limit visual stream to crisp 60 smooth frames (~2.7s) across the entire year so phone stays 60fps! */
       var startI = Math.max(15, Math.min(dispBars.length - 10, isRenko ? 20 : cutIdx));
       var totalSpan = dispBars.length - startI;
-      var frames = 58;
+      var frames = 60;
       var stepBars = Math.max(1, Math.ceil(totalSpan / frames));
       var curEnd = startI;
+      var dec = symObj.dec || 1;
+      var cSize = symObj.contractSize || 0.001;
+      var usdRate = Number(USD_INR) || 85;
+      var timeline = (rep && Array.isArray(rep.timeline)) ? rep.timeline : [];
 
       var hud = document.getElementById('v67LiveBacktestHud');
       if (hud) {
         hud.classList.add('open');
-        hud.textContent = '⚡ लाइव बैकटेस्ट कैंडल चल रही हैं (0%)';
+        hud.textContent = '⚡ 1-साल लाइव बैकटेस्ट · 0%';
       }
 
-      /* Paint initial slice */
       candles = dispBars.slice(0, curEnd);
       if (lwChart && candleSeries) {
         try { candleSeries.setData(candles.map(dsmMapBarForLw)); } catch (e) {}
-        if (typeof computeSupertrend10_2 === 'function') computeSupertrend10_2();
-        if (typeof renderDrawings === 'function') renderDrawings();
       }
 
       v67AutoVisTimer = setInterval(function() {
         curEnd = Math.min(dispBars.length, curEnd + stepBars);
-        /* Keep last 900 visible candles on mobile canvas for silky 60fps rendering */
         var sliceFrom = Math.max(0, curEnd - 900);
         candles = dispBars.slice(sliceFrom, curEnd);
         if (lwChart && candleSeries) {
@@ -7362,11 +7470,55 @@
             if (nL > 65) lwChart.timeScale().setVisibleLogicalRange({ from: nL - 65, to: nL + 8 });
           } catch (e) {}
         }
+
+        /* Drive the EXACT REAL AMOLED Pro PNL Card live at every backtest frame! */
+        var barIdxNow = Math.min(dispBars.length - 1, curEnd - 1);
+        var lastB = dispBars[barIdxNow];
+        var tl = timeline[barIdxNow];
+        if (lastB && tl) {
+          if (tl.side) {
+            var diffT = (tl.side === 'long') ? (lastB.close - tl.entry) : (tl.entry - lastB.close);
+            var grossUsd = diffT * tl.lots * cSize;
+            var feeUsd = (tl.entry + lastB.close) * tl.lots * cSize * 0.00059;
+            var pnlUsd = Number((grossUsd - feeUsd).toFixed(2));
+            var pnlInr = Number((pnlUsd * usdRate).toFixed(1));
+            var roi = tl.marginInr > 0 ? ((pnlInr / tl.marginInr) * 100) : 0;
+            window.__v68AutoBtLiveSnap = {
+              symId: symObj.id,
+              isLong: tl.side === 'long',
+              sideLabel: '⚡ ' + (tl.side === 'long' ? 'LONG' : 'SHORT') + ' 25x',
+              entry: tl.entry,
+              pnlUsd: pnlUsd,
+              pnlInr: pnlInr,
+              roiPct: roi,
+              entryLabel: 'E $' + Number(tl.entry).toFixed(dec),
+              tpLabel: 'TP उल्टा फ्लिप · फंड ₹' + Math.round(tl.fund),
+              slLabel: '🛡️ 25% SL $' + Number(tl.spikeSl).toFixed(dec),
+              metaLabel: tl.lots + 'L · ट्रेड ' + tl.totalTrades + ' · रीलोड ' + tl.reloads + '/5 · 🏦₹' + Math.round(tl.bank)
+            };
+          } else {
+            var netSoFar = Number(((tl.fund + tl.bank) - (500 + tl.reloads * 500)).toFixed(1));
+            window.__v68AutoBtLiveSnap = {
+              symId: symObj.id,
+              isLong: netSoFar >= 0,
+              sideLabel: '⚡ बैकटेस्ट लाइव',
+              entry: lastB.close,
+              pnlUsd: Number((netSoFar / usdRate).toFixed(2)),
+              pnlInr: netSoFar,
+              roiPct: (netSoFar / 500) * 100,
+              entryLabel: 'फंड ₹' + Math.round(tl.fund),
+              tpLabel: '🏦 बैंक ₹' + Math.round(tl.bank),
+              slLabel: 'रीलोड ' + tl.reloads + '/5',
+              metaLabel: 'ट्रेड ' + tl.totalTrades + ' · जीत ' + tl.wins
+            };
+          }
+        }
+
         if (typeof computeSupertrend10_2 === 'function') computeSupertrend10_2();
         if (typeof renderDrawings === 'function') renderDrawings();
+        if (typeof updatePosDock === 'function') updatePosDock();
 
         var pct = Math.min(100, Math.round(((curEnd - startI) / Math.max(1, totalSpan)) * 100));
-        var lastB = candles[candles.length - 1];
         if (hud && lastB) {
           var dt = new Date(lastB.time * 1000 + 19800000);
           var dTxt = dt.getUTCDate() + '/' + (dt.getUTCMonth() + 1) + '/' + dt.getUTCFullYear();
@@ -7376,10 +7528,29 @@
         if (curEnd >= dispBars.length) {
           clearInterval(v67AutoVisTimer);
           v67AutoVisTimer = null;
+          /* Show final 1-Year summary on the Real Pro PNL Card for 4.5s */
+          window.__v68AutoBtLiveSnap = {
+            symId: symObj.id,
+            isLong: rep.netTotalPnl >= 0,
+            sideLabel: rep.netTotalPnl >= 0 ? '✅ 1-साल मुनाफा' : '❌ 1-साल नुकसान',
+            entry: lastB ? lastB.close : 0,
+            pnlUsd: Number((rep.netTotalPnl / usdRate).toFixed(2)),
+            pnlInr: Number(rep.netTotalPnl.toFixed(1)),
+            roiPct: rep.netRoiPct,
+            entryLabel: 'अंतिम फंड ₹' + Math.round(rep.finalFundInr),
+            tpLabel: '🏦 बैंक ₹' + Math.round(rep.bankInr),
+            slLabel: 'रीलोड ' + rep.reloads + '/5 · DD -' + rep.maxDdPct.toFixed(1) + '%',
+            metaLabel: rep.totalTrades + ' ट्रेड · जीत ' + rep.winPct.toFixed(1) + '% · फीस ₹' + Math.round(rep.totalFeesInr)
+          };
+          if (typeof updatePosDock === 'function') updatePosDock();
           if (hud) {
-            hud.textContent = '✅ 1-साल लाइव चार्ट पूर्ण · ' + (rep.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(rep.netTotalPnl);
-            setTimeout(function() { if (hud) hud.classList.remove('open'); }, 3200);
+            hud.textContent = '✅ 1-साल लाइव पूर्ण · ' + (rep.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(rep.netTotalPnl);
+            setTimeout(function() { if (hud) hud.classList.remove('open'); }, 3800);
           }
+          setTimeout(function() {
+            window.__v68AutoBtLiveSnap = null;
+            if (typeof updatePosDock === 'function') updatePosDock();
+          }, 5200);
         }
       }, 48);
     };

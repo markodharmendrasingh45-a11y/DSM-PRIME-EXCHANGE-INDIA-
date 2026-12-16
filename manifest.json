@@ -1,7 +1,7 @@
 {
   "name": "डीएसएम प्राइम एक्सचेंज इंडिया",
   "short_name": "डीएसएम प्राइम",
-  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 67 — एकल बड़ा ग्लोइंग सिनेमैटिक लोगो, दाईं खिड़की पर लाइव कैंडल रीप्ले व साफ मुख्य P&L विश्लेषण",
+  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 68 — लाइव प्रो PNL कार्ड (मैनुअल + मल्टी-चार्ट + रीप्ले ऑटो/मैनुअल), आइकन के सामने रीप्ले विंडो व स्वच्छ बाईं पट्टी",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
@@ -11,13 +11,13 @@
   "lang": "hi",
   "icons": [
     {
-      "src": "./icon-192.png?v=67",
+      "src": "./icon-192.png?v=68",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-512.png?v=67",
+      "src": "./icon-512.png?v=68",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

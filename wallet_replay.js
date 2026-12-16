@@ -138,9 +138,10 @@
       var elTxt = document.getElementById('dsmBankHandleTxt');
       var elH = document.getElementById('dsmBankPullHandle');
       if (!elTxt) return;
-      var realOn = isRealDeltaLiveNow();
-      var showLocked = realOn ? Number(dsmBankState.real.lockedInr || 0) : Number(dsmBankState.demo.lockedInr || 0);
-      var compactBank = showLocked >= 100000 ? ('₹' + (showLocked / 100000).toFixed(1) + 'L') : ('₹' + Math.round(showLocked).toLocaleString('en-IN'));
+      var showLocked = (typeof dsmautospUnifiedBank !== 'undefined' && dsmautospUnifiedBank)
+        ? Number(dsmautospUnifiedBank.balanceInr || 0)
+        : (isRealDeltaLiveNow() ? Number(dsmBankState.real.lockedInr || 0) : Number(dsmBankState.demo.lockedInr || 0));
+      var compactBank = showLocked >= 100000 ? ('₹' + (showLocked / 100000).toFixed(1) + 'L') : (showLocked >= 1000 ? ('₹' + (showLocked / 1000).toFixed(1) + 'k') : ('₹' + Math.round(showLocked)));
       elTxt.textContent = compactBank;
       if (elH) elH.classList.toggle('open', dsmBankOpen);
     }
@@ -2272,6 +2273,11 @@
     /* ---------- BAR REPLAY EXPORTED HANDLERS ---------- */
     window.toggleReplayMode = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
+      /* v68: Tapping #replayBtn opens Replay Window right beside #replayBtn — tapping it again closes the window! */
+      if (typeof window.toggleReplayBotPanel === 'function') {
+        window.toggleReplayBotPanel(ev);
+        return;
+      }
       if (replayState.active) {
         window.exitReplayMode();
         return;
@@ -2432,4 +2438,34 @@
       loadDeltaCandles();
       subscribeWsForCurrent();
       showSmartToast('🟢 Back to Live Delta Market');
+    };
+
+
+    window.v68StartCutPointReplay = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (typeof closeReplayBotPanel === 'function') closeReplayBotPanel();
+      if (getSymObj().isOpt) {
+        var baseFut = (getSymObj().und === 'ETH') ? 'ETHUSD' : 'BTCUSD';
+        window.selectSym(baseFut);
+        showSmartToast('📈 रीप्ले केवल फ्यूचर्स चार्ट पर चलता है — ' + baseFut + ' लोड हुआ');
+        return;
+      }
+      if (candles.length < 10) { showSmartToast('चार्ट लोड हो रहा है, 1 सेकंड रुकें'); return; }
+      closeAllPopovers();
+      stopInspectMode();
+      if (aimMode) window.cancelAimMode();
+      selectedId = null;
+      if (elFloatBar) elFloatBar.classList.remove('open');
+      closeDrawSettings();
+      replayState.active = true;
+      if (typeof rplBot !== 'undefined' && rplBot) { rplBot.enabled = true; if (typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit(); }
+      replayState.allCandles = (rawCandles.length ? rawCandles : candles).slice();
+      replayState.futureCandles = [];
+      replayState.curTarget = null;
+      replayState.phase = 'cut';
+      replayState.cutPreviewIdx = Math.max(5, candles.length - 30);
+      setChartInteractive(false);
+      updateReplayBarUi();
+      renderDrawings();
+      showSmartToast('✂ किसी भी कैंडल पर टैप करके रीप्ले शुरू करें!');
     };

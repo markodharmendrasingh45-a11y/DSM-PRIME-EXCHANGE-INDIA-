@@ -3440,47 +3440,119 @@
     }
 
     /* Update Right-Side Crystal-Clear Live UPNL Dock synced to Entry Horizontal Line */
+    function v68ApplySpCardToDom(snap, b, boxEl, sideEl, valsEl, usdEl, inrEl, roiEl, entEl, metaEl, topChip, topLbl, botChip, botLbl, dockEl, autoBtnEl, altOffsetY) {
+      var entryY = priceToY(snap.entry);
+      if (entryY === null || !isFinite(entryY)) entryY = b.plotH * 0.42;
+      var clampedY = Math.max(58, Math.min(b.plotH - 58, entryY + (altOffsetY || 0)));
+
+      dockEl.style.right = (b.axisW + 6) + 'px';
+      dockEl.style.top = Math.round(clampedY) + 'px';
+      dockEl.classList.add('open');
+
+      var up = snap.pnlInr >= 0;
+      boxEl.className = 'pnl-pro-card ' + (up ? 'up' : 'dn');
+      sideEl.className = 'pos-side-tag ' + (snap.isLong ? 'long' : 'short');
+      sideEl.textContent = snap.sideLabel;
+      valsEl.className = 'pos-pnl-vals pnl-pro-nums ' + (up ? 'up' : 'dn');
+      usdEl.textContent = fmtSignedUsd(snap.pnlUsd);
+      inrEl.textContent = '(' + fmtSignedInr(snap.pnlInr) + ')';
+      if (roiEl) roiEl.textContent = (snap.roiPct >= 0 ? '+' : '') + snap.roiPct.toFixed(1) + '%';
+      if (entEl) entEl.textContent = snap.entryLabel;
+      if (metaEl) metaEl.textContent = snap.metaLabel;
+      if (autoBtnEl) autoBtnEl.classList.add('auto-on');
+      if (topChip) topChip.className = 'pnl-lvl-chip tp';
+      if (topLbl) topLbl.textContent = snap.tpLabel;
+      if (botChip) botChip.className = 'pnl-lvl-chip sl';
+      if (botLbl) botLbl.textContent = snap.slLabel;
+    }
+
+    var __v68LastPnlPaintMs = 0;
     function updatePosDock() {
       var pos = getActivePosition();
-      if (!pos || aimMode === 'place') {
-        if (elPosDock.classList.contains('open')) elPosDock.classList.remove('open');
-        if (autoStratOpen && posTargetPaneUid === activeCtxPaneUid) closeAutoStratPop();
+      var spSnap = (typeof window.v68GetActiveSpPnlSnapshot === 'function')
+        ? window.v68GetActiveSpPnlSnapshot(currentSym, activeCtxPaneUid)
+        : null;
+      var b = getPlotBounds();
+      var dualDock = (!activeCtxPaneUid) ? document.getElementById('v68SpDualPnlDock') : null;
+
+      /* Case 1: Manual Trade is active */
+      if (pos && aimMode !== 'place') {
+        var m = calcPosMetrics(pos);
+        var entryY = priceToY(m.entry);
+        if (entryY === null || !isFinite(entryY)) entryY = b.plotH * 0.5;
+        var clampedY = Math.max(58, Math.min(b.plotH - 58, entryY));
+
+        elPosDock.style.right = (b.axisW + 6) + 'px';
+        elPosDock.style.top = Math.round(clampedY) + 'px';
+        elPosDock.classList.add('open');
+
+        var up = m.pnlUsd >= 0;
+        var roiPct = m.mInr > 0 ? ((m.pnlInr / m.mInr) * 100) : 0;
+        elPosPnlBox.className = 'pnl-pro-card ' + (up ? 'up' : 'dn');
+        elPosSideTag.className = 'pos-side-tag ' + (m.isLong ? 'long' : 'short');
+        elPosSideTag.textContent = (m.isLong ? 'LONG' : 'SHORT') + ' ' + pos.leverage + 'x';
+        elPosPnlVals.className = 'pos-pnl-vals pnl-pro-nums ' + (up ? 'up' : 'dn');
+        elPosUsdVal.textContent = fmtSignedUsd(m.pnlUsd);
+        elPosInrVal.textContent = '(' + fmtSignedInr(m.pnlInr) + ')';
+        if (elPosRoiVal) elPosRoiVal.textContent = (roiPct >= 0 ? '+' : '') + roiPct.toFixed(1) + '%';
+        if (elPosEntryVal) elPosEntryVal.textContent = 'E ' + fmtPrice(m.entry, currentSym, false);
+
+        elPosPnlMeta.textContent = pos.lots + 'L · ' + fmtInr(m.mInr) + (m.liqPx > 0 ? (' · ⚡LIQ $' + fmtPrice(m.liqPx, currentSym, false)) : '') + ' · 1:' + m.rr.toFixed(1);
+        elAutoStratBtn.classList.toggle('auto-on', !!(pos.autoTrail || pos.autoExtend));
+
+        elDockTopSlide.className = 'pnl-lvl-chip tp';
+        elDockTopSlide.dataset.role = 'tp';
+        elDockTopLbl.textContent = 'TP ' + fmtPrice(m.tp, currentSym, false) + ' · ' + fmtSignedInr(m.tpInr);
+
+        elDockBotSlide.className = 'pnl-lvl-chip sl';
+        elDockBotSlide.dataset.role = 'sl';
+        elDockBotLbl.textContent = (pos.trailMoves > 0 ? 'TSL ' : 'SL ') + fmtPrice(m.sl, currentSym, false) + ' · ' + fmtSignedInr(m.slInr);
+
+        if (autoStratOpen && posTargetPaneUid === activeCtxPaneUid) positionAutoStratPop();
+
+        /* If BOTH Manual Trade & DSMAUTOSP/Replay Trade exist on Main Pane -> show Twin Card with ZERO overlap! */
+        if (dualDock && spSnap) {
+          var offY = (clampedY > b.plotH * 0.5) ? -96 : 96;
+          v68ApplySpCardToDom(
+            spSnap, b,
+            document.getElementById('v68SpPnlBox'),
+            document.getElementById('v68SpSideTag'),
+            document.getElementById('v68SpPnlVals'),
+            document.getElementById('v68SpUsdVal'),
+            document.getElementById('v68SpInrVal'),
+            document.getElementById('v68SpRoiVal'),
+            document.getElementById('v68SpEntryVal'),
+            document.getElementById('v68SpMeta'),
+            null, document.getElementById('v68SpTopLbl'),
+            null, document.getElementById('v68SpBotLbl'),
+            dualDock, null, offY
+          );
+        } else if (dualDock) {
+          dualDock.classList.remove('open');
+        }
         return;
       }
-      var m = calcPosMetrics(pos);
-      var b = getPlotBounds();
-      var entryY = priceToY(m.entry);
-      if (entryY === null || !isFinite(entryY)) entryY = b.plotH * 0.5;
-      var clampedY = Math.max(58, Math.min(b.plotH - 58, entryY));
 
-      elPosDock.style.right = (b.axisW + 6) + 'px';
-      elPosDock.style.top = Math.round(clampedY) + 'px';
-      elPosDock.classList.add('open');
+      /* Case 2: No Manual Trade, but DSMAUTOSP / Replay Manual / Replay Auto Backtest Trade is active -> render in the EXACT SAME Main/Multi-Chart Pro PNL Card! */
+      if (dualDock) dualDock.classList.remove('open');
+      if (spSnap && aimMode !== 'place') {
+        var nowMsP = Date.now();
+        if (typeof replayState !== 'undefined' && replayState.active && Number(replayState.speed) > 100 && (nowMsP - __v68LastPnlPaintMs) < 48) {
+          return;
+        }
+        __v68LastPnlPaintMs = nowMsP;
+        v68ApplySpCardToDom(
+          spSnap, b,
+          elPosPnlBox, elPosSideTag, elPosPnlVals, elPosUsdVal, elPosInrVal,
+          elPosRoiVal, elPosEntryVal, elPosPnlMeta,
+          elDockTopSlide, elDockTopLbl, elDockBotSlide, elDockBotLbl,
+          elPosDock, elAutoStratBtn, 0
+        );
+        return;
+      }
 
-      var up = m.pnlUsd >= 0;
-      var roiPct = m.mInr > 0 ? ((m.pnlInr / m.mInr) * 100) : 0;
-      elPosPnlBox.className = 'pnl-pro-card ' + (up ? 'up' : 'dn');
-      elPosSideTag.className = 'pos-side-tag ' + (m.isLong ? 'long' : 'short');
-      elPosSideTag.textContent = (m.isLong ? 'LONG' : 'SHORT') + ' ' + pos.leverage + 'x';
-      elPosPnlVals.className = 'pos-pnl-vals pnl-pro-nums ' + (up ? 'up' : 'dn');
-      elPosUsdVal.textContent = fmtSignedUsd(m.pnlUsd);
-      elPosInrVal.textContent = '(' + fmtSignedInr(m.pnlInr) + ')';
-      if (elPosRoiVal) elPosRoiVal.textContent = (roiPct >= 0 ? '+' : '') + roiPct.toFixed(1) + '%';
-      if (elPosEntryVal) elPosEntryVal.textContent = 'E ' + fmtPrice(m.entry, currentSym, false);
-
-      var stratCode = pos.strategy === 'dsmautobot' ? 'DSMPRO' : (pos.strategy === 'st1001' ? 'ST100,1' : 'DSM+ST100');
-      elPosPnlMeta.textContent = pos.lots + 'L · ' + fmtInr(m.mInr) + (m.liqPx > 0 ? (' · ⚡LIQ $' + fmtPrice(m.liqPx, currentSym, false)) : '') + ' · 1:' + m.rr.toFixed(1);
-      elAutoStratBtn.classList.toggle('auto-on', !!(pos.autoTrail || pos.autoExtend));
-
-      elDockTopSlide.className = 'pnl-lvl-chip tp';
-      elDockTopSlide.dataset.role = 'tp';
-      elDockTopLbl.textContent = 'TP ' + fmtPrice(m.tp, currentSym, false) + ' · ' + fmtSignedInr(m.tpInr);
-
-      elDockBotSlide.className = 'pnl-lvl-chip sl';
-      elDockBotSlide.dataset.role = 'sl';
-      elDockBotLbl.textContent = (pos.trailMoves > 0 ? 'TSL ' : 'SL ') + fmtPrice(m.sl, currentSym, false) + ' · ' + fmtSignedInr(m.slInr);
-
-      if (autoStratOpen && posTargetPaneUid === activeCtxPaneUid) positionAutoStratPop();
+      if (elPosDock.classList.contains('open')) elPosDock.classList.remove('open');
+      if (autoStratOpen && posTargetPaneUid === activeCtxPaneUid) closeAutoStratPop();
     }
 
     function positionAutoStratPop() {
@@ -6112,11 +6184,13 @@
 
       if (st.kind === 'empty') {
         if (!st.moved && (Date.now() - st.startTime < 400)) {
-          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || settingsOpen || tfMenuOpen || symMenuOpen || drawMenuOpen || autoStratOpen || chartTypeMenuOpen);
+          var _rplPanOpen = !!(typeof rplBot !== 'undefined' && rplBot && rplBot.panelOpen);
+          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || settingsOpen || tfMenuOpen || symMenuOpen || drawMenuOpen || autoStratOpen || chartTypeMenuOpen || _rplPanOpen);
           if (hadAnything) {
             closeAllPopovers();
             closeDrawSettings();
             closeAutoStratPop();
+            if (_rplPanOpen && typeof closeReplayBotPanel === 'function') closeReplayBotPanel();
             selectedId = null;
             elFloatBar.classList.remove('open');
             renderDrawings();

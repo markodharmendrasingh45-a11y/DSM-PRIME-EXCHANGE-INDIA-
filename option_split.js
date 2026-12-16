@@ -2432,6 +2432,7 @@
             try { ep.candleSeries.update(lastE); } catch (e) {}
           }
           if (typeof updateExtraPaneHeaderPrice === 'function') updateExtraPaneHeaderPrice(ep, curBar.close);
+          runInExtraPane(ep, function() { if (typeof updatePosDock === 'function') updatePosDock(); });
         }
       }
     };
