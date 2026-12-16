@@ -3831,6 +3831,15 @@
     };
     window.runAll4Tf7DayMatrix = window.runAll4Tf14DayMatrix;
 
+    function v67SyncReplaySplitLayout() {
+      var splitOn = !!(rplBot.panelOpen && !rplBot.fullscreen);
+      if (document.body) document.body.classList.toggle('v67-rpl-split', splitOn);
+      if (typeof resize === 'function') {
+        resize();
+        setTimeout(resize, 230);
+      }
+    }
+
     window.toggleReplayBotPanel = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (rplBot.panelOpen) { closeReplayBotPanel(); return; }
@@ -3838,6 +3847,7 @@
       if (['1h','30m','15m','5m'].indexOf(currentTf) !== -1) rplBot.selectedTf = currentTf;
       syncReplayBotPattiPos();
       if (elRplBotBackdrop) elRplBotBackdrop.classList.add('open');
+      v67SyncReplaySplitLayout();
       syncReplayBotChrome();
       renderReplayBotPanel();
     };
@@ -3846,12 +3856,14 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       rplBot.panelOpen = false;
       if (elRplBotBackdrop) elRplBotBackdrop.classList.remove('open');
+      v67SyncReplaySplitLayout();
     };
 
     window.toggleReplayBotFull = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       rplBot.fullscreen = !rplBot.fullscreen;
       if (elRplBotPanel) elRplBotPanel.classList.toggle('fullscreen', rplBot.fullscreen);
+      v67SyncReplaySplitLayout();
     };
 
     window.toggleReplayAutoBotRun = function(ev) {
@@ -6800,7 +6812,10 @@
           rep.elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
           rep.src = res.src;
           dsmautospRpl.backtestReport = rep;
-          showSmartToast('⚡ 1-साल बैकटेस्ट ' + rep.elapsedSec + ' सेकंड में पूरा (' + rep.totalTrades + ' ट्रेड)');
+          if (typeof window.v67PlayAutoBacktestLiveCandles === 'function') {
+            window.v67PlayAutoBacktestLiveCandles(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko', rep);
+          }
+          showSmartToast('⚡ 1-साल बैकटेस्ट ' + rep.elapsedSec + 's में पूरा · दाईं खिड़की पर लाइव कैंडल देखें!');
         } else {
           dsmautospRpl.lastError = 'बैकटेस्ट गणना के लिए पर्याप्त कैंडल नहीं मिलीं।';
         }
@@ -6891,10 +6906,12 @@
         if (typeof commitReplayCutAt === 'function') {
           commitReplayCutAt(res.cutIdx);
         }
-        rplBot.panelOpen = false;
-        if (typeof elRplBotBackdrop !== 'undefined' && elRplBotBackdrop) elRplBotBackdrop.classList.remove('open');
+        /* Keep Left Panel + Right Live Candle Window open together so user sees LIVE candles right away! */
+        rplBot.fullscreen = false;
+        if (elRplBotPanel) elRplBotPanel.classList.remove('fullscreen');
+        v67SyncReplaySplitLayout();
         if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
-        showSmartToast('▶ मैनुअल 1-साल रीप्ले शुरू (' + tfId + ' · ' + (dsmautospRpl.candleStyle === 'renko' ? 'रेंको' : 'कैंडल') + ' · 1x से 5000x चुनें)');
+        showSmartToast('▶ मैनुअल 1-साल रीप्ले दाईं खिड़की पर शुरू (' + tfId + ' · 1x से 5000x चुनें)');
       } catch (err) {
         dsmautospRpl.lastError = 'रीप्ले त्रुटि: ' + String(err && err.message ? err.message : err);
         showSmartToast('⚠ ' + dsmautospRpl.lastError);
@@ -7173,25 +7190,48 @@
           }).join('');
           bodyPnl = '<div style="overflow-x:auto;"><table class="v65-m-tbl"><thead><tr><th>महीना</th><th>ट्रेड (जीत%)</th><th>रीलोड</th><th>बैंक</th><th>फीस+GST</th><th>शुद्ध P&amp;L</th></tr></thead><tbody>' + mRows + '</tbody></table></div>';
         } else {
+          var detOpen = !!dsmautospRpl.showExtraPnl;
           bodyPnl =
-            '<div class="v65-pnl-grid">' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">शुद्ध लाभ/हानि</span><strong class="v65-pnl-v" style="color:' + (rep.netTotalPnl >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (rep.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(rep.netTotalPnl).toLocaleString('en-IN') + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">रिटर्न %</span><strong class="v65-pnl-v" style="color:' + (rep.netRoiPct >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (rep.netRoiPct >= 0 ? '+' : '') + rep.netRoiPct.toFixed(1) + '%</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">DSMAUTOSP बैंक</span><strong class="v65-pnl-v" style="color:#FFE047;">₹' + Math.round(rep.bankInr).toLocaleString('en-IN') + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">कुल ट्रेड (जीत/हार)</span><strong class="v65-pnl-v">' + rep.totalTrades + ' (' + rep.wins + '/' + rep.losses + ')</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">जीत% · प्रॉफिट फैक्टर</span><strong class="v65-pnl-v" style="color:#00FFAA;">' + rep.winPct.toFixed(1) + '% · ' + rep.pf.toFixed(2) + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">जीरो/रीलोड (अधिक. 5)</span><strong class="v65-pnl-v" style="color:#FFE047;">' + rep.reloads + ' / 5</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">औसत जीत / हार</span><strong class="v65-pnl-v">₹' + Math.round(rep.avgWin) + ' / ₹' + Math.round(rep.avgLoss) + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">सबसे बड़ा जीत / हार</span><strong class="v65-pnl-v">+₹' + Math.round(rep.maxWin) + ' / ₹' + Math.round(rep.maxLoss) + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">अधिकतम ड्रॉडाउन</span><strong class="v65-pnl-v" style="color:#FF4D6A;">' + rep.maxDdPct.toFixed(1) + '%</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">कुल फीस + 18% GST</span><strong class="v65-pnl-v" style="color:#CBD5E1;">₹' + Math.round(rep.totalFeesInr).toLocaleString('en-IN') + '</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">25% स्पाइक SL कट</span><strong class="v65-pnl-v">' + rep.spikeHits + ' बार</strong></div>' +
-              '<div class="v65-pnl-cell"><span class="v65-pnl-k">लगातार जीत / हार</span><strong class="v65-pnl-v">' + rep.maxWStrk + 'W / ' + rep.maxLStrk + 'L</strong></div>' +
+            '<div class="v67-pnl-main">' +
+              '<div class="v67-pnl-big accent">' +
+                '<span class="k">शुद्ध लाभ / हानि (रिटर्न %)</span>' +
+                '<strong class="v" style="color:' + (rep.netTotalPnl >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (rep.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(rep.netTotalPnl).toLocaleString('en-IN') + '</strong>' +
+                '<span class="s" style="color:' + (rep.netRoiPct >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (rep.netRoiPct >= 0 ? '+' : '') + rep.netRoiPct.toFixed(1) + '% शुद्ध रिटर्न</span>' +
+              '</div>' +
+              '<div class="v67-pnl-big accent">' +
+                '<span class="k">🏦 DSMAUTOSP बैंक जमा</span>' +
+                '<strong class="v" style="color:#FFE047;">₹' + Math.round(rep.bankInr).toLocaleString('en-IN') + '</strong>' +
+                '<span class="s">अंतिम फंड: ₹' + Math.round(rep.finalFundInr).toLocaleString('en-IN') + '</span>' +
+              '</div>' +
+              '<div class="v67-pnl-big">' +
+                '<span class="k">कुल ट्रेड व जीत प्रतिशत</span>' +
+                '<strong class="v" style="color:#00FFAA;">' + rep.winPct.toFixed(1) + '%</strong>' +
+                '<span class="s">' + rep.totalTrades + ' ट्रेड (' + rep.wins + ' जीत / ' + rep.losses + ' हार)</span>' +
+              '</div>' +
+              '<div class="v67-pnl-big">' +
+                '<span class="k">अधिकतम गिरावट व रीलोड</span>' +
+                '<strong class="v" style="color:#FF4D6A;">-' + rep.maxDdPct.toFixed(1) + '%</strong>' +
+                '<span class="s" style="color:#FFE047;">रीलोड: ' + rep.reloads + ' / 5 (जेब ₹' + Math.round(rep.pocketInr) + ')</span>' +
+              '</div>' +
+              '<div class="v67-pnl-big">' +
+                '<span class="k">प्रॉफिट फैक्टर (गुणवत्ता)</span>' +
+                '<strong class="v" style="color:' + (rep.pf >= 1.2 ? '#00FFAA' : '#FFE047') + ';">' + rep.pf.toFixed(2) + '</strong>' +
+                '<span class="s">25% स्पाइक कट: ' + rep.spikeHits + ' बार</span>' +
+              '</div>' +
+              '<div class="v67-pnl-big">' +
+                '<span class="k">कुल फीस + 18% GST</span>' +
+                '<strong class="v" style="color:#CBD5E1;">₹' + Math.round(rep.totalFeesInr).toLocaleString('en-IN') + '</strong>' +
+                '<span class="s">डेल्टा इंडिया सटीक दर</span>' +
+              '</div>' +
             '</div>' +
-            '<div style="font-size:8.8px;color:#CBD5E1;display:flex;justify-content:space-between;padding-top:4px;border-top:1px solid #1E293B;">' +
-              '<span>जेब पूंजी: ₹' + Math.round(rep.pocketInr) + ' (बैंक रीलोड: ' + rep.bankReloads + ' · जेब: ' + rep.pocketReloads + ')</span>' +
-              '<span>अंतिम फंड: ₹' + Math.round(rep.finalFundInr) + '</span>' +
-            '</div>';
+            '<button class="sp-pill-btn" style="width:100%;height:24px;font-size:8.6px;margin-top:2px;" onclick="v67ToggleExtraPnl(event)">' + (detOpen ? '▲ विस्तृत विवरण छुपाएँ' : '▼ विस्तृत विवरण देखें (औसत जीत-हार · लगातार जीत/हार)') + '</button>' +
+            (detOpen ? (
+              '<div class="v65-pnl-grid" style="margin-top:5px;">' +
+                '<div class="v65-pnl-cell"><span class="v65-pnl-k">औसत जीत / हार</span><strong class="v65-pnl-v">₹' + Math.round(rep.avgWin) + ' / ₹' + Math.round(rep.avgLoss) + '</strong></div>' +
+                '<div class="v65-pnl-cell"><span class="v65-pnl-k">सबसे बड़ा जीत / हार</span><strong class="v65-pnl-v">+₹' + Math.round(rep.maxWin) + ' / ₹' + Math.round(rep.maxLoss) + '</strong></div>' +
+                '<div class="v65-pnl-cell"><span class="v65-pnl-k">लगातार जीत / हार</span><strong class="v65-pnl-v">' + rep.maxWStrk + 'W / ' + rep.maxLStrk + 'L</strong></div>' +
+              '</div>'
+            ) : '');
         }
         repHtml =
           '<div class="rb-card" style="border-color:' + vCol + ';">' +
@@ -7252,3 +7292,94 @@
         '</div>';
     };
     setTimeout(v65SaveUnifiedBank, 400);
+
+
+    /* ================= v67 LIVE RIGHT-WINDOW CANDLE STREAMER FOR 1-TAP AUTO BACKTEST ================= */
+    var v67AutoVisTimer = null;
+
+    window.v67ToggleExtraPnl = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      dsmautospRpl.showExtraPnl = !dsmautospRpl.showExtraPnl;
+      if (rplBot.panelOpen) renderReplayBotPanel();
+    };
+
+    window.v67PlayAutoBacktestLiveCandles = function(rawBars, cutIdx, symObj, isRenko, rep) {
+      if (v67AutoVisTimer) { clearInterval(v67AutoVisTimer); v67AutoVisTimer = null; }
+      if (!rawBars || rawBars.length < 30) return;
+
+      /* Ensure Right Chart Window is visible next to Left Backtest Panel */
+      if (rplBot.fullscreen) {
+        rplBot.fullscreen = false;
+        if (elRplBotPanel) elRplBotPanel.classList.remove('fullscreen');
+      }
+      v67SyncReplaySplitLayout();
+
+      var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
+      if (currentTf !== tfId && TF_MAP[tfId]) {
+        currentTf = tfId;
+        if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
+      }
+      if (typeof chartTypeState !== 'undefined') {
+        chartTypeState.type = isRenko ? 'renko' : 'candles';
+        if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
+      }
+
+      var dispBars = (isRenko && typeof dsmBuildOriginalRenko === 'function')
+        ? dsmBuildOriginalRenko(rawBars, symObj)
+        : rawBars.slice();
+      if (!dispBars || dispBars.length < 25) return;
+
+      /* Limit visual stream to crisp 60 smooth frames (~2.7s) across the entire year so phone stays 60fps! */
+      var startI = Math.max(15, Math.min(dispBars.length - 10, isRenko ? 20 : cutIdx));
+      var totalSpan = dispBars.length - startI;
+      var frames = 58;
+      var stepBars = Math.max(1, Math.ceil(totalSpan / frames));
+      var curEnd = startI;
+
+      var hud = document.getElementById('v67LiveBacktestHud');
+      if (hud) {
+        hud.classList.add('open');
+        hud.textContent = '⚡ लाइव बैकटेस्ट कैंडल चल रही हैं (0%)';
+      }
+
+      /* Paint initial slice */
+      candles = dispBars.slice(0, curEnd);
+      if (lwChart && candleSeries) {
+        try { candleSeries.setData(candles.map(dsmMapBarForLw)); } catch (e) {}
+        if (typeof computeSupertrend10_2 === 'function') computeSupertrend10_2();
+        if (typeof renderDrawings === 'function') renderDrawings();
+      }
+
+      v67AutoVisTimer = setInterval(function() {
+        curEnd = Math.min(dispBars.length, curEnd + stepBars);
+        /* Keep last 900 visible candles on mobile canvas for silky 60fps rendering */
+        var sliceFrom = Math.max(0, curEnd - 900);
+        candles = dispBars.slice(sliceFrom, curEnd);
+        if (lwChart && candleSeries) {
+          try {
+            candleSeries.setData(candles.map(dsmMapBarForLw));
+            var nL = candles.length;
+            if (nL > 65) lwChart.timeScale().setVisibleLogicalRange({ from: nL - 65, to: nL + 8 });
+          } catch (e) {}
+        }
+        if (typeof computeSupertrend10_2 === 'function') computeSupertrend10_2();
+        if (typeof renderDrawings === 'function') renderDrawings();
+
+        var pct = Math.min(100, Math.round(((curEnd - startI) / Math.max(1, totalSpan)) * 100));
+        var lastB = candles[candles.length - 1];
+        if (hud && lastB) {
+          var dt = new Date(lastB.time * 1000 + 19800000);
+          var dTxt = dt.getUTCDate() + '/' + (dt.getUTCMonth() + 1) + '/' + dt.getUTCFullYear();
+          hud.textContent = '⚡ लाइव ' + rep.sym + ' (' + rep.tf + ') · ' + dTxt + ' · ' + pct + '%';
+        }
+
+        if (curEnd >= dispBars.length) {
+          clearInterval(v67AutoVisTimer);
+          v67AutoVisTimer = null;
+          if (hud) {
+            hud.textContent = '✅ 1-साल लाइव चार्ट पूर्ण · ' + (rep.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(rep.netTotalPnl);
+            setTimeout(function() { if (hud) hud.classList.remove('open'); }, 3200);
+          }
+        }
+      }, 48);
+    };
