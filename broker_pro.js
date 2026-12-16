@@ -2158,6 +2158,7 @@
     window.clearAllDrawingsInstant = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       drawingsBySym[getDrawingScopeKey()] = [];
+      if (typeof v75ClearPencilSilent === 'function') v75ClearPencilSilent();
       draftPoints = [];
       selectedId = null;
       aimMode = null;
