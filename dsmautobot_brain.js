@@ -5897,7 +5897,13 @@
     /* ================= v64 DSMAUTOSP MASTER ENGINE (AUTO-ACTIVE REPLAY + MANUAL + REAL DELTA INDIA VPS · ₹500/₹500/₹500 · ₹2,000 FUTURES GATE) ================= */
     var DSMAUTOSP_KEY = 'dsm_dsmautosp_v63_state';
     var DSMAUTOSP_BANK_KEY = 'dsm_dsmautosp_bank_v63';
-    var DSMAUTOSP_FUTURES_GATE_INR = 2000; /* कठोर नियम: ₹2,000 से अधिक होने पर ही नया फ्यूचर्स ट्रेड खुलेगा */
+    var DSMAUTOSP_FUTURES_GATE_INR = 0; /* v78 साझा दिमाग: सीधे मास्टर कंट्रोल से पढ़ता है */
+    function dsmautospGetFuturesGateInr() {
+      if (typeof window.dsmMasterCfg !== 'undefined' && window.dsmMasterCfg && isFinite(Number(window.dsmMasterCfg.futures_min_inr))) {
+        return Math.max(0, Number(window.dsmMasterCfg.futures_min_inr));
+      }
+      return DSMAUTOSP_FUTURES_GATE_INR;
+    }
 
     var dsmautosp = {
       enabled: true,           /* v64: मैनुअल व रियल दोनों में शुरुआती रूप से सक्रिय */
@@ -6008,7 +6014,7 @@
       autoTrade.enabled = true;
       dsmautosp.vpsWorkerRunning = !!(healthInfo && healthInfo.dsmautosp_worker);
       var liveInr = dsmautospGetActiveFundInr();
-      var futOpen = liveInr > DSMAUTOSP_FUTURES_GATE_INR;
+      var futOpen = liveInr > dsmautospGetFuturesGateInr();
       if (dsmautospIsRealLive()) {
         dsmautosp.statusNote = dsmautosp.vpsWorkerRunning
           ? ('🟢 रियल डेल्टा वीपीएस 24x7 DSMAUTOSP सक्रिय · फंड ₹' + Math.round(liveInr) + (futOpen ? ' (फ्यूचर्स+ऑप्शंस चालू)' : ' (₹2,000 तक 5m ऑप्शंस चालू)'))
@@ -6179,8 +6185,8 @@
       var closedIdx = lastIdx - 1;
       if (bars[lastIdx] && bars[lastIdx].isLiveForming && lastIdx >= 2) closedIdx = lastIdx - 1;
       if (closedIdx < 2) return null;
-      var pPer = (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 10;
-      var pMul = (typeof st100State !== 'undefined' && st100State.multiplier) ? Number(st100State.multiplier) : 2.0;
+      var pPer = (typeof st100State !== 'undefined' && isFinite(Number(st100State.period))) ? Math.max(1, Math.round(Number(st100State.period))) : 10;
+      var pMul = (typeof st100State !== 'undefined' && isFinite(Number(st100State.multiplier))) ? Math.max(0, Number(st100State.multiplier)) : 2.1;
       var stArr = computeSupertrend100_1(bars, symId || 'BTCUSD', pPer, pMul);
       if (!stArr || stArr.length <= closedIdx) return null;
       var curS = stArr[closedIdx], prevS = stArr[closedIdx - 1];
@@ -6287,7 +6293,7 @@
       var finishOpen = function() {
         var availFund = dsmautospGetActiveFundInr();
         /* STRICT ₹2,000 FUTURES GATE */
-        if (availFund <= DSMAUTOSP_FUTURES_GATE_INR) {
+        if ((dsmautospGetFuturesGateInr() > 0 && availFund <= dsmautospGetFuturesGateInr())) {
           dsmautosp.statusNote = '🔒 फ्यूचर्स लॉक (फंड ₹' + Math.round(availFund) + ' ≤ ₹2,000) · अभी केवल 5m ऑप्शंस (<$100) सक्रिय';
           if (autoTradeOpen) renderAutoTradePanel();
           return;
@@ -6526,7 +6532,7 @@
       if (dsmautosp.enabled) {
         try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
         var curF = dsmautospGetActiveFundInr();
-        dsmautosp.statusNote = '🟢 DSMAUTOSP सक्रिय · फंड ₹' + Math.round(curF) + (curF > DSMAUTOSP_FUTURES_GATE_INR ? ' (फ्यूचर्स+ऑप्शंस चालू)' : ' (₹2,000 तक 5m ऑप्शंस चालू)');
+        dsmautosp.statusNote = '🟢 DSMAUTOSP सक्रिय · फंड ₹' + Math.round(curF) + ((dsmautospGetFuturesGateInr() <= 0 || curF > dsmautospGetFuturesGateInr()) ? ' (फ्यूचर्स+ऑप्शंस चालू)' : ' (₹2,000 तक 5m ऑप्शंस चालू)');
         dsmautospFetch5mFutures(dsmautosp.coin === 'ETH' ? 'ETHUSD' : 'BTCUSD');
         showSmartToast('⚡ DSMAUTOSP चालू किया गया (₹2,000 फ्यूचर्स ताला सक्रिय)');
       } else {
@@ -6576,8 +6582,9 @@
     window.dsmautospRenderBotPanel = function(container, tab) {
       var isReal = dsmautospIsRealLive();
       var activeFund = dsmautospGetActiveFundInr();
-      var futUnlocked = activeFund > DSMAUTOSP_FUTURES_GATE_INR;
-      var gatePct = Math.min(100, Math.round((activeFund / DSMAUTOSP_FUTURES_GATE_INR) * 100));
+      var curGateInr = dsmautospGetFuturesGateInr();
+      var futUnlocked = (curGateInr <= 0) || (activeFund > curGateInr);
+      var gatePct = (curGateInr <= 0) ? 100 : Math.min(100, Math.round((activeFund / curGateInr) * 100));
 
       var mBtn = document.getElementById('atMasterBtn');
       var stPill = document.getElementById('atStatusPill');
@@ -6709,10 +6716,14 @@
 
       container.innerHTML =
         '<div class="at-card" style="border-color:' + (isReal ? '#00FFAA' : '#FFE047') + ';">' +
-          '<div class="at-card-lbl"><span>⚡ DSMAUTOSP (' + (isReal ? 'रियल डेल्टा इंडिया लाइव' : 'मैनुअल डेमो ₹500') + ')</span><span style="color:' + (futUnlocked ? '#00FFAA' : '#FFE047') + ';">' + (futUnlocked ? '🔓 फ्यूचर्स चालू' : '🔒 फ्यूचर्स ₹2,000+') + '</span></div>' +
+          '<div class="at-card-lbl"><span>⚡ DSMAUTOSP (' + (isReal ? 'रियल डेल्टा इंडिया लाइव' : 'मैनुअल डेमो ₹500') + ')</span><span style="color:' + (futUnlocked ? '#00FFAA' : '#FFE047') + ';">' + (futUnlocked ? ('🔓 फ्यूचर्स चालू (ताला ₹' + Math.round(curGateInr) + ')') : ('🔒 फ्यूचर्स ₹' + Math.round(curGateInr) + '+')) + '</span></div>' +
           '<div style="background:#0A0F1A;border:1px solid #263147;border-radius:7px;padding:5px 7px;margin-bottom:6px;">' +
-            '<div style="display:flex;justify-content:space-between;font-size:8.8px;color:#CBD5E1;margin-bottom:3px;"><span>₹2,000 फ्यूचर्स ताला प्रगति</span><strong>₹' + Math.round(activeFund) + ' / ₹2,000 (' + gatePct + '%)</strong></div>' +
+            '<div style="display:flex;justify-content:space-between;font-size:8.8px;color:#CBD5E1;margin-bottom:3px;"><span>' + (curGateInr <= 0 ? 'साझा मास्टर कंट्रोल (ताला ₹0 · खुला)' : ('फ्यूचर्स ताला प्रगति (₹' + Math.round(curGateInr) + ')')) + '</span><strong>' + (curGateInr <= 0 ? ('फंड ₹' + Math.round(activeFund) + ' · 100% तैयार') : ('₹' + Math.round(activeFund) + ' / ₹' + Math.round(curGateInr) + ' (' + gatePct + '%)')) + '</strong></div>' +
             '<div style="height:5px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="height:100%;width:' + gatePct + '%;background:' + (futUnlocked ? '#00FFAA' : '#FFE047') + ';"></div></div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:8.6px;color:#7CE8FF;">' +
+              '<span>अफसर नियम: ' + ((window.dsmMasterCfg && window.dsmMasterCfg.coin) || dsmautosp.coin) + ' · ' + ((window.dsmMasterCfg && window.dsmMasterCfg.tf) || '5m') + ' · ' + ((window.dsmMasterCfg && window.dsmMasterCfg.fixed_lots) || 1) + ' लॉट · ' + ((window.dsmMasterCfg && window.dsmMasterCfg.leverage) || dsmautosp.leverage) + 'x</span>' +
+              '<button type="button" class="sp-pill-btn active" style="height:20px;padding:0 7px;font-size:8.3px;" onclick="v78OpenMasterFromBot(event)">⚙ मास्टर बदलें</button>' +
+            '</div>' +
           '</div>' +
           '<div class="sp-seg-3" style="margin-bottom:6px;">' +
             '<button class="sp-pill-btn ' + (dsmautosp.marketMode === 'futures' ? 'active' : '') + '" onclick="dsmautospSetMode(\'futures\',event)">फ्यूचर्स (₹2k+)</button>' +

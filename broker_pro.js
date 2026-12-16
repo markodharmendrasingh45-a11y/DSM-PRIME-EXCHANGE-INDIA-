@@ -8302,6 +8302,12 @@
         dsmautosp.enabled = c.enabled;
         dsmautosp.coin = c.coin;
         dsmautosp.leverage = c.leverage;
+        dsmautosp.spikeSlPct = Number(c.spike_sl_pct || 0);
+        dsmautosp.marketMode = (c.trade_mode === 'options_only') ? 'options' : (c.trade_mode === 'both' ? 'both' : 'futures');
+        if (typeof DSMAUTOSP_FUTURES_GATE_INR !== 'undefined') DSMAUTOSP_FUTURES_GATE_INR = Number(c.futures_min_inr || 0);
+        if (typeof autoTradeOpen !== 'undefined' && autoTradeOpen && typeof renderAutoTradePanel === 'function') {
+          try { renderAutoTradePanel(); } catch (e) {}
+        }
       }
       if (typeof USD_INR !== 'undefined' && c.usd_inr > 0) {
         try { USD_INR = c.usd_inr; } catch (e) {}
