@@ -2723,8 +2723,9 @@
     function computeSupertrend10_2() {
       var n = candles.length;
       supertrendCache = [];
-      if (n < 12) return supertrendCache;
-      var period = 10, mult = 2.0;
+      if (n < 3) return supertrendCache;
+      var period = (typeof st100State !== 'undefined' && st100State && isFinite(Number(st100State.period))) ? Math.max(1, Math.min(500, Math.round(Number(st100State.period)))) : 10;
+      var mult = (typeof st100State !== 'undefined' && st100State && isFinite(Number(st100State.multiplier))) ? Math.max(0, Math.min(50, Number(st100State.multiplier))) : 2.1;
       var tr = new Array(n);
       var atr = new Array(n);
       for (var i = 0; i < n; i++) {
@@ -6485,13 +6486,16 @@
     function setTopQuickBarOpen(openFlag) {
       topQuickState.open = !!openFlag;
       var elBar = document.getElementById('topQuickTradeBar');
-      if (!elBar) return;
-      var rplOpen = !!(document.getElementById('replayBar') && document.getElementById('replayBar').classList.contains('open'));
-      var aimOpen = !!(elAimBar && elAimBar.classList.contains('open'));
-      elBar.classList.toggle('open', topQuickState.open);
-      elBar.classList.toggle('shifted', pattiOpen);
-      elBar.classList.toggle('lifted', rplOpen || aimOpen);
-      if (topQuickState.open) updateTopQuickTradeBar();
+      if (elBar) {
+        var rplOpen = !!(document.getElementById('replayBar') && document.getElementById('replayBar').classList.contains('open'));
+        var aimOpen = !!(elAimBar && elAimBar.classList.contains('open'));
+        elBar.classList.toggle('open', topQuickState.open);
+        elBar.classList.toggle('shifted', pattiOpen);
+        elBar.classList.toggle('lifted', rplOpen || aimOpen);
+        if (topQuickState.open) updateTopQuickTradeBar();
+      }
+      var elNav = document.getElementById('dsmWinNavBar');
+      if (elNav) elNav.classList.toggle('v74-nav-open', topQuickState.open);
     }
 
     function handleTopQuickBarEmptyTap() {
@@ -9253,6 +9257,7 @@
       updateSymMenuRowDom(symId);
       onUnderlyingLiveTickForExtras(symId, px);
       if (typeof onAutoChartExternalTick === 'function') onAutoChartExternalTick(symId, px, tradeSize);
+      if (typeof window.onDsmLiveBrokerTick === 'function') window.onDsmLiveBrokerTick(symId, px);
       if (symId !== currentSym || !candles.length) return;
 
       var tfObj = getTfObj();
@@ -9638,6 +9643,12 @@
           }
         }
       }
+      if (typeof brokerState !== 'undefined' && brokerState && Array.isArray(brokerState.positions)) {
+        for (var bpi = 0; bpi < brokerState.positions.length; bpi++) {
+          var bSym = brokerState.positions[bpi] && brokerState.positions[bpi].symbol;
+          if (bSym && wsSyms.indexOf(bSym) === -1) wsSyms.push(bSym);
+        }
+      }
       var chans = [
         { name: 'all_trades', symbols: wsSyms },
         { name: 'v2/ticker', symbols: wsSyms },
@@ -9716,6 +9727,8 @@
               return;
             }
             if (msg.type === 'v2/ticker' && msg.symbol) {
+              var _tkPx = Number(msg.mark_price || msg.close || 0);
+              if (_tkPx > 0 && typeof window.onDsmLiveBrokerTick === 'function') window.onDsmLiveBrokerTick(msg.symbol, _tkPx);
               if (SYMBOLS[msg.symbol]) {
                 var s = SYMBOLS[msg.symbol];
                 if (msg.open && Number(msg.open) > 0) s.open24 = Number(msg.open);

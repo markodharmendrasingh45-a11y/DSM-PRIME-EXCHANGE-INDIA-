@@ -1470,8 +1470,10 @@
     /* ================= ISOLATED AUTO-TRADE METRICS & SUPERTREND (ON autoChart.candles) ================= */
     function computeAutoSupertrend(bars) {
       var arr = [];
-      if (!bars || bars.length < 12) return arr;
-      var n = bars.length, period = 10, mult = 2.0;
+      if (!bars || bars.length < 3) return arr;
+      var n = bars.length;
+      var period = (typeof st100State !== 'undefined' && st100State && isFinite(Number(st100State.period))) ? Math.max(1, Math.min(500, Math.round(Number(st100State.period)))) : 10;
+      var mult = (typeof st100State !== 'undefined' && st100State && isFinite(Number(st100State.multiplier))) ? Math.max(0, Math.min(50, Number(st100State.multiplier))) : 2.1;
       var tr = new Array(n), atr = new Array(n);
       for (var i = 0; i < n; i++) {
         var c = bars[i];

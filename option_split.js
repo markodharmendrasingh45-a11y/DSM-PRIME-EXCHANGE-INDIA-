@@ -1841,6 +1841,7 @@
         if (extraPanes[i].sym === optSym) pushTickToExtraPane(extraPanes[i], px);
       }
       if (typeof onAutoChartExternalTick === 'function') onAutoChartExternalTick(optSym, px, 0);
+      if (typeof window.onDsmLiveBrokerTick === 'function') window.onDsmLiveBrokerTick(optSym, px);
     }
 
     function onUnderlyingLiveTickForExtras(symId, px) {

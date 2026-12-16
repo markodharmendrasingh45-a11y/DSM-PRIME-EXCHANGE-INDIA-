@@ -1,18 +1,18 @@
-const CACHE_NAME = "dsm-prime-pwa-v73";
+const CACHE_NAME = "dsm-prime-pwa-v74";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=73",
-  "./chart_engine.js?v=73",
-  "./wallet_replay.js?v=73",
-  "./option_split.js?v=73",
-  "./dsmautobot_brain.js?v=73",
-  "./tools_news.js?v=73",
-  "./broker_pro.js?v=73",
-  "./tax_14tf_vps.js?v=73",
+  "./style.css?v=74",
+  "./chart_engine.js?v=74",
+  "./wallet_replay.js?v=74",
+  "./option_split.js?v=74",
+  "./dsmautobot_brain.js?v=74",
+  "./tools_news.js?v=74",
+  "./broker_pro.js?v=74",
+  "./tax_14tf_vps.js?v=74",
   "./manifest.json",
-  "./icon-192.png?v=73",
-  "./icon-512.png?v=73"
+  "./icon-192.png?v=74",
+  "./icon-512.png?v=74"
 ];
 
 self.addEventListener("install", (event) => {
