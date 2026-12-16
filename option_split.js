@@ -1343,10 +1343,12 @@
       if (idx > extraPanes.length) idx = 0;
       var changed = (focusedPaneIdx !== idx);
       focusedPaneIdx = idx;
-      MAIN_STAGE_EL.classList.toggle('pane-focused', multiLayout !== '1' && focusedPaneIdx === 0);
+      /* Highlight touched chart with crisp GREEN border line (works on both single & multi/split!) */
+      MAIN_STAGE_EL.classList.toggle('pane-focused', focusedPaneIdx === 0);
       for (var i = 0; i < extraPanes.length; i++) {
         extraPanes[i].el.classList.toggle('pane-focused', focusedPaneIdx === (i + 1));
       }
+      if (typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
       if (changed) {
         if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
         if (typeof renderTfMenu === 'function') renderTfMenu();
@@ -2100,6 +2102,14 @@
           if (mIdx >= 0) {
             var mc = candles[mIdx];
             var mx = timeToX(mc.time);
+            if (mx === null && lwChart) {
+              try {
+                var vrM = lwChart.timeScale().getVisibleLogicalRange();
+                var spanM = (vrM && isFinite(vrM.to - vrM.from)) ? Math.max(20, vrM.to - vrM.from) : 55;
+                lwChart.timeScale().setVisibleLogicalRange({ from: mIdx - spanM * 0.5, to: mIdx + spanM * 0.5 });
+                mx = timeToX(mc.time);
+              } catch (e) {}
+            }
             var my = priceToY(mc.close);
             if (mx !== null && my !== null) {
               inspectState.active = true;
@@ -2127,6 +2137,14 @@
             if (eIdx < 0) return;
             var ec = candles[eIdx];
             var ex = timeToX(ec.time);
+            if (ex === null && lwChart) {
+              try {
+                var vrE = lwChart.timeScale().getVisibleLogicalRange();
+                var spanE = (vrE && isFinite(vrE.to - vrE.from)) ? Math.max(20, vrE.to - vrE.from) : 55;
+                lwChart.timeScale().setVisibleLogicalRange({ from: eIdx - spanE * 0.5, to: eIdx + spanE * 0.5 });
+                ex = timeToX(ec.time);
+              } catch (e) {}
+            }
             var ey = priceToY(ec.close);
             if (ex === null || ey === null) return;
             inspectState.active = true;
@@ -2386,4 +2404,34 @@
         showSmartToast('⇄ Swapped: ' + targetSym + ' ↔ ' + oldMainSym);
       }
       if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    };
+
+
+    /* ================= v65 SYNCHRONIZED MULTI-PANE REPLAY TICK FEEDER (MANUAL SPLIT CONTROL) ================= */
+    window.v65SyncReplayToExtraPanes = function(curBar, isCandleClose) {
+      if (!extraPanes || !extraPanes.length || !curBar) return;
+      for (var i = 0; i < extraPanes.length; i++) {
+        var ep = extraPanes[i];
+        if (!ep || !ep.candleSeries) continue;
+        /* Only sync same-symbol secondary panes (different timeframes) cleanly to exact Replay clock */
+        if (ep.sym === currentSym) {
+          var epTfSec = (TF_MAP[ep.tf] && TF_MAP[ep.tf].sec) ? TF_MAP[ep.tf].sec : 300;
+          var bucketT = Math.floor(curBar.time / epTfSec) * epTfSec;
+          var arr = ep.candles || [];
+          var lastE = arr.length ? arr[arr.length - 1] : null;
+          if (!lastE || bucketT > lastE.time) {
+            var nb = { time: bucketT, open: curBar.open, high: curBar.high, low: curBar.low, close: curBar.close, volume: curBar.volume || 0 };
+            arr.push(nb);
+            ep.candles = arr;
+            try { ep.candleSeries.update(nb); } catch (e) {}
+          } else if (bucketT === lastE.time) {
+            if (curBar.high > lastE.high) lastE.high = curBar.high;
+            if (curBar.low < lastE.low) lastE.low = curBar.low;
+            lastE.close = curBar.close;
+            lastE.volume = (lastE.volume || 0) + (curBar.volume || 0);
+            try { ep.candleSeries.update(lastE); } catch (e) {}
+          }
+          if (typeof updateExtraPaneHeaderPrice === 'function') updateExtraPaneHeaderPrice(ep, curBar.close);
+        }
+      }
     };

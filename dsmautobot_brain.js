@@ -6580,6 +6580,10 @@
       if (inlTxt) inlTxt.textContent = dsmautosp.statusNote;
 
       if (tab === 'patterns') {
+        if (typeof window.v65RenderUnifiedDsmautospBank === 'function') {
+          window.v65RenderUnifiedDsmautospBank(container);
+          return;
+        }
         var rBk = dsmautospBankState.real;
         var dBk = dsmautospBankState.demo;
         var ledg = (isReal ? rBk.ledger : dBk.ledger) || [];

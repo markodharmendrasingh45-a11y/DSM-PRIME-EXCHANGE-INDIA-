@@ -6338,6 +6338,12 @@
     function updateTopQuickTradeBar() {
       var elBar = document.getElementById('topQuickTradeBar');
       if (!elBar) return;
+      var focUid = (typeof focusedPaneIdx !== 'undefined' && focusedPaneIdx > 0 && typeof extraPanes !== 'undefined' && extraPanes[focusedPaneIdx - 1])
+        ? extraPanes[focusedPaneIdx - 1].uid : null;
+      if (focUid && activeCtxPaneUid !== focUid && typeof withTargetPane === 'function') {
+        withTargetPane(focUid, function() { updateTopQuickTradeBar(); });
+        return;
+      }
       var s = getSymObj();
       var isMkt = (topQuickState.mode === 'market');
       var buyPx = getTopQuickTargetPrice('long');
@@ -6354,8 +6360,9 @@
       var elLev = document.getElementById('tqtLev');
       var elPct = document.getElementById('tqtMarginPct');
 
-      if (elBuyLbl) elBuyLbl.textContent = isMkt ? '▲ MARKET INSTANT BUY' : '▲ LIMIT INSTANT BUY';
-      if (elSellLbl) elSellLbl.textContent = isMkt ? '▼ MARKET INSTANT SELL' : '▼ LIMIT INSTANT SELL';
+      var symTagTqt = (s && s.id) ? (' · ' + s.id) : '';
+      if (elBuyLbl) elBuyLbl.textContent = (isMkt ? '▲ BUY' : '▲ LIMIT BUY') + symTagTqt;
+      if (elSellLbl) elSellLbl.textContent = (isMkt ? '▼ SELL' : '▼ LIMIT SELL') + symTagTqt;
       if (elBuyPx) elBuyPx.textContent = '@ $' + fmtPrice(buyPx, currentSym, false);
       if (elSellPx) elSellPx.textContent = '@ $' + fmtPrice(sellPx, currentSym, false);
       if (elModeBtn) elModeBtn.classList.toggle('mkt', isMkt);
@@ -9828,3 +9835,208 @@
       });
       setTimeout(v60UpdateDisplayMetrics, 400);
     })();
+
+
+    /* ================= v65 ORIGINAL DELTA EXCHANGE INDIA 1 JAN 2025 FAST PARALLEL LOADER + INDEXEDDB CACHE (ALL 17 TFs) ================= */
+    var V65_IDB_NAME = 'dsm_delta_orig_2025_v65';
+    var V65_IDB_STORE = 'candles';
+
+    function v65OpenHistDb() {
+      return new Promise(function(resolve) {
+        if (!window.indexedDB) { resolve(null); return; }
+        try {
+          var req = indexedDB.open(V65_IDB_NAME, 1);
+          req.onupgradeneeded = function(e) {
+            var db = e.target.result;
+            if (!db.objectStoreNames.contains(V65_IDB_STORE)) db.createObjectStore(V65_IDB_STORE);
+          };
+          req.onsuccess = function(e) { resolve(e.target.result); };
+          req.onerror = function() { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    }
+
+    function v65IdbGet(key) {
+      return v65OpenHistDb().then(function(db) {
+        if (!db) return null;
+        return new Promise(function(resolve) {
+          try {
+            var tx = db.transaction(V65_IDB_STORE, 'readonly');
+            var r = tx.objectStore(V65_IDB_STORE).get(key);
+            r.onsuccess = function() { resolve(r.result || null); };
+            r.onerror = function() { resolve(null); };
+          } catch (e) { resolve(null); }
+        });
+      });
+    }
+
+    function v65IdbPut(key, val) {
+      return v65OpenHistDb().then(function(db) {
+        if (!db) return;
+        return new Promise(function(resolve) {
+          try {
+            var tx = db.transaction(V65_IDB_STORE, 'readwrite');
+            tx.objectStore(V65_IDB_STORE).put(val, key);
+            tx.oncomplete = function() { resolve(); };
+            tx.onerror = function() { resolve(); };
+          } catch (e) { resolve(); }
+        });
+      });
+    }
+
+    function v65AggregateBars(rawBars, tfObj) {
+      if (!tfObj || (!tfObj.aggSec && !tfObj.isMonth) || !rawBars.length) return rawBars;
+      var out = [];
+      var cur = null;
+      var curBucket = -1;
+      for (var i = 0; i < rawBars.length; i++) {
+        var b = rawBars[i];
+        var bk;
+        if (tfObj.isMonth) {
+          var dt = new Date(b.time * 1000);
+          bk = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), 1) / 1000;
+        } else {
+          bk = Math.floor(b.time / tfObj.aggSec) * tfObj.aggSec;
+        }
+        if (bk !== curBucket) {
+          if (cur) out.push(cur);
+          curBucket = bk;
+          cur = { time: bk, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 };
+        } else {
+          if (b.high > cur.high) cur.high = b.high;
+          if (b.low < cur.low) cur.low = b.low;
+          cur.close = b.close;
+          cur.volume += (b.volume || 0);
+        }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    window.v65FetchOriginalDelta2025 = async function(symObj, tfId, rangeId, onProgress) {
+      var tfObj = TF_MAP[tfId] || TF_MAP['5m'];
+      var baseTfObj = TF_MAP[tfObj.deltaRes] || tfObj;
+      var baseSec = baseTfObj.sec || 300;
+      var stepSec = tfObj.sec || 300;
+      var nowSec = Math.floor(Date.now() / 1000);
+      var rKey = rangeId || '2025_1y';
+      var cacheKey = 'ORIG_DELTA|' + symObj.id + '|' + tfObj.id + '|' + rKey;
+
+      /* 1. Instant RAM / IndexedDB Persistent Phone Cache (1-2 sec repeat!) */
+      if (window.__dsmHist2025Cache[cacheKey] && window.__dsmHist2025Cache[cacheKey].bars.length >= 30) {
+        var mem = window.__dsmHist2025Cache[cacheKey];
+        if (typeof onProgress === 'function') onProgress(100, 'फोन कैश से तुरंत लोड (' + mem.bars.length + ' कैंडल)');
+        return { bars: mem.bars.slice(), cutIdx: mem.cutIdx, src: 'ओरिजिनल डेल्टा इंडिया (कैश)' };
+      }
+      var disk = await v65IdbGet(cacheKey);
+      var diskTtl = (rKey === '2025_1y') ? (30 * 86400 * 1000) : (3600 * 1000);
+      if (disk && disk.bars && disk.bars.length >= 30 && (Date.now() - (disk.ts || 0)) < diskTtl) {
+        window.__dsmHist2025Cache[cacheKey] = disk;
+        if (typeof onProgress === 'function') onProgress(100, 'स्थायी कैश से 1 सेकंड में लोड (' + disk.bars.length + ' कैंडल)');
+        return { bars: disk.bars.slice(), cutIdx: disk.cutIdx, src: 'ओरिजिनल डेल्टा इंडिया (कैश)' };
+      }
+
+      var targetStart = DSM_2025_START_SEC; /* 1 Jan 2025 00:00:00 UTC */
+      var targetEnd = (rKey === '2025_now') ? nowSec : Math.min(nowSec, DSM_2025_END_SEC);
+      var warmupBars = Math.min(90, Math.max(30, Math.floor(2000 / Math.max(1, stepSec / 300))));
+      var fetchStart = targetStart - (warmupBars * stepSec);
+
+      /* Safety cap ONLY for extreme 1m full-year (>180k bars) to prevent low-RAM phone OOM */
+      var maxBaseBars = (baseSec <= 60) ? 140000 : 260000;
+      if (Math.ceil((targetEnd - fetchStart) / baseSec) > maxBaseBars) {
+        targetEnd = fetchStart + maxBaseBars * baseSec;
+      }
+
+      var chunkBars = 1950;
+      var chunkSec = chunkBars * baseSec;
+      var ranges = [];
+      for (var cs = fetchStart; cs < targetEnd; cs += chunkSec) {
+        ranges.push([Math.floor(cs), Math.floor(Math.min(targetEnd, cs + chunkSec))]);
+      }
+
+      var deltaHosts = ['https://api.india.delta.exchange', 'https://cdn.india.deltaex.org'];
+      var resultsByIdx = new Array(ranges.length);
+      var doneCount = 0;
+      var nextCursor = 0;
+
+      async function fetchOneChunk(idxC) {
+        var rPair = ranges[idxC];
+        for (var h = 0; h < deltaHosts.length; h++) {
+          for (var attempt = 0; attempt < 3; attempt++) {
+            var url = deltaHosts[h] + '/v2/history/candles?resolution=' + tfObj.deltaRes +
+              '&symbol=' + encodeURIComponent(symObj.id) + '&start=' + rPair[0] + '&end=' + rPair[1];
+            try {
+              var ctrl = new AbortController();
+              var tid = setTimeout(function() { ctrl.abort(); }, 12000);
+              var resp = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+              clearTimeout(tid);
+              if (!resp.ok) continue;
+              var j = await resp.json();
+              if (j && j.success && Array.isArray(j.result)) {
+                resultsByIdx[idxC] = j.result;
+                return true;
+              }
+            } catch (e) {}
+            await new Promise(function(res) { setTimeout(res, 160 * (attempt + 1)); });
+          }
+        }
+        resultsByIdx[idxC] = [];
+        return false;
+      }
+
+      /* 6 Parallel Workers -> Full 1-Year Original Delta Exchange India in ~3-8 seconds! */
+      var concurrency = Math.min(6, Math.max(1, ranges.length));
+      var workers = [];
+      for (var w = 0; w < concurrency; w++) {
+        workers.push((async function() {
+          while (nextCursor < ranges.length) {
+            var myIdx = nextCursor++;
+            await fetchOneChunk(myIdx);
+            doneCount++;
+            if (typeof onProgress === 'function') {
+              var pct = Math.min(96, Math.round((doneCount / ranges.length) * 95));
+              onProgress(pct, 'ओरिजिनल डेल्टा इंडिया (' + symObj.id + ' · ' + tfObj.id + ') ' + doneCount + '/' + ranges.length);
+            }
+          }
+        })());
+      }
+      await Promise.all(workers);
+
+      /* Deduplicate & Sort Strictly Ascending */
+      var byTime = {};
+      for (var ri = 0; ri < resultsByIdx.length; ri++) {
+        var arrC = resultsByIdx[ri] || [];
+        for (var k = 0; k < arrC.length; k++) {
+          var x = arrC[k];
+          var tm = Number(x.time);
+          if (!isFinite(tm) || tm <= 0) continue;
+          byTime[tm] = {
+            time: tm,
+            open: Number(x.open),
+            high: Number(x.high),
+            low: Number(x.low),
+            close: Number(x.close),
+            volume: Number(x.volume || 0)
+          };
+        }
+      }
+      var times = Object.keys(byTime).map(Number).sort(function(a, b) { return a - b; });
+      var merged = times.map(function(t) { return byTime[t]; });
+      merged = v65AggregateBars(merged, tfObj);
+
+      if (merged.length < 25) {
+        return { bars: [], cutIdx: 0, src: 'ओरिजिनल डेल्टा इंडिया (डेटा कम)' };
+      }
+
+      var cutIdx = 0;
+      for (var ci = 0; ci < merged.length; ci++) {
+        if (merged[ci].time >= targetStart) { cutIdx = ci; break; }
+      }
+      cutIdx = Math.max(15, Math.min(merged.length - 2, cutIdx));
+
+      var pack = { ts: Date.now(), bars: merged, cutIdx: cutIdx, src: 'ओरिजिनल डेल्टा इंडिया' };
+      window.__dsmHist2025Cache[cacheKey] = pack;
+      v65IdbPut(cacheKey, pack);
+      if (typeof onProgress === 'function') onProgress(100, 'ओरिजिनल डेल्टा इंडिया तैयार (' + merged.length + ' कैंडल)');
+      return { bars: merged, cutIdx: cutIdx, src: 'ओरिजिनल डेल्टा इंडिया (1 जन 2025 से)' };
+    };

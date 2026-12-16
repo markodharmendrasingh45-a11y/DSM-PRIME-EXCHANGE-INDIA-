@@ -219,6 +219,10 @@
     function renderDsmBankDrawer() {
       var body = document.getElementById('dsmBankBody');
       if (!body) return;
+      if (typeof window.v65RenderUnifiedDsmautospBank === 'function') {
+        window.v65RenderUnifiedDsmautospBank(body);
+        return;
+      }
       var tDemo = document.getElementById('bnkTab_demo');
       var tReal = document.getElementById('bnkTab_real');
       if (tDemo) tDemo.className = 'bnk-tab' + (dsmBankTab === 'demo' ? ' active-demo' : '');
@@ -1870,25 +1874,30 @@
       var tfSec = getTfObj().sec || 300;
       var rawSpd = replayState.speed === 'real' ? 1 : Number(replayState.speed);
       var spd = Math.max(0.5, Math.min(5000, isFinite(rawSpd) && rawSpd > 0 ? rawSpd : 1));
-      /* AUTHENTIC LIVE-CANDLE TIMING:
-         1x = Exact 1:1 Real Live Candle Speed (5m = 300s, 15m = 900s, 30m = 1800s, 1h = 3600s)
-         2x = Exact 2x Live Speed, 10x = Exact 10x, 30x = Exact 30x, 50x = Exact 50x, up to 5000x! */
-      var candleMs = Math.max(70, Math.round((tfSec * 1000) / spd));
+      /* v65 TRUE 1x to 5000x SPEED: Zero artificial 70ms floor!
+         - 1x..100x: Smooth authentic O->L/H->C intra-candle formation
+         - 101x..5000x: Exact proportional multi-candle stepping per 24ms frame! */
+      var rawCandleMs = (tfSec * 1000) / spd;
+      if (rawCandleMs < 26) {
+        var barsPerFrame = Math.max(1, Math.min(80, Math.round(26 / Math.max(0.3, rawCandleMs))));
+        return { steps: 3, tickMs: 24, candleMs: rawCandleMs, spd: spd, fastBatch: barsPerFrame };
+      }
       var targetTickMs;
-      if (candleMs >= 60000) targetTickMs = Math.max(300, Math.min(900, Math.round(900 / Math.min(3, spd))));
-      else if (candleMs >= 10000) targetTickMs = 200;
-      else if (candleMs >= 2500) targetTickMs = 100;
-      else if (candleMs >= 600) targetTickMs = 50;
-      else targetTickMs = 22;
+      if (rawCandleMs >= 60000) targetTickMs = Math.max(250, Math.min(850, Math.round(850 / Math.min(3, spd))));
+      else if (rawCandleMs >= 10000) targetTickMs = 160;
+      else if (rawCandleMs >= 2000) targetTickMs = 80;
+      else if (rawCandleMs >= 450) targetTickMs = 42;
+      else targetTickMs = 20;
 
-      var steps = Math.max(3, Math.min(3600, Math.round(candleMs / targetTickMs)));
-      var exactTickMs = Math.max(18, Math.round(candleMs / steps));
-      return { steps: steps, tickMs: exactTickMs, candleMs: candleMs, spd: spd };
+      var steps = Math.max(3, Math.min(3600, Math.round(rawCandleMs / targetTickMs)));
+      var exactTickMs = Math.max(16, Math.round(rawCandleMs / steps));
+      return { steps: steps, tickMs: exactTickMs, candleMs: rawCandleMs, spd: spd, fastBatch: 0 };
     }
 
     function updateReplayBarUi() {
       if (!elReplayBar) return;
       elReplayBar.classList.toggle('open', replayState.active);
+      if (document.body) document.body.classList.toggle('v65-replay-open', !!replayState.active);
       if (elReplayBtn) elReplayBtn.classList.toggle('active', replayState.active);
       if (!replayState.active) return;
 
@@ -2059,6 +2068,7 @@
       checkPendingLimitFills(curBar.close);
       runPositionAutoTrail();
       if (typeof onReplayAutoBotTick === 'function') onReplayAutoBotTick(curBar, !!isCandleClose);
+      if (typeof window.v65SyncReplayToExtraPanes === 'function') window.v65SyncReplayToExtraPanes(curBar, !!isCandleClose);
       if (typeof onV59ReplayTick === 'function') onV59ReplayTick(curBar, !!isCandleClose);
       if (typeof onAutoTradeMarketTick === 'function') onAutoTradeMarketTick(curBar.close, !!isCandleClose);
       updateHudTop();
@@ -2085,6 +2095,51 @@
       }
 
       var spec = getReplayTickSpec();
+      if (spec.fastBatch && spec.fastBatch >= 1) {
+        replayState.timer = setTimeout(function() {
+          replayState.timer = null;
+          if (!replayState.active || replayState.phase !== 'playing') return;
+          var isRnkFast = isMainRenkoMode();
+          var processed = 0;
+          var lastBarDone = null;
+          while (processed < spec.fastBatch) {
+            var nxtBar = replayState.curTarget || (replayState.futureCandles.length ? replayState.futureCandles.shift() : null);
+            replayState.curTarget = null;
+            replayState.tickPath = [];
+            replayState.tickIdx = 0;
+            if (!nxtBar) break;
+            rawCandles.push({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close, volume: nxtBar.volume || 0 });
+            if (isRnkFast) {
+              /* Authentic O -> L/H -> C path inside Renko even at high speed! */
+              var isB = nxtBar.close >= nxtBar.open;
+              dsmSyncRenkoLiveTick(isB ? nxtBar.low : nxtBar.high, nxtBar.time, (nxtBar.volume || 0) * 0.3, false);
+              dsmSyncRenkoLiveTick(isB ? nxtBar.high : nxtBar.low, nxtBar.time, (nxtBar.volume || 0) * 0.6, false);
+              dsmSyncRenkoLiveTick(nxtBar.close, nxtBar.time, nxtBar.volume || 0, true);
+            } else {
+              candles.push({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close, volume: nxtBar.volume || 0 });
+              if (candleSeries) { candleSeries.update({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close }); syncMainVolumeBar(nxtBar); }
+            }
+            if (typeof onReplayAutoBotTick === 'function') onReplayAutoBotTick(nxtBar, true);
+            if (typeof window.v65SyncReplayToExtraPanes === 'function') window.v65SyncReplayToExtraPanes(nxtBar, true);
+            lastBarDone = nxtBar;
+            processed++;
+          }
+          if (lastBarDone) {
+            replayState.simTime = lastBarDone.time;
+            replayState.remainSec = 0;
+            if (!isRnkFast) computeSupertrend10_2();
+            applyReplayTickVisuals(lastBarDone, true);
+          }
+          if (!replayState.futureCandles.length) {
+            replayState.phase = 'paused';
+            updateReplayBarUi();
+            showSmartToast('✅ पूरा रीप्ले समाप्त हुआ!');
+            return;
+          }
+          scheduleNextReplayTick();
+        }, spec.tickMs);
+        return;
+      }
       replayState.timer = setTimeout(function() {
         replayState.timer = null;
         if (!replayState.active || replayState.phase !== 'playing') return;
