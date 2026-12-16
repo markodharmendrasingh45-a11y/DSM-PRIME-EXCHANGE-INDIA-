@@ -1071,7 +1071,9 @@
     var elRplBotTogBtn = document.getElementById('rplBotTogBtn');
     var elRpl7dBtn = document.getElementById('rpl7dBtn');
 
-    var RB_STRAT_META = []; /* v62: रीप्ले से सभी पुरानी रणनीतियाँ हटा दी गई हैं */
+    var RB_STRAT_META = [
+      { id: 'dsmautosp', name: '⚡ DSMAUTOSP (रीप्ले फ्यूचर्स · 100% मार्जिन · 25x · 25% स्पाइक SL)', short: 'DSMAUTOSP', color: '#FFE047' }
+    ];
     var RB_DAYS = 14;
     var RB_MAX_FUND_INR = 100000;
     var RB_TAKER_GST = 0.0005 * 1.18; /* 0.059% per leg (0.05% taker + 18% GST) */
@@ -2995,7 +2997,9 @@
 
     /* Called on every Replay tick (live TP/SL/LIQ snap) AND on exact Candle Close (100% Parity with 4-TF Matrix) */
     function onReplayAutoBotTick(curBar, isCandleClose) {
-      rplBot.enabled = false;
+      if (typeof window.dsmautospOnReplayTick === 'function') {
+        window.dsmautospOnReplayTick(curBar, isCandleClose);
+      }
       return;
       if (!replayState.active || !rplBot.enabled || !curBar || candles.length < 6) return;
       var s = getSymObj();
@@ -3051,7 +3055,10 @@
     }
 
     function drawReplayAutoBotOverlay(ctx, b) {
-      return; /* v62: रीप्ले चार्ट 100% साफ़ (0 रणनीतियाँ) */
+      if (typeof window.dsmautospDrawReplayOverlay === 'function') {
+        window.dsmautospDrawReplayOverlay(ctx, b);
+      }
+      return;
       if (!replayState.active || (!rplBot.enabled && !rplBot.closedTrades.length)) return;
       var s = getSymObj();
       var livePx = (candles.length ? candles[candles.length - 1].close : (s.price || s.seed));
@@ -3843,9 +3850,12 @@
 
     window.toggleReplayAutoBotRun = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      rplBot.enabled = false;
+      if (!replayState.active) { window.toggleReplayBotPanel(); return; }
+      rplBot.enabled = !rplBot.enabled;
+      if (rplBot.enabled && typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit();
       syncReplayBotChrome();
-      showSmartToast('🧹 रीप्ले से सभी पुरानी रणनीतियाँ हटा दी गई हैं — अभी मैनुअल रीप्ले चालू है');
+      renderDrawings();
+      showSmartToast(rplBot.enabled ? '⚡ रीप्ले में DSMAUTOSP चालू (केवल फ्यूचर्स · 25x · 25% स्पाइक SL)' : '⏸ रीप्ले DSMAUTOSP रोका गया');
       return;
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (!replayState.active) {
@@ -3933,8 +3943,9 @@
 
     function renderReplayBotPanel() {
       if (!elRbBody) return;
-      rplBot.enabled = false;
-      elRbBody.innerHTML = '<div class="rb-card" style="border-color:#FFE047;"><div style="font-size:11.5px;font-weight:900;color:#FFE047;">🧹 रीप्ले बॉट — क्लीन स्टैंड-बाय (0 रणनीतियाँ)</div><div style="font-size:10.5px;color:#E2E8F0;line-height:1.5;">रीप्ले की सभी पुरानी रणनीतियाँ हटा दी गई हैं। आप अभी बिना किसी अनावश्यक रेखा या ट्रेड के रीप्ले चार्ट पर पूरी गति से मैनुअल अभ्यास कर सकते हैं। नई रणनीति मीटिंग के बाद जोड़ी जाएगी।</div></div>';
+      if (typeof window.dsmautospRenderReplayPanel === 'function') {
+        window.dsmautospRenderReplayPanel(elRbBody);
+      }
       return;
       if (!elRbBody) return;
       var tL = document.getElementById('rbTabLive');
@@ -6277,3 +6288,222 @@
         setTimeout(function() { if (sp && sp.parentNode) sp.style.display = 'none'; }, 600);
       }, 1650);
     })();
+
+
+    /* ================= v63 DSMAUTOSP REPLAY FUTURES ENGINE (ONLY FUTURES · 100% MARGIN · 25x · 25% SPIKE SL · 50% REPLAY BANK) ================= */
+    var dsmautospRpl = {
+      fundInr: 500,
+      baseInr: 500,
+      bankLockedInr: 0,
+      leverage: 25,
+      pos: null,
+      lockedDirAfterSpike: null,
+      lastClosedBarTime: 0,
+      wins: 0,
+      losses: 0,
+      spikeStops: 0,
+      trades: []
+    };
+
+    window.dsmautospResetReplay = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      dsmautospRpl.fundInr = 500;
+      dsmautospRpl.baseInr = 500;
+      dsmautospRpl.bankLockedInr = 0;
+      dsmautospRpl.pos = null;
+      dsmautospRpl.lockedDirAfterSpike = null;
+      dsmautospRpl.lastClosedBarTime = 0;
+      dsmautospRpl.wins = 0;
+      dsmautospRpl.losses = 0;
+      dsmautospRpl.spikeStops = 0;
+      dsmautospRpl.trades = [];
+      showSmartToast('🔄 रीप्ले DSMAUTOSP खाता ₹500 पर रीसेट किया गया');
+      if (rplBot.panelOpen) renderReplayBotPanel();
+      renderDrawings();
+    };
+
+    window.dsmautospEnsureReplayInit = function() {
+      if (!isFinite(dsmautospRpl.fundInr) || dsmautospRpl.fundInr <= 0) {
+        dsmautospRpl.fundInr = 500;
+        dsmautospRpl.baseInr = 500;
+      }
+    };
+
+    function dsmautospCloseReplayPos(exitPx, exitTime, reasonTxt) {
+      var p = dsmautospRpl.pos;
+      if (!p) return;
+      var diff = (p.side === 'long') ? (exitPx - p.entry) : (p.entry - exitPx);
+      var grossUsd = diff * p.lots * p.contractSize;
+      var feeUsd = (p.entry + exitPx) * p.lots * p.contractSize * 0.00059;
+      var netInr = Number(((grossUsd - feeUsd) * (Number(USD_INR) || 85)).toFixed(2));
+      if (reasonTxt === '25% स्पाइक SL') {
+        var maxLoss = -Number((p.marginInr * 0.25).toFixed(2));
+        if (netInr < maxLoss) netInr = maxLoss;
+        dsmautospRpl.spikeStops++;
+      }
+      dsmautospRpl.fundInr = Math.max(0, Number((dsmautospRpl.fundInr + netInr).toFixed(2)));
+      if (netInr >= 0) dsmautospRpl.wins++; else dsmautospRpl.losses++;
+
+      var bankTake = 0;
+      if (dsmautospRpl.fundInr - dsmautospRpl.baseInr >= dsmautospRpl.baseInr) {
+        var gain = dsmautospRpl.fundInr - dsmautospRpl.baseInr;
+        bankTake = Number((gain * 0.5).toFixed(2));
+        var comp = Number((gain - bankTake).toFixed(2));
+        dsmautospRpl.bankLockedInr = Number((dsmautospRpl.bankLockedInr + bankTake).toFixed(2));
+        dsmautospRpl.fundInr = Number((dsmautospRpl.baseInr + comp).toFixed(2));
+        dsmautospRpl.baseInr = dsmautospRpl.fundInr;
+      }
+
+      dsmautospRpl.trades.unshift({
+        side: p.side, entry: p.entry, exit: exitPx, entryTime: p.entryTime, exitTime: exitTime,
+        lots: p.lots, pnlInr: netInr, bankTake: bankTake, reason: reasonTxt
+      });
+      if (dsmautospRpl.trades.length > 80) dsmautospRpl.trades.length = 80;
+      dsmautospRpl.pos = null;
+    }
+
+    window.dsmautospOnReplayTick = function(curBar, isCandleClose) {
+      if (!replayState || !replayState.active || !rplBot || !rplBot.enabled || !curBar || !candles || candles.length < 16) return;
+      var sObj = getSymObj();
+      var dec = sObj.dec || 1;
+      var lev = Math.max(1, Math.min(25, Number(dsmautospRpl.leverage) || 25));
+
+      if (dsmautospRpl.pos && curBar.time > dsmautospRpl.pos.entryTime) {
+        var rp = dsmautospRpl.pos;
+        var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
+        if (hitSpike) {
+          dsmautospRpl.lockedDirAfterSpike = rp.side;
+          dsmautospCloseReplayPos(rp.spikeSl, curBar.time, '25% स्पाइक SL');
+        }
+      }
+
+      var closedIdx = candles.length - 1;
+      if (candles[closedIdx] && candles[closedIdx].isLiveForming && closedIdx >= 2) closedIdx--;
+      var closedBar = candles[closedIdx];
+      if (!closedBar || closedBar.time === dsmautospRpl.lastClosedBarTime) return;
+      if (!isCandleClose && closedIdx === candles.length - 1) return;
+      dsmautospRpl.lastClosedBarTime = closedBar.time;
+
+      var stArr = (typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(candles, sObj.id) : null;
+      if (!stArr || stArr.length <= closedIdx || closedIdx < 2) return;
+      var cSt = stArr[closedIdx], pSt = stArr[closedIdx - 1];
+      if (!cSt || !pSt) return;
+
+      var flipSide = null;
+      if (pSt.dir === -1 && cSt.dir === 1) flipSide = 'long';
+      else if (pSt.dir === 1 && cSt.dir === -1) flipSide = 'short';
+
+      if (flipSide) {
+        if (dsmautospRpl.lockedDirAfterSpike && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
+          dsmautospRpl.lockedDirAfterSpike = null;
+        }
+        var entryPx = Number(closedBar.close.toFixed(dec));
+        if (dsmautospRpl.pos && dsmautospRpl.pos.side !== flipSide) {
+          dsmautospCloseReplayPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
+        }
+        if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide && dsmautospRpl.fundInr >= 10) {
+          var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
+          if (ord && ord.lots >= 1) {
+            var spkSl = window.dsmautospCalcSpikeSlPrice(flipSide, entryPx, lev, dec);
+            dsmautospRpl.pos = {
+              side: flipSide,
+              entry: entryPx,
+              entryTime: closedBar.time,
+              spikeSl: spkSl,
+              lots: ord.lots,
+              leverage: lev,
+              marginInr: Number(ord.usedTotalInr.toFixed(2)),
+              contractSize: sObj.contractSize || 0.001
+            };
+          }
+        }
+      }
+      if (rplBot.panelOpen) renderReplayBotPanel();
+    };
+
+    window.dsmautospDrawReplayOverlay = function(ctx, b) {
+      var activePos = (replayState && replayState.active) ? dsmautospRpl.pos : (typeof dsmautosp !== 'undefined' && dsmautosp.futPos && dsmautosp.futPos.symId === currentSym ? dsmautosp.futPos : null);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, b.plotW, b.plotH); ctx.clip();
+
+      if (replayState && replayState.active && dsmautospRpl.trades.length) {
+        var lim = Math.min(dsmautospRpl.trades.length, 15);
+        for (var i = 0; i < lim; i++) {
+          var tr = dsmautospRpl.trades[i];
+          var ex = timeToX(tr.entryTime), ey = priceToY(tr.entry);
+          var xx = timeToX(tr.exitTime), xy = priceToY(tr.exit);
+          if (ex !== null && ey !== null && xx !== null && xy !== null) {
+            ctx.strokeStyle = tr.pnlInr >= 0 ? 'rgba(0,255,170,0.55)' : 'rgba(255,51,85,0.55)';
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(xx, xy); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = tr.pnlInr >= 0 ? '#00FFAA' : '#FF3355';
+            ctx.beginPath(); ctx.arc(xx, xy, 3.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+
+      if (activePos) {
+        var eY = priceToY(activePos.entry);
+        var sY = isFinite(activePos.spikeSl) ? priceToY(activePos.spikeSl) : null;
+        var livePx = candles.length ? candles[candles.length - 1].close : activePos.entry;
+        var diff = (activePos.side === 'long') ? (livePx - activePos.entry) : (activePos.entry - livePx);
+        var pnl = Math.round(diff * activePos.lots * (activePos.contractSize || 0.001) * (Number(USD_INR) || 85));
+
+        if (eY !== null && eY >= 4 && eY <= b.plotH - 4) {
+          ctx.strokeStyle = '#FFE047';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath(); ctx.moveTo(0, eY); ctx.lineTo(b.plotW, eY); ctx.stroke();
+          ctx.setLineDash([]);
+          var tagTxt = '⚡ DSMAUTOSP ' + (activePos.side === 'long' ? '▲L' : '▼S') + ' ' + activePos.lots + 'L · ' + (pnl >= 0 ? '+' : '') + '₹' + pnl;
+          ctx.font = '900 9.5px ui-monospace, monospace';
+          var tw = ctx.measureText(tagTxt).width + 12;
+          var tx = Math.max(8, b.plotW - tw - 8);
+          ctx.fillStyle = pnl >= 0 ? '#00F5A0' : '#FF3355';
+          ctx.fillRect(tx, eY - 9, tw, 17);
+          ctx.fillStyle = pnl >= 0 ? '#000000' : '#FFFFFF';
+          ctx.fillText(tagTxt, tx + 6, eY + 3);
+        }
+        if (sY !== null && sY >= 4 && sY <= b.plotH - 4) {
+          ctx.strokeStyle = '#FF3355';
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(0, sY); ctx.lineTo(b.plotW, sY); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '800 8.5px ui-monospace, monospace';
+          ctx.fillStyle = '#FF4D6A';
+          ctx.fillText('🛡️ 25% स्पाइक SL $' + activePos.spikeSl, 10, sY - 4);
+        }
+      }
+      ctx.restore();
+    };
+
+    window.dsmautospRenderReplayPanel = function(container) {
+      var tot = dsmautospRpl.wins + dsmautospRpl.losses;
+      var wr = tot ? Math.round((dsmautospRpl.wins / tot) * 100) : 0;
+      container.innerHTML =
+        '<div class="rb-card" style="border-color:#FFE047;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+            '<strong style="color:#FFE047;font-size:11.5px;">⚡ DSMAUTOSP · रीप्ले (केवल फ्यूचर्स)</strong>' +
+            '<span style="color:#00FFAA;font-size:10px;font-weight:900;">100% मार्जिन · 25x · 25% स्पाइक SL</span>' +
+          '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:7px;text-align:center;">' +
+            '<div style="background:#0B111F;border:1px solid #2A354D;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">सक्रिय फंड</div><strong style="color:#FFFFFF;font-size:12px;">₹' + Math.round(dsmautospRpl.fundInr) + '</strong></div>' +
+            '<div style="background:#0B111F;border:1px solid #FFE047;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">रीप्ले बैंक (50%)</div><strong style="color:#FFE047;font-size:12px;">₹' + Math.round(dsmautospRpl.bankLockedInr) + '</strong></div>' +
+            '<div style="background:#0B111F;border:1px solid #2A354D;border-radius:7px;padding:6px;"><div style="font-size:8.5px;color:#94A3B8;">ट्रेड / जीत%</div><strong style="color:#00FFAA;font-size:12px;">' + tot + ' (' + wr + '%)</strong></div>' +
+          '</div>' +
+          '<div style="font-size:9.3px;color:#CBD5E1;margin-bottom:6px;">नियम: सुपरट्रेंड क्लोज़ फ्लिप ही TP/SL है · बड़े स्पाइक पर 25% SL सुरक्षा (स्पाइक कट: ' + dsmautospRpl.spikeStops + ') · 100% लाभ पर 50% बैंक।</div>' +
+          '<button class="at-opt-btn" style="width:100%;" onclick="dsmautospResetReplay(event)">🔄 रीप्ले DSMAUTOSP खाता ₹500 पर रीसेट करें</button>' +
+        '</div>' +
+        '<div class="rb-card">' +
+          '<div style="font-size:10px;font-weight:900;color:#FFE047;margin-bottom:4px;">हाल के रीप्ले ट्रेड (' + dsmautospRpl.trades.length + ')</div>' +
+          (dsmautospRpl.trades.length ? dsmautospRpl.trades.slice(0, 15).map(function(t) {
+            return '<div style="display:flex;justify-content:space-between;font-size:9.2px;padding:4px 0;border-bottom:1px solid #1E293B;">' +
+              '<span>' + (t.side === 'long' ? '▲ LONG' : '▼ SHORT') + ' ' + t.lots + 'L (' + t.reason + ')</span>' +
+              '<strong style="color:' + (t.pnlInr >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (t.pnlInr >= 0 ? '+' : '') + '₹' + Math.round(t.pnlInr) + '</strong>' +
+            '</div>';
+          }).join('') : '<div style="font-size:9.5px;color:#94A3B8;text-align:center;padding:8px 0;">रीप्ले चलाएँ — सुपरट्रेंड फ्लिप पर अपने-आप ट्रेड लगेगा।</div>') +
+        '</div>';
+    };

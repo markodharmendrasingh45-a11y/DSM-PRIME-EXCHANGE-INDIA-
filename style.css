@@ -7727,3 +7727,163 @@
       margin-top: 2px;
     }
     .ac-mpb-chg.dn { color: #FF4D6A; }
+
+
+    /* ================= v63 DSMAUTOSP ENGINE + PROFESSIONAL REAL BANK NOTIFICATION ================= */
+    #dsmautospBankNotif {
+      position: fixed;
+      top: calc(12px + var(--sat, 0px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-140%);
+      width: min(410px, calc(100vw - 20px));
+      z-index: 99999;
+      pointer-events: none;
+      opacity: 0;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    #dsmautospBankNotif.open {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sp-bnk-card {
+      background: linear-gradient(155deg, #0D111C 0%, #05070D 65%, #161105 100%);
+      border: 1.8px solid #FFE047;
+      border-radius: 14px;
+      padding: 12px 13px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.92), 0 0 24px rgba(255, 224, 71, 0.25);
+      color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .sp-bnk-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .sp-bnk-badge {
+      background: linear-gradient(90deg, #FFE047, #FFB800);
+      color: #000000;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+    }
+    .sp-bnk-live-pill {
+      font-size: 9.2px;
+      font-weight: 800;
+      color: #00FFAA;
+      background: rgba(0, 255, 170, 0.12);
+      border: 1px solid rgba(0, 255, 170, 0.45);
+      padding: 2px 7px;
+      border-radius: 99px;
+      margin-right: auto;
+    }
+    .sp-bnk-x {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 1px solid #3A4358;
+      background: #121724;
+      color: #CBD5E1;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .sp-bnk-title {
+      font-size: 12.5px;
+      font-weight: 900;
+      color: #FFE047;
+      margin-bottom: 3px;
+    }
+    .sp-bnk-sub {
+      font-size: 10.2px;
+      color: #CBD5E1;
+      line-height: 1.4;
+      margin-bottom: 8px;
+    }
+    .sp-bnk-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+    .sp-bnk-cell {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #2A344B;
+      border-radius: 8px;
+      padding: 6px 5px;
+      text-align: center;
+    }
+    .sp-bnk-cell.gold {
+      background: rgba(255, 224, 71, 0.12);
+      border-color: #FFE047;
+    }
+    .sp-bnk-k {
+      display: block;
+      font-size: 8.6px;
+      color: #94A3B8;
+      margin-bottom: 2px;
+    }
+    .sp-bnk-v {
+      font-size: 12px;
+      font-weight: 900;
+      color: #FFFFFF;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .sp-bnk-v.up { color: #00FFAA; }
+    .sp-bnk-v.gold { color: #FFE047; }
+    .sp-bnk-meta {
+      font-size: 9.2px;
+      color: #94A3B8;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .sp-bnk-acts {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 6px;
+    }
+    .sp-bnk-btn {
+      height: 32px;
+      border-radius: 8px;
+      font-size: 10.2px;
+      font-weight: 900;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .sp-bnk-btn.confirm {
+      background: linear-gradient(90deg, #00F5A0, #00D98B);
+      color: #000000;
+    }
+    .sp-bnk-btn.later {
+      background: #141B2B;
+      border-color: #364159;
+      color: #E2E8F0;
+    }
+    .sp-seg-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .sp-pill-btn {
+      height: 29px;
+      border-radius: 7px;
+      border: 1px solid #334155;
+      background: #0B101B;
+      color: #CBD5E1;
+      font-size: 9.8px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .sp-pill-btn.active {
+      background: rgba(255, 224, 71, 0.16);
+      border-color: #FFE047;
+      color: #FFE047;
+    }
+    .sp-pill-btn.green-act {
+      background: rgba(0, 255, 170, 0.15);
+      border-color: #00FFAA;
+      color: #00FFAA;
+    }
