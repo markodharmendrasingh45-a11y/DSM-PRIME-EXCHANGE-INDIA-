@@ -8413,8 +8413,8 @@
     #calcPanel:not(.fullscreen),
     #newsPanel:not(.fullscreen),
     #rplBotPanel:not(.fullscreen),
-    #dsmBankDrawer,
-    #dsmV15HubOverlay {
+    #dsmBankDrawer:not(.fullscreen),
+    #dsmV15HubOverlay:not(.fullscreen) {
       position: fixed !important;
       top: calc(8px + var(--sat, 0px)) !important;
       left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
@@ -9072,3 +9072,343 @@ body.v74-autohide-top #dsmWinNavBar.v74-nav-open {
   padding: 9px 12px;
   margin-top: 8px;
 }
+
+
+/* ================= v77 UNIVERSAL FULLSCREEN EXPAND FOR ALL 10 WINDOWS ================= */
+#walletPanel.fullscreen,
+#autoTradePanel.fullscreen,
+#optChainPanel.fullscreen,
+#dsmBankDrawer.fullscreen,
+#dsmV15HubOverlay.fullscreen,
+#brokerPanel.fullscreen,
+#calcPanel.fullscreen,
+#newsPanel.fullscreen,
+#rplBotPanel.fullscreen {
+  position: fixed !important;
+  top: var(--sat, 0px) !important;
+  left: var(--sal, 0px) !important;
+  right: var(--sar, 0px) !important;
+  bottom: var(--sab, 0px) !important;
+  width: calc(100vw - var(--sal, 0px) - var(--sar, 0px)) !important;
+  height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px)) !important;
+  max-width: 100vw !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  z-index: 9860 !important;
+}
+.logo-show-card.fullscreen {
+  width: min(96vw, 760px) !important;
+  max-width: 96vw !important;
+  max-height: 94dvh !important;
+  overflow-y: auto !important;
+  border-radius: 14px !important;
+}
+.logo-show-expand {
+  position: absolute;
+  top: 10px;
+  right: 44px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 224, 71, 0.45);
+  background: rgba(15, 23, 42, 0.85);
+  color: #FFE047;
+  font-size: 13px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+}
+.v77-exp-btn {
+  color: #FFE047 !important;
+  border-color: rgba(255, 224, 71, 0.42) !important;
+}
+.v77-exp-btn.is-full {
+  background: rgba(0, 255, 170, 0.18) !important;
+  border-color: #00FFAA !important;
+  color: #00FFAA !important;
+}
+.lsc-tabs-3 {
+  display: grid !important;
+  grid-template-columns: repeat(3, 1fr) !important;
+  gap: 4px !important;
+}
+.lsc-tabs-3 .lsc-tab { font-size: 9.5px !important; padding: 6px 3px !important; }
+.logo-show-card {
+  width: min(390px, calc(100vw - 20px)) !important;
+  max-height: calc(100dvh - 20px) !important;
+  overflow-y: auto !important;
+}
+
+/* ================= v77 ROYAL FOUNDER, OFFICER (DSMAUTOSP) & LIVE TAX CARD ================= */
+.v77-card-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+.v77-exec-card {
+  width: 100%;
+  background: radial-gradient(circle at 12% 10%, rgba(255, 215, 0, 0.14), rgba(3, 6, 14, 0.99) 55%),
+              linear-gradient(160deg, #090D18 0%, #02040A 100%);
+  border: 1.5px solid #D4AF37;
+  border-radius: 14px;
+  padding: 11px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.9), inset 0 0 18px rgba(212, 175, 55, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  text-align: left;
+}
+.v77-ec-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.v77-ec-avatar-wrap {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2px solid #FFE047;
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+  background: #000000;
+  box-shadow: 0 0 14px rgba(255, 224, 71, 0.35);
+}
+.v77-ec-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v77-ec-cam {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 9px;
+  background: rgba(0, 0, 0, 0.78);
+  padding: 1px 3px;
+  border-radius: 6px 0 0 0;
+}
+.v77-ec-id { min-width: 0; flex: 1; }
+.v77-ec-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.v77-gold-pill {
+  font-size: 8.6px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(255, 224, 71, 0.16);
+  border: 1px solid rgba(255, 224, 71, 0.65);
+  color: #FFE047;
+}
+.v77-green-pill {
+  font-size: 8.4px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(0, 255, 170, 0.14);
+  border: 1px solid rgba(0, 255, 170, 0.55);
+  color: #00FFAA;
+}
+.v77-ec-name {
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #FFFFFF;
+  letter-spacing: 0.2px;
+  line-height: 1.2;
+}
+.v77-ec-comp {
+  font-size: 10px;
+  font-weight: 800;
+  color: #FFE047;
+  margin-top: 1px;
+}
+.v77-ec-plat {
+  font-size: 9.2px;
+  font-weight: 700;
+  color: #94A3B8;
+}
+.v77-ec-officer-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(90deg, rgba(0, 255, 170, 0.12), rgba(0, 229, 255, 0.08));
+  border: 1px solid rgba(0, 255, 170, 0.45);
+  border-radius: 9px;
+  padding: 6px 9px;
+}
+.v77-ec-off-lbl {
+  display: block;
+  font-size: 8.2px;
+  color: #94A3B8;
+  font-weight: 700;
+}
+.v77-ec-off-name {
+  font-size: 12px;
+  color: #00FFAA;
+  font-weight: 900;
+}
+.v77-ec-off-val {
+  font-size: 9.8px;
+  color: #E2E8F0;
+  font-weight: 800;
+}
+.v77-ec-sec-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.4px;
+  font-weight: 900;
+  color: #CBD5E1;
+  border-bottom: 1px solid rgba(212, 175, 55, 0.28);
+  padding-bottom: 4px;
+}
+.v77-ec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+}
+.v77-ec-kpi {
+  background: rgba(2, 5, 12, 0.88);
+  border: 1px solid #1E293B;
+  border-radius: 8px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.v77-ec-kpi .k, .v77-ec-tax-foot .k {
+  font-size: 8.2px;
+  color: #94A3B8;
+  font-weight: 700;
+  display: block;
+}
+.v77-ec-kpi .v { font-size: 11.5px; font-weight: 900; color: #FFFFFF; }
+.v77-ec-kpi .v.up { color: #00FFAA; }
+.v77-ec-kpi .v.dn { color: #FF4D6A; }
+.v77-ec-kpi .v.warn { color: #FFB300; }
+.v77-ec-kpi .v.cy { color: #38BDF8; }
+.v77-ec-tax-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(255, 224, 71, 0.08);
+  border: 1px solid rgba(255, 224, 71, 0.35);
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+.v77-ec-meta {
+  font-size: 8.3px;
+  color: #94A3B8;
+  text-align: center;
+  font-weight: 700;
+}
+.v77-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+/* ================= v77 ALL-DEVICE AUTOMATIC ADAPTIVE LAYOUT =================
+   1) Portrait Mobile  2) Landscape Mobile  3) PC Desktop  4) Curved Ultrawide  5) 4K Large TV */
+:root { --v77-side-w: 400px; }
+
+/* 1. Portrait Mobile (Clean full-width single-thumb phone experience) */
+body.dev-mobile-port #brokerPanel:not(.fullscreen),
+body.dev-mobile-port #walletPanel:not(.fullscreen),
+body.dev-mobile-port #autoTradePanel:not(.fullscreen),
+body.dev-mobile-port #optChainPanel:not(.fullscreen),
+body.dev-mobile-port #calcPanel:not(.fullscreen),
+body.dev-mobile-port #newsPanel:not(.fullscreen),
+body.dev-mobile-port #rplBotPanel:not(.fullscreen),
+body.dev-mobile-port #dsmBankDrawer:not(.fullscreen),
+body.dev-mobile-port #dsmV15HubOverlay:not(.fullscreen) {
+  width: calc(100vw - var(--patti-w) - 10px) !important;
+  height: calc(100dvh - 14px - var(--v70-top) - var(--sat, 0px) - var(--sab, 0px)) !important;
+}
+
+/* 2. PC Desktop (Landscape >= 1024px) — Side-by-Side Split Workspace (Chart NEVER covered!) */
+body.dev-desktop { --v77-side-w: 410px; }
+body.dev-desktop #brokerPanel:not(.fullscreen),
+body.dev-desktop #walletPanel:not(.fullscreen),
+body.dev-desktop #autoTradePanel:not(.fullscreen),
+body.dev-desktop #optChainPanel:not(.fullscreen),
+body.dev-desktop #calcPanel:not(.fullscreen),
+body.dev-desktop #newsPanel:not(.fullscreen),
+body.dev-desktop #rplBotPanel:not(.fullscreen),
+body.dev-desktop #dsmBankDrawer:not(.fullscreen),
+body.dev-desktop #dsmV15HubOverlay:not(.fullscreen) {
+  width: var(--v77-side-w) !important;
+  height: calc(100dvh - 16px - var(--v70-top) - var(--sat, 0px)) !important;
+  max-height: calc(100dvh - 16px - var(--v70-top) - var(--sat, 0px)) !important;
+}
+body.dev-desktop.v77-desk-dock #stage,
+body.dev-curved.v77-desk-dock #stage,
+body.dev-tv.v77-desk-dock #stage {
+  left: calc(var(--patti-w) + var(--v77-side-w) + 12px) !important;
+  width: calc(100vw - var(--patti-w) - var(--v77-side-w) - 12px) !important;
+}
+body.dev-desktop.v77-desk-dock #chartHud,
+body.dev-curved.v77-desk-dock #chartHud,
+body.dev-tv.v77-desk-dock #chartHud {
+  left: calc(var(--patti-w) + var(--v77-side-w) + 22px) !important;
+}
+
+/* 3. Curved & Ultrawide Monitor (21:9 / 32:9 / >= 2200px) — Spacious Pro Desk */
+body.dev-curved {
+  --v77-side-w: 500px;
+  --patti-w: 54px;
+}
+body.dev-curved #brokerPanel:not(.fullscreen),
+body.dev-curved #walletPanel:not(.fullscreen),
+body.dev-curved #autoTradePanel:not(.fullscreen),
+body.dev-curved #optChainPanel:not(.fullscreen),
+body.dev-curved #calcPanel:not(.fullscreen),
+body.dev-curved #newsPanel:not(.fullscreen),
+body.dev-curved #rplBotPanel:not(.fullscreen),
+body.dev-curved #dsmBankDrawer:not(.fullscreen),
+body.dev-curved #dsmV15HubOverlay:not(.fullscreen) {
+  width: var(--v77-side-w) !important;
+  height: calc(100dvh - 16px - var(--v70-top)) !important;
+  max-height: calc(100dvh - 16px - var(--v70-top)) !important;
+}
+body.dev-curved .v77-ec-grid { grid-template-columns: repeat(4, 1fr); }
+body.dev-curved .logo-show-card { width: min(640px, 86vw) !important; }
+
+/* 4. Large 4K TV / Big Display (>= 3000px or 4K Living Room Screen) */
+body.dev-tv {
+  --v77-side-w: 580px;
+  --patti-w: 62px;
+  font-size: 15px;
+}
+body.dev-tv #brokerPanel:not(.fullscreen),
+body.dev-tv #walletPanel:not(.fullscreen),
+body.dev-tv #autoTradePanel:not(.fullscreen),
+body.dev-tv #optChainPanel:not(.fullscreen),
+body.dev-tv #calcPanel:not(.fullscreen),
+body.dev-tv #newsPanel:not(.fullscreen),
+body.dev-tv #rplBotPanel:not(.fullscreen),
+body.dev-tv #dsmBankDrawer:not(.fullscreen),
+body.dev-tv #dsmV15HubOverlay:not(.fullscreen) {
+  width: var(--v77-side-w) !important;
+  height: calc(100dvh - 20px - var(--v70-top)) !important;
+  max-height: calc(100dvh - 20px - var(--v70-top)) !important;
+}
+body.dev-tv #chartHud { transform: scale(1.22); transform-origin: top left; }
+body.dev-tv .v77-ec-grid { grid-template-columns: repeat(4, 1fr); }
+body.dev-tv .logo-show-card { width: min(740px, 84vw) !important; }

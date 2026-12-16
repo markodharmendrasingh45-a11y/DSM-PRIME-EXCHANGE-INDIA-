@@ -80,16 +80,21 @@
 
     window.setLogoModalTab = function(tab, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var isSet = (tab === 'settings');
+      var t = (tab === 'settings' || tab === 'brand' || tab === 'card') ? tab : 'card';
+      var bCd = document.getElementById('lscTabCard');
       var bBr = document.getElementById('lscTabBrand');
       var bSt = document.getElementById('lscTabSettings');
+      var pCd = document.getElementById('lscPaneCard');
       var pBr = document.getElementById('lscPaneBrand');
       var pSt = document.getElementById('lscPaneSettings');
-      if (bBr) bBr.classList.toggle('active', !isSet);
-      if (bSt) bSt.classList.toggle('active', isSet);
-      if (pBr) pBr.style.display = isSet ? 'none' : 'flex';
-      if (pSt) pSt.style.display = isSet ? 'flex' : 'none';
+      if (bCd) bCd.classList.toggle('active', t === 'card');
+      if (bBr) bBr.classList.toggle('active', t === 'brand');
+      if (bSt) bSt.classList.toggle('active', t === 'settings');
+      if (pCd) pCd.style.display = (t === 'card') ? 'flex' : 'none';
+      if (pBr) pBr.style.display = (t === 'brand') ? 'flex' : 'none';
+      if (pSt) pSt.style.display = (t === 'settings') ? 'flex' : 'none';
       refreshLogoModalState();
+      if (t === 'card' && typeof window.v77RefreshExecCard === 'function') window.v77RefreshExecCard(false);
     };
 
     window.acceptDsmTerms = function(ev) {
