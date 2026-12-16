@@ -504,11 +504,20 @@
       var totalUpnlInr = 0;
       var totalBlockedInr = 0;
 
+      var curProf = (typeof window.__DSM_APP_MODE === 'string' && window.__DSM_APP_MODE) ? window.__DSM_APP_MODE : 'manual';
       var allSymKeys = Object.keys(drawingsBySym);
       for (var si = 0; si < allSymKeys.length; si++) {
-        var symId = allSymKeys[si];
-        var list = drawingsBySym[symId] || [];
+        var rawScopeKey = allSymKeys[si];
+        var belongsToCur = false;
+        if (curProf === 'manual') {
+          belongsToCur = (rawScopeKey.indexOf('P_autobot_') !== 0 && rawScopeKey.indexOf('P_replay_') !== 0 && rawScopeKey.indexOf('P_real_') !== 0 && rawScopeKey.indexOf('REPLAY_') !== 0);
+        } else {
+          belongsToCur = (rawScopeKey.indexOf('P_' + curProf + '_') === 0);
+        }
+        if (!belongsToCur) continue;
+        var list = drawingsBySym[rawScopeKey] || [];
         if (!list.length) continue;
+        var symId = rawScopeKey.replace(/^P_[a-z]+_(?:PANE_[^_]+_)?|^PANE_[^_]+_|^REPLAY_/, '');
         var sObj = SYMBOLS[symId] || registerOptionSymbol(symId, null) || SYMBOLS.BTCUSD;
         for (var i = 0; i < list.length; i++) {
           var d = list[i];

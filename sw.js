@@ -1,21 +1,18 @@
-const CACHE_NAME = "dsm-prime-pwa-v70";
+const CACHE_NAME = "dsm-prime-pwa-v71";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./autobot.html",
-  "./replay.html",
-  "./real.html",
-  "./style.css?v=70",
-  "./chart_engine.js?v=70",
-  "./wallet_replay.js?v=70",
-  "./option_split.js?v=70",
-  "./dsmautobot_brain.js?v=70",
-  "./tools_news.js?v=70",
-  "./broker_pro.js?v=70",
-  "./tax_14tf_vps.js?v=70",
+  "./style.css?v=71",
+  "./chart_engine.js?v=71",
+  "./wallet_replay.js?v=71",
+  "./option_split.js?v=71",
+  "./dsmautobot_brain.js?v=71",
+  "./tools_news.js?v=71",
+  "./broker_pro.js?v=71",
+  "./tax_14tf_vps.js?v=71",
   "./manifest.json",
-  "./icon-192.png?v=70",
-  "./icon-512.png?v=70"
+  "./icon-192.png?v=71",
+  "./icon-512.png?v=71"
 ];
 
 self.addEventListener("install", (event) => {
@@ -67,27 +64,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Instant Cache-First for ALL 4 HTML files when navigating with ?nav=1 (Zero lag window switch!) */
-  const isInternalSwitch = url.searchParams && url.searchParams.get("nav") === "1";
-  const cleanUrl = url.origin + url.pathname;
-  if (isInternalSwitch && url.pathname.endsWith(".html")) {
-    event.respondWith(
-      caches.match(cleanUrl).then((cached) => {
-        if (cached) {
-          fetch(cleanUrl).then((r) => {
-            if (r && r.status === 200) caches.open(CACHE_NAME).then((c) => c.put(cleanUrl, r.clone())).catch(() => {});
-          }).catch(() => {});
-          return cached;
-        }
-        return fetch(event.request).then((r) => {
-          if (r && r.status === 200) caches.open(CACHE_NAME).then((c) => c.put(cleanUrl, r.clone())).catch(() => {});
-          return r;
-        });
-      })
-    );
-    return;
-  }
-
   const isStaticAsset =
     url.pathname.endsWith(".js") ||
     url.pathname.endsWith(".css") ||
@@ -119,6 +95,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  const cleanUrl = url.origin + url.pathname;
   const isNavOrManifest =
     event.request.mode === "navigate" ||
     url.pathname.endsWith("/") ||

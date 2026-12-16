@@ -231,9 +231,11 @@
 
     function getDrawingScopeKey() {
       var base = currentSym || 'BTCUSD';
-      if (activeCtxPaneUid) return 'PANE_' + activeCtxPaneUid + '_' + base;
-      if (typeof replayState !== 'undefined' && replayState && replayState.active) return 'REPLAY_' + base;
-      return base;
+      var prof = (typeof window.__DSM_APP_MODE === 'string' && window.__DSM_APP_MODE) ? window.__DSM_APP_MODE : 'manual';
+      if (activeCtxPaneUid) return 'P_' + prof + '_PANE_' + activeCtxPaneUid + '_' + base;
+      if (typeof replayState !== 'undefined' && replayState && replayState.active) return 'P_replay_' + base;
+      if (prof === 'manual') return base;
+      return 'P_' + prof + '_' + base;
     }
     function getDrawings() {
       var k = getDrawingScopeKey();
@@ -9686,7 +9688,7 @@
     }
 
     function connectDeltaWS() {
-      if (window.__DSM_APP_MODE === 'replay') return;
+      /* v71: Single Central WebSocket stays alive across all 4 profiles! */
       try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
       try {
         ws = new WebSocket('wss://socket.india.delta.exchange');

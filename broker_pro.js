@@ -6834,7 +6834,7 @@
           showSmartToast('⚠ ' + dsmautospRpl.lastError);
           return;
         }
-        var rep = v65Simulate1YearFutures(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko');
+        var rep = (typeof window.v71RunBacktestInWorker === 'function') ? await window.v71RunBacktestInWorker(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko') : v65Simulate1YearFutures(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko');
         if (rep) {
           rep.elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
           rep.src = res.src;
@@ -7455,13 +7455,16 @@
       var dec = sObj.dec || 1;
       var livePx = (candles && candles.length) ? candles[candles.length - 1].close : (sObj.price || sObj.seed || 0);
 
-      /* Priority 1: Live Auto 1-Tap Backtest Streaming Frame */
-      if (window.__v68AutoBtLiveSnap && window.__v68AutoBtLiveSnap.symId === symId) {
+      var curP = window.__DSM_APP_MODE || 'manual';
+      if (curP === 'manual') return null;
+
+      /* Priority 1 (Replay Profile ONLY): Live Auto 1-Tap Backtest Streaming Frame */
+      if (curP === 'replay' && window.__v68AutoBtLiveSnap && window.__v68AutoBtLiveSnap.symId === symId) {
         return window.__v68AutoBtLiveSnap;
       }
 
-      /* Priority 2: Replay Manual Backtest Active Futures Position (works on Main & Split Panes!) */
-      if (typeof replayState !== 'undefined' && replayState && replayState.active && dsmautospRpl && dsmautospRpl.pos) {
+      /* Priority 2 (Replay Profile ONLY): Replay Manual Backtest Active Futures Position */
+      if (curP === 'replay' && typeof replayState !== 'undefined' && replayState && replayState.active && dsmautospRpl && dsmautospRpl.pos) {
         var rp = dsmautospRpl.pos;
         if (symId === currentSym || paneUid) {
           var diffR = (rp.side === 'long') ? (livePx - rp.entry) : (rp.entry - livePx);
@@ -7486,8 +7489,9 @@
         }
       }
 
-      /* Priority 3: Live / Demo DSMAUTOSP Active Futures Position */
-      if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
+      if (curP === 'replay') return null;
+      /* Priority 3 (Auto Bot / Real Delta Profile): Active DSMAUTOSP Futures Position */
+      if ((curP === 'autobot' || curP === 'real') && typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
         var fp = dsmautosp.futPos;
         var diffF = (fp.side === 'long') ? (livePx - fp.entry) : (fp.entry - livePx);
         var grossUsdF = diffF * fp.lots * (fp.contractSize || 0.001);
@@ -7676,42 +7680,407 @@
     };
 
 
-    /* ================= v70 SELF-CONTAINED SPIKE SL FALLBACK + PER-WINDOW AUTO-BOOT ================= */
-    if (typeof window.dsmautospCalcSpikeSlPrice !== 'function') {
-      window.dsmautospCalcSpikeSlPrice = function(side, entryPx, leverage, dec) {
-        var lev = Math.max(1, Math.min(25, Number(leverage) || 25));
-        var feeRoiPct = 0.00118 * lev * 100;
-        var allowedPriceMovePct = Math.max(0.18, (24.2 - feeRoiPct) / lev) / 100;
-        var sl = (side === 'long') ? entryPx * (1 - allowedPriceMovePct) : entryPx * (1 + allowedPriceMovePct);
-        return Number(Math.max(0.1, sl).toFixed(dec || 1));
-      };
+    /* ================= v71 DELTA-STYLE 0.05s SPA 4-PROFILE ENGINE + MULTI-THREADED WEB WORKER BACKTEST ================= */
+    var V71_PROFILES_KEY = 'dsm_v71_profiles_v1';
+    var __v71ReplaySavedSession = null;
+
+    var __v71Profiles = {
+      manual:  { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
+      autobot: { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
+      replay:  { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
+      real:    { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] }
+    };
+
+    try {
+      var _svPr = JSON.parse(window.__dsmLS.getItem(V71_PROFILES_KEY) || 'null');
+      if (_svPr && typeof _svPr === 'object') {
+        ['manual', 'autobot', 'replay', 'real'].forEach(function(pk) {
+          if (_svPr[pk] && typeof _svPr[pk] === 'object') Object.assign(__v71Profiles[pk], _svPr[pk]);
+        });
+      }
+    } catch (e) {}
+
+    function v71SaveProfiles() {
+      try {
+        window.__dsmLS.setItem(V71_PROFILES_KEY, JSON.stringify(__v71Profiles));
+        window.__dsmLS.setItem('dsm_v71_active_profile', window.__DSM_APP_MODE || 'manual');
+      } catch (e) {}
     }
 
-    setTimeout(function() {
-      var mode = window.__DSM_APP_MODE || 'manual';
-      if (mode === 'replay') {
-        /* Replay Dedicated Full-Screen HTML: Immediately load cached 1 Jan 2025 Original Delta chart (0 repeat wait!) */
-        if (typeof window.v65FetchOriginalDelta2025 === 'function') {
-          var sObj = getSymObj();
-          var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
-          window.v65FetchOriginalDelta2025(sObj, tfId, dsmautospRpl.rangeMode || '2025_1y', null).then(function(res) {
-            if (res && res.bars && res.bars.length >= 30) {
-              replayState.active = true;
-              replayState.allCandles = res.bars.slice();
-              if (typeof commitReplayCutAt === 'function') {
-                commitReplayCutAt(res.cutIdx);
-                if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
-                replayState.phase = 'paused';
-                if (typeof updateReplayBarUi === 'function') updateReplayBarUi();
-              }
-              showSmartToast('⚡ 1 जन 2025 ओरिजिनल डेल्टा चार्ट तैयार (' + res.bars.length + ' कैंडल)');
-            }
-          }).catch(function() {});
+    function v71SyncTopBarUi() {
+      var cur = window.__DSM_APP_MODE || 'manual';
+      if (document.body) {
+        document.body.classList.remove('mode-manual', 'mode-autobot', 'mode-replay', 'mode-real');
+        document.body.classList.add('mode-' + cur);
+      }
+      ['manual', 'autobot', 'replay', 'real'].forEach(function(m) {
+        var el = document.getElementById('v71Tab_' + m);
+        if (el) el.classList.toggle('active', m === cur);
+      });
+      var dAuto = document.getElementById('v71DotAuto');
+      var dRpl = document.getElementById('v71DotRpl');
+      var dReal = document.getElementById('v71DotReal');
+      if (dAuto) dAuto.classList.toggle('bg-live', !!(typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.enabled));
+      if (dRpl) dRpl.classList.toggle('bg-rpl', !!((typeof replayState !== 'undefined' && replayState.active) || __v71ReplaySavedSession));
+      if (dReal) dReal.classList.toggle('bg-live', !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected));
+    }
+
+    function v71SnapshotCurrentProfile(profKey) {
+      var st = __v71Profiles[profKey];
+      if (!st) return;
+      st.sym = currentSym || 'BTCUSD';
+      st.tf = currentTf || '5m';
+      st.chartType = (typeof chartTypeState !== 'undefined' && chartTypeState.type === 'renko') ? 'renko' : 'candles';
+      st.multiLayout = (typeof multiLayout !== 'undefined' && multiLayout) ? multiLayout : '1';
+      st.extraPanes = (typeof extraPanes !== 'undefined' && Array.isArray(extraPanes))
+        ? extraPanes.map(function(p) { return { sym: p.sym || 'BTCUSD', tf: p.tf || '5m' }; })
+        : [];
+      if (profKey === 'replay' && typeof replayState !== 'undefined' && replayState.active) {
+        if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
+        __v71ReplaySavedSession = {
+          allCandles: replayState.allCandles ? replayState.allCandles.slice() : [],
+          rawCandles: rawCandles ? rawCandles.slice() : [],
+          candles: candles ? candles.slice() : [],
+          futureCandles: replayState.futureCandles ? replayState.futureCandles.slice() : [],
+          curTarget: replayState.curTarget || null,
+          simTime: replayState.simTime || 0,
+          remainSec: replayState.remainSec || 0,
+          speed: replayState.speed || '1',
+          wasPlaying: replayState.phase === 'playing'
+        };
+      }
+      v71SaveProfiles();
+    }
+
+    function v71RestoreReplaySessionOrPreload() {
+      if (__v71ReplaySavedSession && __v71ReplaySavedSession.candles && __v71ReplaySavedSession.candles.length >= 10) {
+        var rs = __v71ReplaySavedSession;
+        replayState.active = true;
+        replayState.allCandles = rs.allCandles.slice();
+        rawCandles = rs.rawCandles.slice();
+        candles = rs.candles.slice();
+        replayState.futureCandles = rs.futureCandles.slice();
+        replayState.curTarget = rs.curTarget;
+        replayState.simTime = rs.simTime;
+        replayState.remainSec = rs.remainSec;
+        replayState.speed = rs.speed;
+        replayState.phase = 'paused';
+        if (lwChart && candleSeries) {
+          try {
+            candleSeries.setData(candles.map(dsmMapBarForLw));
+            if (typeof syncMainVolumeAll === 'function') syncMainVolumeAll();
+            var n = candles.length;
+            if (n > 55) lwChart.timeScale().setVisibleLogicalRange({ from: n - 55, to: n + 14 });
+          } catch (e) {}
         }
-      } else if (mode === 'real') {
-        /* Real Delta Dedicated Full-Screen HTML: Auto-sync VPS if configured */
-        if (typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
+        if (typeof computeSupertrend10_2 === 'function') computeSupertrend10_2();
+        if (typeof updateReplayBarUi === 'function') updateReplayBarUi();
+        if (typeof renderDrawings === 'function') renderDrawings();
+        if (typeof updatePosDock === 'function') updatePosDock();
+        return;
+      }
+      if (typeof window.v65FetchOriginalDelta2025 === 'function') {
+        var sObj = getSymObj();
+        var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
+        window.v65FetchOriginalDelta2025(sObj, tfId, dsmautospRpl.rangeMode || '2025_1y', null).then(function(res) {
+          if (window.__DSM_APP_MODE !== 'replay') return;
+          if (res && res.bars && res.bars.length >= 30) {
+            replayState.active = true;
+            replayState.allCandles = res.bars.slice();
+            if (typeof commitReplayCutAt === 'function') {
+              commitReplayCutAt(res.cutIdx);
+              if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
+              replayState.phase = 'paused';
+              if (typeof updateReplayBarUi === 'function') updateReplayBarUi();
+            }
+            showSmartToast('⚡ 1 जन 2025 ओरिजिनल डेल्टा चार्ट तैयार (' + res.bars.length + ' कैंडल)');
+          }
+        }).catch(function() {});
+      }
+    }
+
+    window.dsmSwitchProfile = function(nextMode, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (['manual', 'autobot', 'replay', 'real'].indexOf(nextMode) === -1) return;
+      var prevMode = window.__DSM_APP_MODE || 'manual';
+      if (prevMode === nextMode) return;
+
+      if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept(null);
+      v71SnapshotCurrentProfile(prevMode);
+
+      window.__DSM_APP_MODE = nextMode;
+      v71SaveProfiles();
+      v71SyncTopBarUi();
+
+      var target = __v71Profiles[nextMode];
+      var needLiveReload = false;
+
+      if (prevMode === 'replay' && nextMode !== 'replay') {
+        if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
+        replayState.active = false;
+        replayState.phase = 'off';
+        if (elReplayBar) elReplayBar.classList.remove('open');
+        if (document.body) document.body.classList.remove('v65-replay-open');
+        needLiveReload = true;
+      }
+
+      if (target.sym && SYMBOLS[target.sym] && currentSym !== target.sym) {
+        currentSym = target.sym;
+        needLiveReload = true;
+      }
+      if (target.tf && TF_MAP[target.tf] && currentTf !== target.tf) {
+        currentTf = target.tf;
+        if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
+        if (typeof elTfPopCur !== 'undefined' && elTfPopCur) elTfPopCur.textContent = currentTf;
+        needLiveReload = true;
+      }
+      if (typeof chartTypeState !== 'undefined') {
+        var wantType = (target.chartType === 'renko') ? 'renko' : 'candles';
+        if (chartTypeState.type !== wantType) {
+          chartTypeState.type = wantType;
+          if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
+        }
+      }
+
+      if (typeof applyMultiLayout === 'function' && typeof multiLayout !== 'undefined') {
+        var wantLay = target.multiLayout || '1';
+        if (multiLayout !== wantLay) {
+          applyMultiLayout(wantLay);
+        }
+      }
+
+      if (nextMode === 'replay') {
+        v71RestoreReplaySessionOrPreload();
+      } else {
+        if (needLiveReload) {
+          if (typeof loadDeltaCandles === 'function') loadDeltaCandles();
+          if (typeof subscribeWsForCurrent === 'function') subscribeWsForCurrent();
+        }
+        if (nextMode === 'real' && typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
           syncBrokerNow(false);
         }
       }
-    }, 650);
+
+      if (typeof renderDrawings === 'function') renderDrawings();
+      if (typeof updatePosDock === 'function') updatePosDock();
+      if (typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
+
+      var lblMap = { manual: '👤 मैनुअल प्रोफ़ाइल', autobot: '⚡ ऑटो बॉट प्रोफ़ाइल', replay: '⏪ रीप्ले 1Y प्रोफ़ाइल', real: '🔗 रियल डेल्टा प्रोफ़ाइल' };
+      showSmartToast(lblMap[nextMode] + ' सक्रिय (0.05s स्विच)');
+    };
+
+    /* ================= v71 MULTI-THREADED INLINE BLOB WEB WORKER FOR 1-YEAR BACKTEST ================= */
+    var V71_WORKER_SRC = [
+      'self.onmessage = function(ev) {',
+      '  try {',
+      '    var d = ev.data || {};',
+      '    var bars = d.bars || [];',
+      '    if (bars.length < 25) { self.postMessage({ ok: false }); return; }',
+      '    var period = Math.max(2, Math.min(200, Number(d.period) || 10));',
+      '    var mult = Math.max(0.5, Math.min(10, Number(d.mult) || 2.0));',
+      '    var cSize = Number(d.cSize) || 0.001;',
+      '    var usdRate = Number(d.usdRate) || 85;',
+      '    var dec = Number(d.dec) || 1;',
+      '    var lev = 25;',
+      '    var feeRate = 0.00059;',
+      '    var maxReloads = 5;',
+      '    var reloadOnZero = !!d.reloadOnZero;',
+      '    var reloadBankFirst = !!d.reloadBankFirst;',
+      '    var startTimeCutoff = Number(d.startTimeCutoff) || 1735689600;',
+      '    var n = bars.length;',
+      '    var atr = new Float64Array(n);',
+      '    var dir = new Int8Array(n);',
+      '    var fUp = new Float64Array(n);',
+      '    var fLo = new Float64Array(n);',
+      '    for (var i = 0; i < n; i++) {',
+      '      var b = bars[i];',
+      '      var pc = i > 0 ? bars[i - 1].close : b.close;',
+      '      var tr = Math.max(0.0001, b.high - b.low, Math.abs(b.high - pc), Math.abs(b.low - pc));',
+      '      if (i === 0) atr[i] = tr;',
+      '      else if (i < period) atr[i] = ((atr[i - 1] * i) + tr) / (i + 1);',
+      '      else atr[i] = ((atr[i - 1] * (period - 1)) + tr) / period;',
+      '      var hl2 = (b.high + b.low) * 0.5;',
+      '      var bu = hl2 + mult * atr[i];',
+      '      var bl = hl2 - mult * atr[i];',
+      '      if (i === 0) { fUp[0] = bu; fLo[0] = bl; dir[0] = 1; continue; }',
+      '      var pu = fUp[i - 1], pl = fLo[i - 1], pd = dir[i - 1];',
+      '      var fu = (bu < pu || pc > pu) ? bu : pu;',
+      '      var fl = (bl > pl || pc < pl) ? bl : pl;',
+      '      var isG = b.close > b.open, isR = b.close < b.open;',
+      '      var pB = bars[i - 1];',
+      '      var bullEng = isG && (pB.close < pB.open) && (b.close >= pB.open) && (b.open <= pB.close);',
+      '      var bearEng = isR && (pB.close > pB.open) && (b.close <= pB.open) && (b.open >= pB.close);',
+      '      var nd = pd;',
+      '      if (pd === -1 && ((b.close > fu && isG) || bullEng)) nd = 1;',
+      '      else if (pd === 1 && ((b.close < fl && isR) || bearEng)) nd = -1;',
+      '      fUp[i] = fu; fLo[i] = fl; dir[i] = nd;',
+      '    }',
+      '    var startIdx = 2;',
+      '    for (var s = 2; s < n; s++) { if (bars[s].time >= startTimeCutoff) { startIdx = s; break; } }',
+      '    var fund = 500.0, base = 500.0, bank = 0.0, pocket = 500.0;',
+      '    var reloads = 0, bankReloads = 0, pocketReloads = 0, stoppedOut = false;',
+      '    var pos = null, lockedDir = null;',
+      '    var totalTrades = 0, wins = 0, losses = 0, spikeHits = 0;',
+      '    var grossWin = 0, grossLoss = 0, totalFeesInr = 0;',
+      '    var maxWin = 0, maxLoss = 0, curWStrk = 0, curLStrk = 0, maxWStrk = 0, maxLStrk = 0;',
+      '    var peakEquity = 500.0, maxDdPct = 0;',
+      '    var simTrades = [], simTimeline = new Array(n);',
+      '    var monthNames = ["जनवरी","फ़रवरी","मार्च","अप्रैल","मई","जून","जुलाई","अगस्त","सितंबर","अक्टूबर","नवंबर","दिसंबर"];',
+      '    var monthly = {};',
+      '    function getMB(tSec) {',
+      '      var dt = new Date(tSec * 1000 + 19800000);',
+      '      var ym = dt.getUTCFullYear() + "-" + String(dt.getUTCMonth() + 1).padStart(2, "0");',
+      '      if (!monthly[ym]) monthly[ym] = { key: ym, label: monthNames[dt.getUTCMonth()] + " " + dt.getUTCFullYear(), trades: 0, wins: 0, losses: 0, reloads: 0, spikeHits: 0, bankInr: 0, feesInr: 0, netPnlInr: 0 };',
+      '      return monthly[ym];',
+      '    }',
+      '    function calcOrd(fInr, px) {',
+      '      var notUsd = px * cSize;',
+      '      var perLotUsd = (notUsd / lev) + (notUsd * feeRate * 2);',
+      '      var availUsd = fInr / usdRate;',
+      '      var lots = perLotUsd > 0 ? Math.floor(availUsd / perLotUsd) : 0;',
+      '      return { lots: lots, usedTotalInr: lots * perLotUsd * usdRate };',
+      '    }',
+      '    function calcSpikeSl(side, entryPx) {',
+      '      var feeRoiPct = 0.00118 * lev * 100;',
+      '      var pct = Math.max(0.18, (24.2 - feeRoiPct) / lev) / 100;',
+      '      var sl = side === "long" ? entryPx * (1 - pct) : entryPx * (1 + pct);',
+      '      return Number(Math.max(0.1, sl).toFixed(dec));',
+      '    }',
+      '    function closePos(exitPx, exitTime, reason) {',
+      '      if (!pos) return;',
+      '      var diff = pos.side === "long" ? (exitPx - pos.entry) : (pos.entry - exitPx);',
+      '      var grossUsd = diff * pos.lots * cSize;',
+      '      var feeUsd = (pos.entry + exitPx) * pos.lots * cSize * feeRate;',
+      '      var feeInr = feeUsd * usdRate;',
+      '      var netInr = (grossUsd - feeUsd) * usdRate;',
+      '      if (reason === "SPIKE") { var capL = -(pos.marginInr * 0.25); if (netInr < capL) netInr = capL; spikeHits++; }',
+      '      fund = Math.max(0, fund + netInr);',
+      '      totalTrades++; totalFeesInr += feeInr;',
+      '      var mb = getMB(exitTime); mb.trades++; mb.feesInr += feeInr; mb.netPnlInr += netInr;',
+      '      if (reason === "SPIKE") mb.spikeHits++;',
+      '      if (netInr >= 0) { wins++; mb.wins++; grossWin += netInr; if (netInr > maxWin) maxWin = netInr; curWStrk++; curLStrk = 0; if (curWStrk > maxWStrk) maxWStrk = curWStrk; }',
+      '      else { losses++; mb.losses++; grossLoss += Math.abs(netInr); if (netInr < maxLoss) maxLoss = netInr; curLStrk++; curWStrk = 0; if (curLStrk > maxLStrk) maxLStrk = curLStrk; }',
+      '      if (fund - base >= base) { var gain = fund - base; var b50 = gain * 0.5; bank += b50; mb.bankInr += b50; fund = base + (gain - b50); base = fund; }',
+      '      var eq = fund + bank; if (eq > peakEquity) peakEquity = eq;',
+      '      var dd = peakEquity > 0 ? ((peakEquity - eq) / peakEquity) * 100 : 0; if (dd > maxDdPct) maxDdPct = dd;',
+      '      simTrades.unshift({ side: pos.side, entry: pos.entry, exit: exitPx, entryTime: pos.entryTime, exitTime: exitTime, lots: pos.lots, pnlInr: Number(netInr.toFixed(1)), reason: reason === "SPIKE" ? "25% स्पाइक SL" : (reason === "END" ? "अंतिम बंद" : "सुपरट्रेंड फ्लिप") });',
+      '      if (simTrades.length > 120) simTrades.length = 120;',
+      '      pos = null;',
+      '    }',
+      '    for (var i2 = startIdx; i2 < n; i2++) {',
+      '      var bar = bars[i2];',
+      '      if (pos && bar.time > pos.entryTime) {',
+      '        if ((pos.side === "long" && bar.low <= pos.spikeSl) || (pos.side === "short" && bar.high >= pos.spikeSl)) {',
+      '          lockedDir = pos.side; closePos(pos.spikeSl, bar.time, "SPIKE");',
+      '        }',
+      '      }',
+      '      var flip = null;',
+      '      if (dir[i2 - 1] === -1 && dir[i2] === 1) flip = "long";',
+      '      else if (dir[i2 - 1] === 1 && dir[i2] === -1) flip = "short";',
+      '      if (flip) {',
+      '        if (lockedDir && lockedDir !== flip) lockedDir = null;',
+      '        if (pos && pos.side !== flip) closePos(bar.close, bar.time, "FLIP");',
+      '        if (!pos && lockedDir !== flip && !stoppedOut) {',
+      '          var ord = calcOrd(fund, bar.close);',
+      '          if (!ord || ord.lots < 1) {',
+      '            if (reloadOnZero && reloads < maxReloads) {',
+      '              reloads++; getMB(bar.time).reloads++;',
+      '              if (reloadBankFirst && bank >= 500) { bank -= 500; bankReloads++; } else { pocket += 500; pocketReloads++; }',
+      '              fund += 500; base = fund; ord = calcOrd(fund, bar.close);',
+      '            } else { stoppedOut = true; }',
+      '          }',
+      '          if (ord && ord.lots >= 1) {',
+      '            pos = { side: flip, entry: bar.close, entryTime: bar.time, spikeSl: calcSpikeSl(flip, bar.close), lots: ord.lots, marginInr: ord.usedTotalInr };',
+      '          }',
+      '        }',
+      '      }',
+      '      simTimeline[i2] = pos ? { side: pos.side, entry: pos.entry, spikeSl: pos.spikeSl, lots: pos.lots, marginInr: pos.marginInr, fund: fund, bank: bank, reloads: reloads, totalTrades: totalTrades, wins: wins } : { side: null, fund: fund, bank: bank, reloads: reloads, totalTrades: totalTrades, wins: wins };',
+      '    }',
+      '    if (pos) closePos(bars[n - 1].close, bars[n - 1].time, "END");',
+      '    var finalWorth = fund + bank, netTotalPnl = finalWorth - pocket;',
+      '    var netRoiPct = pocket > 0 ? (netTotalPnl / pocket) * 100 : 0;',
+      '    var winPct = totalTrades > 0 ? (wins / totalTrades) * 100 : 0;',
+      '    var pf = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 99.9 : 0);',
+      '    var avgWin = wins > 0 ? (grossWin / wins) : 0, avgLoss = losses > 0 ? (grossLoss / losses) : 0;',
+      '    var verdict = (netTotalPnl > 250 && pf >= 1.15) ? "PROFIT" : (netTotalPnl >= 0 ? "NEUTRAL" : "LOSS");',
+      '    var monthList = Object.keys(monthly).sort().map(function(k) { return monthly[k]; });',
+      '    self.postMessage({ ok: true, report: {',
+      '      sym: d.symId, tf: d.tfId, style: d.style, rangeLbl: d.rangeLbl, barCount: n - startIdx,',
+      '      totalTrades: totalTrades, wins: wins, losses: losses, winPct: winPct, pf: pf,',
+      '      avgWin: avgWin, avgLoss: avgLoss, rr: avgLoss > 0 ? (avgWin / avgLoss) : 0,',
+      '      maxWin: maxWin, maxLoss: maxLoss, totalFeesInr: totalFeesInr, maxDdPct: maxDdPct,',
+      '      maxWStrk: maxWStrk, maxLStrk: maxLStrk, spikeHits: spikeHits,',
+      '      reloads: reloads, bankReloads: bankReloads, pocketReloads: pocketReloads,',
+      '      pocketInr: pocket, bankInr: bank, finalFundInr: fund, finalWorthInr: finalWorth,',
+      '      netTotalPnl: netTotalPnl, netRoiPct: netRoiPct, verdict: verdict,',
+      '      monthly: monthList, trades: simTrades, timeline: simTimeline',
+      '    }});',
+      '  } catch (err) { self.postMessage({ ok: false, error: String(err) }); }',
+      '};'
+    ].join('\n');
+
+    window.v71RunBacktestInWorker = function(rawBars, cutIdx, symObj, isRenko) {
+      return new Promise(function(resolve) {
+        var bars = (isRenko && typeof dsmBuildOriginalRenko === 'function')
+          ? dsmBuildOriginalRenko(rawBars, symObj)
+          : rawBars;
+        if (!bars || bars.length < 25) { resolve(null); return; }
+        if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+          resolve(v65Simulate1YearFutures(rawBars, cutIdx, symObj, isRenko));
+          return;
+        }
+        try {
+          var blobUrl = URL.createObjectURL(new Blob([V71_WORKER_SRC], { type: 'application/javascript' }));
+          var wk = new Worker(blobUrl);
+          var done = false;
+          var guardT = setTimeout(function() {
+            if (done) return;
+            done = true;
+            try { wk.terminate(); URL.revokeObjectURL(blobUrl); } catch (e) {}
+            resolve(v65Simulate1YearFutures(rawBars, cutIdx, symObj, isRenko));
+          }, 9000);
+          wk.onmessage = function(ev) {
+            if (done) return;
+            done = true;
+            clearTimeout(guardT);
+            try { wk.terminate(); URL.revokeObjectURL(blobUrl); } catch (e) {}
+            if (ev && ev.data && ev.data.ok && ev.data.report) resolve(ev.data.report);
+            else resolve(v65Simulate1YearFutures(rawBars, cutIdx, symObj, isRenko));
+          };
+          wk.onerror = function() {
+            if (done) return;
+            done = true;
+            clearTimeout(guardT);
+            try { wk.terminate(); URL.revokeObjectURL(blobUrl); } catch (e) {}
+            resolve(v65Simulate1YearFutures(rawBars, cutIdx, symObj, isRenko));
+          };
+          wk.postMessage({
+            bars: bars,
+            symId: symObj.id,
+            tfId: dsmautospRpl.selectedTf || '5m',
+            style: isRenko ? 'रेंको' : 'सामान्य कैंडल',
+            rangeLbl: dsmautospRpl.rangeMode === '2025_now' ? '1 जन 2025 → आज' : '1 जन 2025 → 31 दिसं 2025',
+            period: (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 10,
+            mult: (typeof st100State !== 'undefined' && st100State.multiplier) ? Number(st100State.multiplier) : 2.0,
+            cSize: symObj.contractSize || 0.001,
+            usdRate: Number(USD_INR) || 85,
+            dec: symObj.dec || 1,
+            reloadOnZero: !!dsmautospRpl.reloadOnZero,
+            reloadBankFirst: !!dsmautospRpl.reloadBankFirst,
+            startTimeCutoff: (rawBars[cutIdx] && rawBars[cutIdx].time) ? rawBars[cutIdx].time : DSM_2025_START_SEC
+          });
+        } catch (e) {
+          resolve(v65Simulate1YearFutures(rawBars, cutIdx, symObj, isRenko));
+        }
+      });
+    };
+
+    setTimeout(function() {
+      v71SyncTopBarUi();
+      if (window.__DSM_APP_MODE === 'replay') {
+        v71RestoreReplaySessionOrPreload();
+      } else if (window.__DSM_APP_MODE === 'real' && typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
+        syncBrokerNow(false);
+      }
+      setInterval(v71SyncTopBarUi, 3500);
+    }, 350);

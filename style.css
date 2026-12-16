@@ -8769,3 +8769,21 @@
       gap: 6px !important;
     }
     #dsmV15HubOverlay table { width: 100% !important; font-size: 9px !important; }
+
+    /* ================= v71 INSTANT SPA 4-PROFILE BUTTONS + LIVE BACKGROUND DOTS ================= */
+    #dsmWinNavBar button.v70-nav-tab {
+      border-top: none;
+      border-left: none;
+      outline: none;
+      cursor: pointer;
+      height: 100%;
+      width: 100%;
+    }
+    .v70-dot.bg-live {
+      background: #00FFAA !important;
+      box-shadow: 0 0 6px #00FFAA !important;
+    }
+    .v70-dot.bg-rpl {
+      background: #38BDF8 !important;
+      box-shadow: 0 0 6px #38BDF8 !important;
+    }

@@ -5985,7 +5985,6 @@
     }
 
     function dsmautospIsRealLive() {
-      if (window.__DSM_APP_MODE && window.__DSM_APP_MODE !== 'real') return false;
       return !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected && String(brokerState.mode || '').toUpperCase() === 'LIVE');
     }
 
@@ -6441,7 +6440,6 @@
     }
 
     window.dsmautospOnLiveTick = function(livePx, isNewBar) {
-      if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
       if (!dsmautosp.enabled) return;
       /* Anti-Duplicate Guard: When Real Delta VPS 24/7 Worker is running live, browser only displays status! */
       if (dsmautospIsRealLive() && dsmautosp.vpsWorkerRunning) return;
@@ -6502,7 +6500,6 @@
 
     setInterval(function() {
       if (!dsmautosp.enabled) return;
-      if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
       var futSym = (dsmautosp.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
       dsmautospFetch5mFutures(futSym).then(function(bars) {
         if (bars && bars.length) window.dsmautospOnLiveTick(bars[bars.length - 1].close, false);

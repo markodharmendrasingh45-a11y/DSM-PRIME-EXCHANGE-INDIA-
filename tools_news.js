@@ -91,6 +91,14 @@
       calcOpen = false;
       if (elCalcBtn) elCalcBtn.classList.remove('calc-on');
       if (elCalcBackdrop) elCalcBackdrop.classList.remove('open');
+      setTimeout(function() {
+        if (!calcOpen) {
+          var cf = document.getElementById('calcFrame');
+          if (cf && cf.src && cf.src !== 'about:blank') {
+            try { cf.removeAttribute('srcdoc'); cf.src = 'about:blank'; calcLoaded = false; } catch (e) {}
+          }
+        }
+      }, 400);
     }
     window.closeCalcPanel = closeCalcPanel;
 
