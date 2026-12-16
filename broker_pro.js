@@ -1071,9 +1071,7 @@
     var elRplBotTogBtn = document.getElementById('rplBotTogBtn');
     var elRpl7dBtn = document.getElementById('rpl7dBtn');
 
-    var RB_STRAT_META = [
-      { id: 'dsmautobot', name: '🤖 DSMAUTOBOT (एकल मास्टर बॉट · सभी पैटर्न · अधिकतम 25x)', short: 'DSMAUTOBOT', color: '#FFE047' }
-    ];
+    var RB_STRAT_META = []; /* v62: रीप्ले से सभी पुरानी रणनीतियाँ हटा दी गई हैं */
     var RB_DAYS = 14;
     var RB_MAX_FUND_INR = 100000;
     var RB_TAKER_GST = 0.0005 * 1.18; /* 0.059% per leg (0.05% taker + 18% GST) */
@@ -2362,9 +2360,9 @@
         }
       }
 
-      /* 3. Pattern Badge ONLY when USER themselves draws 2 Trendlines! */
-      var inter = dsmDetectTrendlineIntersectionPattern(drawnLineItems, b);
-      if (inter) {
+      /* v62: सभी पुराने ऑटो-पैटर्न बॉक्स हटाए गए — मैनुअल ट्रेंडलाइन 100% साफ़ रहेगी */
+      var inter = null;
+      if (false && inter) {
         ctx.font = '900 9.5px ui-monospace, monospace';
         var line1 = '◈ ' + inter.patternName;
         var line2 = inter.inside
@@ -2467,6 +2465,7 @@
     }
 
     function rbDetectSignalsAt(bars, idx, symId, stArr, st100Arr) {
+      return []; /* v62: सभी पुरानी रणनीतियाँ हटा दी गईं */
       if (!bars || idx < 22 || idx >= bars.length) return [];
       var curB = bars[idx];
       if (curB && curB.isLiveForming) {
@@ -2996,6 +2995,8 @@
 
     /* Called on every Replay tick (live TP/SL/LIQ snap) AND on exact Candle Close (100% Parity with 4-TF Matrix) */
     function onReplayAutoBotTick(curBar, isCandleClose) {
+      rplBot.enabled = false;
+      return;
       if (!replayState.active || !rplBot.enabled || !curBar || candles.length < 6) return;
       var s = getSymObj();
       /* Use latest CLOSED bar (skip unfinished live-forming Ghost Renko brick!) */
@@ -3050,6 +3051,7 @@
     }
 
     function drawReplayAutoBotOverlay(ctx, b) {
+      return; /* v62: रीप्ले चार्ट 100% साफ़ (0 रणनीतियाँ) */
       if (!replayState.active || (!rplBot.enabled && !rplBot.closedTrades.length)) return;
       var s = getSymObj();
       var livePx = (candles.length ? candles[candles.length - 1].close : (s.price || s.seed));
@@ -3841,6 +3843,11 @@
 
     window.toggleReplayAutoBotRun = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
+      rplBot.enabled = false;
+      syncReplayBotChrome();
+      showSmartToast('🧹 रीप्ले से सभी पुरानी रणनीतियाँ हटा दी गई हैं — अभी मैनुअल रीप्ले चालू है');
+      return;
+      if (ev && ev.stopPropagation) ev.stopPropagation();
       if (!replayState.active) {
         window.toggleReplayBotPanel();
         return;
@@ -3925,6 +3932,10 @@
     };
 
     function renderReplayBotPanel() {
+      if (!elRbBody) return;
+      rplBot.enabled = false;
+      elRbBody.innerHTML = '<div class="rb-card" style="border-color:#FFE047;"><div style="font-size:11.5px;font-weight:900;color:#FFE047;">🧹 रीप्ले बॉट — क्लीन स्टैंड-बाय (0 रणनीतियाँ)</div><div style="font-size:10.5px;color:#E2E8F0;line-height:1.5;">रीप्ले की सभी पुरानी रणनीतियाँ हटा दी गई हैं। आप अभी बिना किसी अनावश्यक रेखा या ट्रेड के रीप्ले चार्ट पर पूरी गति से मैनुअल अभ्यास कर सकते हैं। नई रणनीति मीटिंग के बाद जोड़ी जाएगी।</div></div>';
+      return;
       if (!elRbBody) return;
       var tL = document.getElementById('rbTabLive');
       var tM = document.getElementById('rbTabMatrix');
@@ -5436,6 +5447,7 @@
     }
 
     window.v59Refresh7TfBrain = function(force) {
+      return;
       if (v59Runtime.mtfBusy) return;
       var now = Date.now();
       if (!force && (now - v59Runtime.lastMtfTs) < 45000 && Object.keys(v59Runtime.mtf7).length >= 5) return;
@@ -5466,6 +5478,7 @@
 
     /* ================= LIVE DELTA OPTION CHAIN SL-HUNTING & FAST-TP SELECTOR ================= */
     window.v59ScanOptionChainSlHunt = function(force) {
+      return;
       if (v59Runtime.optHuntBusy) return;
       var now = Date.now();
       if (!force && (now - v59Runtime.lastOptHuntTs) < 25000 && v59Runtime.optHunt.fastTpPicks.length) return;
@@ -5841,6 +5854,7 @@
     }
 
     function v59RunLiveSafetyAndSidewaysGuard() {
+      return;
       var st = v59EvaluateChartBrain(candles);
       var exp = v59CheckExpiryWindow();
 
@@ -5866,6 +5880,7 @@
 
     /* ================= REPLAY MODE INTEGRATED v59 FUTURES ENGINE (25x MAX + SIDEWAYS AUTO-CUT + 1-SLOT BANK) ================= */
     window.onV59ReplayTick = function(curBar, isCandleClose) {
+      return; /* v62: रीप्ले रणनीति हटाई गई */
       if (!replayState || !replayState.active || !rplBot || !rplBot.enabled) return;
       var st = v59EvaluateChartBrain(candles);
       var bc = v59Cfg.bankComp;
@@ -5929,6 +5944,7 @@
 
     /* ================= LIVE CHART AUTO-OVERLAY (PATTERNS, ORDER BLOCKS, LIQUIDITY, OPERATOR TRAP & SIDEWAYS BOX) ================= */
     window.drawV59BrainOverlay = function(ctx, b) {
+      return; /* v62: चार्ट से सभी पुराने ऑटो-पैटर्न, OB, लिक्विडिटी व साइडवेज़ बॉक्स हटाए गए */
       if (!v59Cfg.enabledOverlay || !candles || candles.length < 22) return;
       var st = v59EvaluateChartBrain(candles);
       if (!st) return;
@@ -6239,21 +6255,13 @@
       showSmartToast('🔄 7-टाइमफ्रेम, ऑप्शन चेन एसएल-हंट व साइडवेज़ जांच पूरी');
     };
 
-    /* Background 24x7 Brain Loop (Lightweight & Battery-Safe) */
-    setTimeout(function() {
-      try {
-        window.v59Refresh7TfBrain(true);
-        window.v59ScanOptionChainSlHunt(true);
-        v59EvaluateChartBrain(candles);
-      } catch (e) {}
-    }, 3200);
-    setInterval(function() {
-      try {
-        v59RunLiveSafetyAndSidewaysGuard();
-        window.v59Refresh7TfBrain(false);
-        window.v59ScanOptionChainSlHunt(false);
-      } catch (e) {}
-    }, 20000);
+    /* v62: सभी पुरानी रणनीति बैकग्राउंड लूप हटाई गईं · चार्ट व रीप्ले 100% हल्का और तेज़ */
+    v59Cfg.enabledOverlay = false;
+    v59Cfg.sidewaysAutoCut = false;
+    v59Cfg.operatorPreEntry = false;
+    v59Cfg.optionChainSlHunt = false;
+    if (v59Cfg.bankComp) { v59Cfg.bankComp.replayPos = null; v59Cfg.bankComp.replayTrades = []; }
+    if (typeof rplBot !== 'undefined' && rplBot) { rplBot.enabled = false; rplBot.openByStrat = {}; rplBot.closedTrades = []; }
 
 
     window.addEventListener('resize', resize);

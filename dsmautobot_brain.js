@@ -45,9 +45,7 @@
     var autoTradeOpen = false;
     var autoTradeTab = 'live'; /* 'live' | 'rules' | 'weekly' | 'risk' */
 
-    var AT_STRAT_META = [
-      { id: 'dsmautobot', num: 1, icon: '🤖', name: 'DSMAUTOBOT (एकल मास्टर इंजन · 7-TF + सभी पैटर्न + कैलकुलेटर)', desc: 'चार्ट व कैंडल पैटर्न, ट्रेंडलाइन, ऑर्डर ब्लॉक, लिक्विडिटी, ऑपरेटर एसएल-हंट, साइडवेज़ ऑटो-कट व सटीक जीएसटी लॉट' }
-    ];
+    var AT_STRAT_META = []; /* v62: सभी पुरानी रणनीतियाँ हटा दी गई हैं — नई रणनीति मीटिंग के बाद जुड़ेगी */
 
     /* ================= LIVE DELTA L2 ORDER BOOK & AGGRESSIVE TRADE FLOW STORE (ZERO LAG O(1)) ================= */
     var dsmOrderFlow = {
@@ -2573,8 +2571,7 @@
         fetchMtfBarsFor(pair[0], pair[1]);
       }
     }
-    setTimeout(pumpMtfBackgroundFetcher, 1800);
-    setInterval(pumpMtfBackgroundFetcher, 7500);
+    /* v62: पुरानी MTF बैकग्राउंड स्कैनिंग बंद की गई */
 
     function analyzeMultiTimeframeIntel(symId) {
       var sName = (String(symId || 'BTCUSD').indexOf('ETH') !== -1) ? 'ETHUSD' : 'BTCUSD';
@@ -3898,6 +3895,8 @@
 
     /* ================= EXECUTE ISOLATED AUTO-TRADE (NEVER DRAWS ON MANUAL CHART!) ================= */
     function executeAutoTradeSignal(side, stratId, reason, isManualTest, sigMeta) {
+      showSmartToast('🧹 सभी पुरानी रणनीतियाँ हटा दी गई हैं — नई रणनीति मीटिंग के बाद जोड़ी जाएगी');
+      return;
       if (!isManualTest) {
         if (autoTrade.direction === 'long' && side !== 'long') return;
         if (autoTrade.direction === 'short' && side !== 'short') return;
@@ -4107,6 +4106,11 @@
     }
 
     function onAutoTradeMarketTick(px, isNewBar) {
+      autoTrade.enabled = false;
+      autoTrade.lastStatusNote = '🧹 सभी पुरानी रणनीतियाँ हटा दी गई हैं (क्लीन स्टैंड-बाय · 0 रणनीति)';
+      autoTrade.lastStatusLevel = 'warn';
+      syncAutoTradeChrome();
+      return;
       autoTrade.lastScanMs = Date.now();
       syncAutoTradeChrome();
       if (!autoTrade.enabled) {
@@ -4229,6 +4233,9 @@
 
     window.triggerAll5AutoTest = function(side, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
+      showSmartToast('🧹 पुरानी टेस्ट रणनीति हटा दी गई है');
+      return;
+      if (ev && ev.stopPropagation) ev.stopPropagation();
       var sid = autoTrade.strategies.dsmautobot ? 'dsmautobot' : 'st1001';
       if (hasActiveAutoPosForStrat(sid)) {
         showSmartToast(getAtStratNameHi(sid) + ' में ऑटो ट्रेड पहले से चल रहा है');
@@ -4337,6 +4344,14 @@
 
     window.toggleAutoTradeEngine = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
+      autoTrade.enabled = false;
+      autoTrade.userExplicitStart = false;
+      saveAutoTradeState();
+      syncAutoTradeChrome();
+      renderAutoTradePanel();
+      showSmartToast('🧹 अभी 0 रणनीति सक्रिय है — नई रणनीति मीटिंग में तय होने के बाद चालू होगी');
+      return;
+      if (ev && ev.stopPropagation) ev.stopPropagation();
       if (autoTrade.halted) {
         autoTrade.halted = false;
         autoTrade.haltReason = '';
@@ -4436,6 +4451,9 @@
     };
 
     window.triggerManualAutoTest = function(side, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      showSmartToast('🧹 पुरानी टेस्ट रणनीति हटा दी गई है');
+      return;
       if (ev && ev.stopPropagation) ev.stopPropagation();
       executeAutoTradeSignal(side, 'dsmautobot', 'DSMAUTOBOT प्रो (1-टैप टेस्ट)', true);
     };
@@ -4976,6 +4994,9 @@
     /* Execute Entry & Write Complete Hindi A-to-Z Journal Entry */
     window.executeOpt2PctEntryV55 = function(forceMode, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
+      showSmartToast('🧹 सभी पुरानी रणनीतियाँ हटा दी गई हैं — 2% नियम अभी केवल कैलकुलेटर में है');
+      return;
+      if (ev && ev.stopPropagation) ev.stopPropagation();
       if (typeof replay !== 'undefined' && replay && replay.active) {
         showSmartToast('रीप्ले मोड में डीएसएमऑटोबॉट ऑप्शन ट्रेड नहीं लगाएगा');
         return;
@@ -5137,6 +5158,8 @@
     }
 
     function runOpt2Pct24x7CycleV55() {
+      opt2pctCfg.auto24x7 = false;
+      return;
       if (typeof replay !== 'undefined' && replay && replay.active) return;
       var brain = buildFullBrainAnalysisV56();
       if (!opt2pctCfg.auto24x7) return;
@@ -5153,9 +5176,8 @@
         evaluateOpenOpt2PctTradesV55();
       }
     }
-    if (!opt2pctLive.loopTimer) {
-      opt2pctLive.loopTimer = setInterval(runOpt2Pct24x7CycleV55, 4000);
-    }
+    /* v62: पुरानी 24x7 ऑप्शन रणनीति लूप हटाई गई (2% नियम केवल कैलकुलेटर में सुरक्षित है) */
+    opt2pctCfg.auto24x7 = false;
 
     window.clearOpt2PctDiary = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -5336,7 +5358,25 @@
 
     function renderAutoTradePanel() {
       if (!elAutoTradeBody) return;
+      autoTrade.enabled = false;
       syncAutoTradeChrome();
+      if (autoTradeTab !== 'risk') {
+        elAutoTradeBody.innerHTML =
+          '<div class="at-card" style="border-color:#FFE047;">' +
+            '<div class="at-card-lbl"><span>🧹 डीएसएमऑटोबॉट — क्लीन स्टैंड-बाय (0 रणनीतियाँ)</span><span class="at-status-pill off">तैयार</span></div>' +
+            '<div style="font-size:10.5px;line-height:1.55;color:#E2E8F0;">' +
+              'अब तक लगाई गई <strong>सभी पुरानी रणनीतियाँ</strong> (ऑटो ट्रेंडलाइन, पैटर्न, कैंडलस्टिक, साइडवेज़, सुपरट्रेंड बॉट, ऑपरेटर ट्रैप व रीप्ले बॉट) पूरी तरह हटा दी गई हैं।<br><br>' +
+              '• अब चार्ट पर कोई भी बेतरतीब रेखा, बॉक्स या ऑटो-ट्रेड नहीं चलेगा।<br>' +
+              '• आपका <strong>2% नियम</strong> पूरी तरह सुरक्षित रूप से केवल <strong>कैलकुलेटर</strong> के अंदर रखा गया है।<br>' +
+              '• मीटिंग में तय होने के बाद आपकी नई रणनीति बिल्कुल साफ शून्य से जोड़ी जाएगी।' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">' +
+              '<button class="at-opt-btn gold-act" onclick="closeAutoTradePanel(event);toggleCalcPanel(event);">🧮 2% नियम कैलकुलेटर खोलें</button>' +
+              '<button class="at-opt-btn" onclick="setAutoTradeTab(\'risk\',event)">🔗 ब्रिज व रिस्क देखें</button>' +
+            '</div>' +
+          '</div>';
+        return;
+      }
       var totCap = getTotalCapitalInr();
       var margin25 = getAutoTradeMarginInr();
       var perStratMargin = getAutoTradePerStratMarginInr();
@@ -5858,6 +5898,31 @@
           if (autoTrade.positions.length !== beforeN && typeof saveAutoTradeState === 'function') {
             saveAutoTradeState();
           }
+        }
+      } catch (e) {}
+    })();
+
+
+    /* ================= v62 CLEAN WIPE OF ALL OLD SAVED AUTO-STRATEGY POSITIONS & FLAGS ================= */
+    (function v62WipeOldAutoStrategies() {
+      try {
+        if (autoTrade) {
+          autoTrade.enabled = false;
+          autoTrade.userExplicitStart = false;
+          autoTrade.halted = false;
+          autoTrade.haltReason = '';
+          autoTrade.positions = [];
+          autoTrade.strategies = { dsmautobot: false, st1001: false, opt2pct: false };
+          autoTrade.lastStatusNote = '🧹 क्लीन स्टैंड-बाय · 0 सक्रिय रणनीति';
+          autoTrade.lastStatusLevel = 'warn';
+          if (typeof saveAutoTradeState === 'function') saveAutoTradeState();
+        }
+        if (typeof opt2pctCfg !== 'undefined' && opt2pctCfg) {
+          opt2pctCfg.auto24x7 = false;
+          if (typeof saveOpt2PctCfg === 'function') saveOpt2PctCfg();
+        }
+        if (typeof opt2pctLive !== 'undefined' && opt2pctLive) {
+          opt2pctLive.openTrades = [];
         }
       } catch (e) {}
     })();
