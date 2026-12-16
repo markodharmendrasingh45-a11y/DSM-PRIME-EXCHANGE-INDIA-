@@ -5985,6 +5985,7 @@
     }
 
     function dsmautospIsRealLive() {
+      if (window.__DSM_APP_MODE && window.__DSM_APP_MODE !== 'real') return false;
       return !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected && String(brokerState.mode || '').toUpperCase() === 'LIVE');
     }
 
@@ -6162,6 +6163,7 @@
           dsmautospBankState.demo.ledger.unshift({
             ts: Date.now(), timeTxt: tTxt, netProfitInr: netGain, bankInr: bank50, compInr: comp50, status: '100% लाभ → 50% बैंक लॉक'
           });
+          if (typeof v65BankCredit === 'function') v65BankCredit(bank50, 'ऑटो बॉट 100% लाभ (50% बैंक)');
           if (dsmautospBankState.demo.ledger.length > 80) dsmautospBankState.demo.ledger.length = 80;
           dsmautospSave();
           showSmartToast('🏦 DSMAUTOSP 100% लाभ! ₹' + Math.round(bank50) + ' बैंक में लॉक · नया आधार ₹' + Math.round(newBase));

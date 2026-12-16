@@ -1,7 +1,7 @@
 {
   "name": "डीएसएम प्राइम एक्सचेंज इंडिया",
   "short_name": "डीएसएम प्राइम",
-  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 69 — एकसमान साइड विंडो, 4-तरफ़ा सिंक क्रॉसहेयर व लाइव रीप्ले पॉपअप",
+  "description": "डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 70 — 4 अलग फुल-स्क्रीन विंडो (मैनुअल, ऑटो बॉट, रीप्ले 1Y, रियल डेल्टा) व एकीकृत DSMAUTOSP बैंक",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
@@ -11,13 +11,13 @@
   "lang": "hi",
   "icons": [
     {
-      "src": "./icon-192.png?v=68",
+      "src": "./icon-192.png?v=70",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "./icon-512.png?v=68",
+      "src": "./icon-512.png?v=70",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

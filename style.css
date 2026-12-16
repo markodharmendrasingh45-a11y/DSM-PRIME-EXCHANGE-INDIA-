@@ -8640,3 +8640,132 @@
       margin-top: 4px;
       border-top: 1px solid #1E293B;
     }
+
+
+    /* ================= v70 4-SEPARATE FULL-SCREEN WINDOWS TOP BAR + PER-WINDOW ISOLATION + TAX-14 392px FIT ================= */
+    :root { --v70-top: 28px; }
+
+    #dsmWinNavBar {
+      position: fixed;
+      top: var(--sat, 0px);
+      left: 0;
+      right: 0;
+      height: var(--v70-top);
+      z-index: 950;
+      background: #020409;
+      border-bottom: 1px solid #1E293B;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      align-items: stretch;
+      padding: 0 var(--sar, 0px) 0 var(--sal, 0px);
+      box-sizing: border-box;
+    }
+    .v70-nav-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-decoration: none;
+      color: #94A3B8;
+      font-size: 9.8px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      border-right: 1px solid #141C2B;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .v70-nav-tab:last-child { border-right: none; }
+    .v70-nav-tab.active {
+      color: #FFFFFF;
+      background: linear-gradient(180deg, rgba(255, 224, 71, 0.14), rgba(0, 255, 170, 0.06));
+      border-bottom-color: #00FFAA;
+    }
+    .v70-nav-tab.active.m-manual { border-bottom-color: #FFE047; color: #FFE047; }
+    .v70-nav-tab.active.m-autobot { border-bottom-color: #00FFAA; color: #00FFAA; }
+    .v70-nav-tab.active.m-replay { border-bottom-color: #38BDF8; color: #7CE8FF; }
+    .v70-nav-tab.active.m-real { border-bottom-color: #FF8C42; color: #FFB36B; }
+    .v70-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #334155;
+      flex-shrink: 0;
+    }
+    .v70-nav-tab.active .v70-dot {
+      background: currentColor;
+      box-shadow: 0 0 7px currentColor;
+    }
+
+    /* Offset chart, left patti, HUD & all uniform side windows cleanly below 28px top bar */
+    #stage {
+      top: calc(var(--v70-top) + var(--sat, 0px)) !important;
+      height: calc(100dvh - var(--v70-top) - var(--sat, 0px)) !important;
+    }
+    #leftPatti {
+      top: calc(var(--v70-top) + var(--sat, 0px)) !important;
+      height: calc(100dvh - var(--v70-top) - var(--sat, 0px) - var(--sab, 0px)) !important;
+    }
+    #chartHud {
+      top: calc(var(--v70-top) + var(--sat, 0px) + 7px) !important;
+    }
+    #brokerPanel:not(.fullscreen),
+    #walletPanel:not(.fullscreen),
+    #autoTradePanel:not(.fullscreen),
+    #optChainPanel:not(.fullscreen),
+    #calcPanel:not(.fullscreen),
+    #newsPanel:not(.fullscreen),
+    #rplBotPanel:not(.fullscreen),
+    #dsmBankDrawer,
+    #dsmV15HubOverlay,
+    #tfPopover,
+    #drawPopover,
+    #multiPopover,
+    #chartTypePopover,
+    #symPopover {
+      top: calc(var(--v70-top) + var(--sat, 0px) + 5px) !important;
+      height: min(630px, calc(100dvh - var(--v70-top) - 10px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - var(--v70-top) - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+    }
+
+    /* STRICT PER-WINDOW PATTI ISOLATION: Each HTML Window shows ONLY its own tools (ZERO clutter!) */
+    body.mode-manual #brokerBtn,
+    body.mode-manual #replayBtn,
+    body.mode-manual #autoTradeBtn,
+    body.mode-manual #dsmV15HubBtn { display: none !important; }
+
+    body.mode-autobot #brokerBtn,
+    body.mode-autobot #walletBtn,
+    body.mode-autobot #replayBtn,
+    body.mode-autobot #optChainBtn,
+    body.mode-autobot #calcBtn,
+    body.mode-autobot #newsBtn,
+    body.mode-autobot #dsmV15HubBtn { display: none !important; }
+
+    body.mode-replay #brokerBtn,
+    body.mode-replay #walletBtn,
+    body.mode-replay #optChainBtn,
+    body.mode-replay #autoTradeBtn,
+    body.mode-replay #oiBtn,
+    body.mode-replay #calcBtn,
+    body.mode-replay #newsBtn,
+    body.mode-replay #dsmV15HubBtn { display: none !important; }
+
+    body.mode-real #walletBtn,
+    body.mode-real #replayBtn,
+    body.mode-real #calcBtn,
+    body.mode-real #newsBtn { display: none !important; }
+
+    /* Fix Bug #7: Tax-14 Clean 392px Fit (Zero horizontal scroll!) */
+    #dsmV15HubOverlay * { box-sizing: border-box; max-width: 100%; }
+    #dsmV15HubOverlay .v15-top { flex-wrap: wrap; padding: 7px 9px !important; }
+    #dsmV15HubOverlay .v15-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #dsmV15HubOverlay .v15-grid,
+    #dsmV15HubOverlay .v15-cards {
+      display: grid !important;
+      grid-template-columns: 1fr 1fr !important;
+      gap: 6px !important;
+    }
+    #dsmV15HubOverlay table { width: 100% !important; font-size: 9px !important; }

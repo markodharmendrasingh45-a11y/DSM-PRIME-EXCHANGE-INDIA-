@@ -5721,7 +5721,8 @@
         target.closest('#dsmautospBankNotif') ||
         target.closest('#rplBotPanel') ||
         target.closest('#dsmV15HubOverlay') ||
-        target.closest('#dsmBankDrawer')
+        target.closest('#dsmBankDrawer') ||
+        target.closest('#dsmWinNavBar')
       );
     }
 
@@ -9685,6 +9686,7 @@
     }
 
     function connectDeltaWS() {
+      if (window.__DSM_APP_MODE === 'replay') return;
       try { if (ws) { ws.onclose = null; ws.close(); } } catch (e) {}
       try {
         ws = new WebSocket('wss://socket.india.delta.exchange');
@@ -10161,3 +10163,10 @@
       if (typeof onProgress === 'function') onProgress(100, 'ओरिजिनल डेल्टा इंडिया तैयार (' + merged.length + ' कैंडल)');
       return { bars: merged, cutIdx: cutIdx, src: 'ओरिजिनल डेल्टा इंडिया (1 जन 2025 से)' };
     };
+
+    /* v70 Initial Left Patti Class Sync (Fixes initial alignment when Patti starts collapsed!) */
+    setTimeout(function() {
+      if (document.body && typeof pattiOpen !== 'undefined') {
+        document.body.classList.toggle('v69-patti-closed', !pattiOpen);
+      }
+    }, 60);

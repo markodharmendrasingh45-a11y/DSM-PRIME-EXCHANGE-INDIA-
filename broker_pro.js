@@ -366,6 +366,13 @@
         }
         brokerState.connected = true;
         brokerState.connecting = false;
+        if (j && Array.isArray(j.pending_bank_alerts) && j.pending_bank_alerts.length && typeof window.dsmautospShowBankNotification === 'function') {
+          var _al = j.pending_bank_alerts[0];
+          if (_al && _al.id && window.__v70LastBankAlertId !== _al.id) {
+            window.__v70LastBankAlertId = _al.id;
+            window.dsmautospShowBankNotification(_al);
+          }
+        }
         brokerState.lastError = '';
         brokerState.mode = j.mode || brokerState.mode;
         brokerState.wallet = j.wallet || { balance_usd: 0, available_usd: 0, blocked_usd: 0, upnl_usd: 0 };
@@ -6715,11 +6722,11 @@
           if (!pos && lockedDir !== flip && !stoppedOut) {
             var ord = rbCalcRealDeltaOrder(fund, b.close, lev, symObj, false);
             if (!ord || ord.lots < 1) {
-              /* Auto-Reload ₹500 up to STRICT MAX 5 ADDITIONAL ROUNDS (Bank first, then Pocket!) */
-              if (reloads < maxReloads) {
+              /* v70: 1-Tap Backtest strictly respects BOTH Panel Switches (reloadOnZero + reloadBankFirst) & Max 5 Rounds! */
+              if (dsmautospRpl.reloadOnZero && reloads < maxReloads) {
                 reloads++;
                 getMonthBucket(b.time).reloads++;
-                if (bank >= 500) { bank -= 500; bankReloads++; }
+                if (dsmautospRpl.reloadBankFirst && bank >= 500) { bank -= 500; bankReloads++; }
                 else { pocket += 500; pocketReloads++; }
                 fund += 500;
                 base = fund;
@@ -7667,3 +7674,44 @@
         }
       }, 48);
     };
+
+
+    /* ================= v70 SELF-CONTAINED SPIKE SL FALLBACK + PER-WINDOW AUTO-BOOT ================= */
+    if (typeof window.dsmautospCalcSpikeSlPrice !== 'function') {
+      window.dsmautospCalcSpikeSlPrice = function(side, entryPx, leverage, dec) {
+        var lev = Math.max(1, Math.min(25, Number(leverage) || 25));
+        var feeRoiPct = 0.00118 * lev * 100;
+        var allowedPriceMovePct = Math.max(0.18, (24.2 - feeRoiPct) / lev) / 100;
+        var sl = (side === 'long') ? entryPx * (1 - allowedPriceMovePct) : entryPx * (1 + allowedPriceMovePct);
+        return Number(Math.max(0.1, sl).toFixed(dec || 1));
+      };
+    }
+
+    setTimeout(function() {
+      var mode = window.__DSM_APP_MODE || 'manual';
+      if (mode === 'replay') {
+        /* Replay Dedicated Full-Screen HTML: Immediately load cached 1 Jan 2025 Original Delta chart (0 repeat wait!) */
+        if (typeof window.v65FetchOriginalDelta2025 === 'function') {
+          var sObj = getSymObj();
+          var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
+          window.v65FetchOriginalDelta2025(sObj, tfId, dsmautospRpl.rangeMode || '2025_1y', null).then(function(res) {
+            if (res && res.bars && res.bars.length >= 30) {
+              replayState.active = true;
+              replayState.allCandles = res.bars.slice();
+              if (typeof commitReplayCutAt === 'function') {
+                commitReplayCutAt(res.cutIdx);
+                if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
+                replayState.phase = 'paused';
+                if (typeof updateReplayBarUi === 'function') updateReplayBarUi();
+              }
+              showSmartToast('⚡ 1 जन 2025 ओरिजिनल डेल्टा चार्ट तैयार (' + res.bars.length + ' कैंडल)');
+            }
+          }).catch(function() {});
+        }
+      } else if (mode === 'real') {
+        /* Real Delta Dedicated Full-Screen HTML: Auto-sync VPS if configured */
+        if (typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
+          syncBrokerNow(false);
+        }
+      }
+    }, 650);

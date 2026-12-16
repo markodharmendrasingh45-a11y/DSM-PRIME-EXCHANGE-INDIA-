@@ -2462,3 +2462,35 @@
         }
       }
     };
+
+
+    /* ================= v70 RESET OPEN MULTI-CHART PANES TO EXACT REPLAY CUT POINT ================= */
+    window.v70ResetExtraPanesToReplayCut = function(cutTimeSec) {
+      if (!extraPanes || !extraPanes.length || !isFinite(cutTimeSec)) return;
+      for (var i = 0; i < extraPanes.length; i++) {
+        var ep = extraPanes[i];
+        if (!ep || !ep.candleSeries) continue;
+        if (ep.sym === currentSym && Array.isArray(rawCandles) && rawCandles.length) {
+          var epTfObj = TF_MAP[ep.tf] || TF_MAP['5m'];
+          var epSec = epTfObj.sec || 300;
+          var byBk = {};
+          for (var k = 0; k < rawCandles.length; k++) {
+            var rb = rawCandles[k];
+            if (rb.time > cutTimeSec) break;
+            var bk = Math.floor(rb.time / epSec) * epSec;
+            if (!byBk[bk]) byBk[bk] = { time: bk, open: rb.open, high: rb.high, low: rb.low, close: rb.close, volume: rb.volume || 0 };
+            else {
+              if (rb.high > byBk[bk].high) byBk[bk].high = rb.high;
+              if (rb.low < byBk[bk].low) byBk[bk].low = rb.low;
+              byBk[bk].close = rb.close;
+              byBk[bk].volume += (rb.volume || 0);
+            }
+          }
+          var ks = Object.keys(byBk).map(Number).sort(function(a, b) { return a - b; });
+          var synced = ks.map(function(t) { return byBk[t]; });
+          ep.candles = synced;
+          try { ep.candleSeries.setData(synced); } catch (e) {}
+          runInExtraPane(ep, function() { if (typeof updatePosDock === 'function') updatePosDock(); });
+        }
+      }
+    };

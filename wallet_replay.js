@@ -743,13 +743,35 @@
 
       if (curBal > 0.01 && cInfo.lots >= 1) return false;
 
+      var maxRounds = (typeof V65_MAX_RELOAD_ROUNDS === 'number') ? V65_MAX_RELOAD_ROUNDS : 5;
+      var curUsed = (target === 'auto') ? (walletState.autoReloadCount || 0) : (walletState.manualAutoReloadCount || 0);
+      if (curUsed >= maxRounds) {
+        return false; /* v70 सख्त नियम: अधिकतम 5 अतिरिक्त रीलोड राउंड पूरे — 6वाँ बंद! */
+      }
       var added = Number((500.00 - curBal).toFixed(2));
+      var takenFromBank = false;
+      if (typeof dsmautospUnifiedBank !== 'undefined' && dsmautospUnifiedBank) {
+        if (dsmautospUnifiedBank.balanceInr >= 500) {
+          dsmautospUnifiedBank.balanceInr = Number((dsmautospUnifiedBank.balanceInr - 500).toFixed(2));
+          takenFromBank = true;
+        }
+        if (target === 'auto') dsmautospUnifiedBank.manualAutoReloadsUsed = curUsed + 1;
+        else dsmautospUnifiedBank.manualUserReloadsUsed = curUsed + 1;
+        dsmautospUnifiedBank.ledger.unshift({
+          ts: Date.now(),
+          timeTxt: new Date().toLocaleString('hi-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          type: 'ऑटो रीलोड #' + (curUsed + 1) + '/5 (₹0 शुल्क)',
+          source: (takenFromBank ? 'बैंक से' : 'जेब से') + ' → ' + (target === 'auto' ? 'ऑटो बॉट' : 'मैनुअल'),
+          amountInr: takenFromBank ? -500 : 500
+        });
+        if (typeof v65SaveUnifiedBank === 'function') v65SaveUnifiedBank();
+      }
       if (target === 'auto') {
         walletState.fnoBalanceInr = 500.00;
-        walletState.autoReloadCount = (walletState.autoReloadCount || 0) + 1;
+        walletState.autoReloadCount = curUsed + 1;
       } else {
         walletState.manualBalanceInr = 500.00;
-        walletState.manualAutoReloadCount = (walletState.manualAutoReloadCount || 0) + 1;
+        walletState.manualAutoReloadCount = curUsed + 1;
       }
       walletState.history.unshift({
         id: 'AR' + Date.now(),
@@ -2091,6 +2113,7 @@
       pauseReplayTimer();
       if (!replayState.active || replayState.phase !== 'playing') return;
 
+      if (typeof window.v70MaybeStreamNextReplayChunk === 'function') window.v70MaybeStreamNextReplayChunk();
       if (!replayState.curTarget) {
         if (!startNextReplayCandle()) return;
       }
@@ -2231,6 +2254,7 @@
 
       setChartInteractive(true);
       computeSupertrend10_2();
+      if (typeof window.v70ResetExtraPanesToReplayCut === 'function') window.v70ResetExtraPanesToReplayCut(replayState.simTime);
 
       if (lwChart && candleSeries) {
         candleSeries.setData(candles.map(dsmMapBarForLw));
@@ -2468,4 +2492,47 @@
       updateReplayBarUi();
       renderDrawings();
       showSmartToast('✂ किसी भी कैंडल पर टैप करके रीप्ले शुरू करें!');
+    };
+
+
+    /* ================= v70 ROLLING ORIGINAL DELTA INDIA STREAMER FOR REPLAY ================= */
+    var __v70StreamBusy = false;
+    window.v70MaybeStreamNextReplayChunk = function() {
+      if (__v70StreamBusy || !replayState || !replayState.active || !replayState.futureCandles) return;
+      if (replayState.futureCandles.length > 420) return;
+      var lastAll = replayState.allCandles && replayState.allCandles.length ? replayState.allCandles[replayState.allCandles.length - 1] : null;
+      if (!lastAll || !isFinite(lastAll.time)) return;
+      var tfObj = getTfObj();
+      var baseTf = TF_MAP[tfObj.deltaRes] || tfObj;
+      var baseSec = baseTf.sec || 300;
+      var nowS = Math.floor(Date.now() / 1000);
+      var maxEnd = (typeof dsmautospRpl !== 'undefined' && dsmautospRpl.rangeMode === '2025_1y') ? Math.min(nowS, DSM_2025_END_SEC) : nowS;
+      if (lastAll.time + baseSec * 2 >= maxEnd) return;
+
+      __v70StreamBusy = true;
+      var nextStart = lastAll.time + baseSec;
+      var nextEnd = Math.min(maxEnd, nextStart + baseSec * 1500);
+      var symObj = getSymObj();
+      var url = 'https://api.india.delta.exchange/v2/history/candles?resolution=' + tfObj.deltaRes +
+        '&symbol=' + encodeURIComponent(symObj.id) + '&start=' + Math.floor(nextStart) + '&end=' + Math.floor(nextEnd);
+      fetch(url, { cache: 'no-store' })
+        .then(function(r) { return r.json(); })
+        .then(function(j) {
+          var rows = (j && j.success && Array.isArray(j.result)) ? j.result : [];
+          if (!rows.length) return;
+          var fresh = rows.map(function(x) {
+            return { time: Number(x.time), open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume || 0) };
+          }).filter(function(b) { return b.time > lastAll.time; }).sort(function(a, b) { return a.time - b.time; });
+          if (typeof v65AggregateBars === 'function' && (tfObj.aggSec || tfObj.isMonth)) {
+            fresh = v65AggregateBars(fresh, tfObj);
+          }
+          if (fresh.length) {
+            for (var i = 0; i < fresh.length; i++) {
+              replayState.allCandles.push(fresh[i]);
+              replayState.futureCandles.push(fresh[i]);
+            }
+          }
+        })
+        .catch(function() {})
+        .finally(function() { __v70StreamBusy = false; });
     };
