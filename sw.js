@@ -1,15 +1,15 @@
-const CACHE_NAME = "dsm-prime-pwa-v65";
+const CACHE_NAME = "dsm-prime-pwa-v66";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
-  "./chart_engine.js",
-  "./wallet_replay.js",
-  "./option_split.js",
-  "./dsmautobot_brain.js",
-  "./tools_news.js",
-  "./broker_pro.js",
-  "./tax_14tf_vps.js",
+  "./style.css?v=66",
+  "./chart_engine.js?v=66",
+  "./wallet_replay.js?v=66",
+  "./option_split.js?v=66",
+  "./dsmautobot_brain.js?v=66",
+  "./tools_news.js?v=66",
+  "./broker_pro.js?v=66",
+  "./tax_14tf_vps.js?v=66",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png"
@@ -42,9 +42,19 @@ self.addEventListener("message", (event) => {
   }
 });
 
+function fetchWithTimeout(req, ms) {
+  return new Promise((resolve, reject) => {
+    const tid = setTimeout(() => reject(new Error("timeout")), ms);
+    fetch(req).then((r) => { clearTimeout(tid); resolve(r); }).catch((e) => { clearTimeout(tid); reject(e); });
+  });
+}
+
 self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
-  if (url.pathname.indexOf("/api/") !== -1) {
+
+  /* Live API calls always go straight to network */
+  if (url.pathname.indexOf("/api/") !== -1 || url.hostname.indexOf("delta") !== -1 || url.hostname.indexOf("binance") !== -1) {
     event.respondWith(
       fetch(event.request, { cache: "no-store" }).catch(() =>
         new Response(JSON.stringify({ ok: false, error: "ऑफलाइन स्थिति" }), {
@@ -55,18 +65,49 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Network-First (no-store) for HTML, CSS and all modular JS files so GitHub/VPS updates reflect instantly */
-  const isAppCode =
+  /* 1. Versioned JS / CSS / Images / LightweightCharts CDN -> CACHE-FIRST (Instant <0.2s boot!) + Background Revalidate */
+  const isStaticAsset =
+    url.pathname.endsWith(".js") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".png") ||
+    url.pathname.endsWith(".svg") ||
+    url.hostname.indexOf("jsdelivr.net") !== -1 ||
+    url.hostname.indexOf("unpkg.com") !== -1;
+
+  if (isStaticAsset) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) {
+          /* Silent background refresh without blocking startup */
+          fetch(event.request).then((resp) => {
+            if (resp && resp.status === 200) {
+              caches.open(CACHE_NAME).then((c) => c.put(event.request, resp.clone())).catch(() => {});
+            }
+          }).catch(() => {});
+          return cached;
+        }
+        return fetch(event.request).then((resp) => {
+          if (resp && resp.status === 200) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
+
+  /* 2. Navigation (index.html) & manifest.json -> Fast 800ms Network Race vs Instant Cache (NEVER stalls 5-10s!) */
+  const isNavOrManifest =
     event.request.mode === "navigate" ||
     url.pathname.endsWith("/") ||
     url.pathname.endsWith(".html") ||
-    url.pathname.endsWith(".css") ||
-    url.pathname.endsWith(".js") ||
     url.pathname.endsWith(".json");
 
-  if (isAppCode && event.request.method === "GET") {
+  if (isNavOrManifest) {
     event.respondWith(
-      fetch(new Request(event.request.url, { cache: "no-store" }))
+      fetchWithTimeout(new Request(event.request.url, { cache: "no-store" }), 800)
         .then((resp) => {
           if (resp && resp.status === 200) {
             const clone = resp.clone();
@@ -74,20 +115,25 @@ self.addEventListener("fetch", (event) => {
           }
           return resp;
         })
-        .catch(() => caches.match(event.request).then((r) => r || caches.match("./index.html")))
+        .catch(() =>
+          caches.match(event.request).then((cached) => {
+            if (cached) {
+              /* Refresh in background so next open has newest version */
+              fetch(new Request(event.request.url, { cache: "no-store" })).then((r2) => {
+                if (r2 && r2.status === 200) {
+                  caches.open(CACHE_NAME).then((c) => c.put(event.request, r2.clone())).catch(() => {});
+                }
+              }).catch(() => {});
+              return cached;
+            }
+            return fetch(event.request).catch(() => caches.match("./index.html"));
+          })
+        )
     );
     return;
   }
 
   event.respondWith(
-    fetch(event.request)
-      .then((resp) => {
-        if (resp && resp.status === 200 && event.request.method === "GET") {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
-        }
-        return resp;
-      })
-      .catch(() => caches.match(event.request).then((r) => r || caches.match("./index.html")))
+    caches.match(event.request).then((r) => r || fetch(event.request))
   );
 });

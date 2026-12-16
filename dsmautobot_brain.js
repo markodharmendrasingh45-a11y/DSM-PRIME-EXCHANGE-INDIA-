@@ -6169,17 +6169,29 @@
       }
     }
 
+    window.dsmautospLiveMeter = { sym: 'BTCUSD', dir: 0, stLevel: 0, closePx: 0, barTime: 0, updatedAt: 0 };
     window.dsmautospEvalSignal = function(bars, symId) {
       if (!bars || bars.length < 16 || typeof computeSupertrend100_1 !== 'function') return null;
       var lastIdx = bars.length - 1;
       var closedIdx = lastIdx - 1;
       if (bars[lastIdx] && bars[lastIdx].isLiveForming && lastIdx >= 2) closedIdx = lastIdx - 1;
       if (closedIdx < 2) return null;
-      var stArr = computeSupertrend100_1(bars, symId || 'BTCUSD');
+      var pPer = (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 10;
+      var pMul = (typeof st100State !== 'undefined' && st100State.multiplier) ? Number(st100State.multiplier) : 2.0;
+      var stArr = computeSupertrend100_1(bars, symId || 'BTCUSD', pPer, pMul);
       if (!stArr || stArr.length <= closedIdx) return null;
       var curS = stArr[closedIdx], prevS = stArr[closedIdx - 1];
       var barC = bars[closedIdx];
       if (!curS || !prevS || !barC) return null;
+      window.dsmautospLiveMeter = {
+        sym: symId || 'BTCUSD',
+        dir: curS.dir || 0,
+        stLevel: Number(curS.val || curS.st || 0),
+        closePx: Number(barC.close || 0),
+        barTime: Number(barC.time || 0),
+        updatedAt: Date.now()
+      };
+      /* Strict Flip-Only Entry: Wait for confirmed closed-candle BUY/SELL crossover! */
       if (prevS.dir === -1 && curS.dir === 1) {
         return { side: 'long', barTime: barC.time, entry: barC.close, stVal: curS.val, reason: '⚡ DSMAUTOSP · सुपरट्रेंड BUY क्लोज़ फ्लिप' };
       }
@@ -6712,6 +6724,15 @@
             '<button class="sp-pill-btn" onclick="setAutoTradeTab(\'patterns\',event)">🏦 बैंक ₹' + Math.round((isReal ? dsmautospBankState.real.lockedInr : dsmautospBankState.demo.lockedInr) || 0) + '</button>' +
           '</div>' +
           (dsmautosp.vpsWorkerRunning ? '<div style="font-size:8.8px;color:#00FFAA;margin-top:5px;text-align:center;">☁️ मुंबई वीपीएस 24x7 DSMAUTOSP इंजन सक्रिय (शून्य डुप्लीकेट ऑर्डर)</div>' : '') +
+        '</div>' +
+        '<div class="at-card" style="border-color:#00E5FF;">' +
+          '<div class="at-card-lbl"><span>📡 लाइव 5m सुपरट्रेंड स्थिति मीटर (फ्लिप प्रतीक्षा)</span><span style="color:' + (window.dsmautospLiveMeter.dir === 1 ? '#00FFAA' : (window.dsmautospLiveMeter.dir === -1 ? '#FF4D6A' : '#FFE047')) + ';">' + (window.dsmautospLiveMeter.dir === 1 ? '▲ BUY ट्रेंड' : (window.dsmautospLiveMeter.dir === -1 ? '▼ SELL ट्रेंड' : 'स्कैन हो रहा...')) + '</span></div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;text-align:center;font-size:9px;">' +
+            '<div style="background:#0A111F;border:1px solid #222D44;border-radius:6px;padding:4px;"><div style="color:#94A3B8;font-size:7.8px;">आखिरी बंद 5m</div><strong style="color:#FFFFFF;">$' + (window.dsmautospLiveMeter.closePx ? window.dsmautospLiveMeter.closePx.toFixed(1) : '--') + '</strong></div>' +
+            '<div style="background:#0A111F;border:1px solid #222D44;border-radius:6px;padding:4px;"><div style="color:#94A3B8;font-size:7.8px;">सुपरट्रेंड स्तर</div><strong style="color:#FFE047;">$' + (window.dsmautospLiveMeter.stLevel ? window.dsmautospLiveMeter.stLevel.toFixed(1) : '--') + '</strong></div>' +
+            '<div style="background:#0A111F;border:1px solid #222D44;border-radius:6px;padding:4px;"><div style="color:#94A3B8;font-size:7.8px;">एंट्री नियम</div><strong style="color:#00FFAA;">केवल फ्लिप पर</strong></div>' +
+          '</div>' +
+          '<div style="font-size:8.6px;color:#CBD5E1;margin-top:4px;text-align:center;">⏳ ' + (window.dsmautospLiveMeter.dir === 1 ? 'अगले लाल SELL क्लोज़ फ्लिप की प्रतीक्षा — फ्लिप होते ही तुरंत एंट्री लगेगी' : (window.dsmautospLiveMeter.dir === -1 ? 'अगले हरे BUY क्लोज़ फ्लिप की प्रतीक्षा — फ्लिप होते ही तुरंत एंट्री लगेगी' : '5m फ्यूचर्स कैंडल लोड हो रही हैं...')) + '</div>' +
         '</div>' +
         '<div class="at-card"><div class="at-card-lbl"><span>💎 सक्रिय ऑप्शंस (5m फ्यूचर्स सिग्नल · &lt;$100 · 2% नियम)</span></div>' + optCard + '</div>' +
         '<div class="at-card"><div class="at-card-lbl"><span>📈 सक्रिय फ्यूचर्स (₹2,000+ पर अनलॉक · 100% मार्जिन · 25x)</span></div>' + futCard + '</div>';

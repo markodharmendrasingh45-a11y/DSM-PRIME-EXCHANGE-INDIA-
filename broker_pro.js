@@ -1988,7 +1988,7 @@
       }
 
       function onMeasDown(ev) {
-        if (aimMode) return;
+        if (aimMode || (typeof isUiElement === 'function' && isUiElement(ev.target))) return;
         var pt = getStagePt(ev);
         var hit = hitTestMeasureHandle(pt.x, pt.y);
         if (!hit) return;
@@ -2195,7 +2195,7 @@
       }
 
       function onTlDown(ev) {
-        if (aimMode || (typeof measDrag !== 'undefined' && measDrag.active)) return;
+        if (aimMode || (typeof measDrag !== 'undefined' && measDrag.active) || (typeof isUiElement === 'function' && isUiElement(ev.target))) return;
         var pt = getPt(ev);
         var hit = hitTestTrendlinePointV51(pt.x, pt.y);
         if (!hit) return;
@@ -6290,9 +6290,12 @@
     (function bootDsmSplash() {
       setTimeout(function() {
         var sp = document.getElementById('dsmSplashScreen');
-        if (sp) sp.classList.add('hide');
-        setTimeout(function() { if (sp && sp.parentNode) sp.style.display = 'none'; }, 600);
-      }, 1650);
+        if (sp && sp.getAttribute('data-done') !== '1') {
+          sp.setAttribute('data-done', '1');
+          sp.classList.add('hide');
+          setTimeout(function() { if (sp && sp.parentNode) sp.style.display = 'none'; }, 340);
+        }
+      }, 950);
     })();
 
 
@@ -6562,7 +6565,9 @@
       var cSize = symObj.contractSize || 0.001;
       var usdRate = Number(USD_INR) || 85;
       var lev = 25;
-      var stArr = (typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(bars, symObj.id) : [];
+      var _pS = (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 10;
+      var _mS = (typeof st100State !== 'undefined' && st100State.multiplier) ? Number(st100State.multiplier) : 2.0;
+      var stArr = (typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(bars, symObj.id, _pS, _mS) : [];
       if (!stArr || stArr.length < bars.length) return null;
 
       var startTimeCutoff = (rawBars[cutIdx] && rawBars[cutIdx].time) ? rawBars[cutIdx].time : DSM_2025_START_SEC;
@@ -6587,6 +6592,7 @@
       var grossWin = 0, grossLoss = 0, totalFeesInr = 0;
       var maxWin = 0, maxLoss = 0, curWStrk = 0, curLStrk = 0, maxWStrk = 0, maxLStrk = 0;
       var peakEquity = 500.0, maxDdPct = 0;
+      var simTrades = [];
 
       var monthNames = ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर'];
       var monthly = {};
@@ -6651,6 +6657,11 @@
         if (eqNow > peakEquity) peakEquity = eqNow;
         var dd = peakEquity > 0 ? ((peakEquity - eqNow) / peakEquity) * 100 : 0;
         if (dd > maxDdPct) maxDdPct = dd;
+        simTrades.unshift({
+          side: pos.side, entry: pos.entry, exit: exitPx, entryTime: pos.entryTime, exitTime: exitTime,
+          lots: pos.lots, pnlInr: Number(netInr.toFixed(1)), reason: reason === 'SPIKE' ? '25% स्पाइक SL' : (reason === 'END' ? 'अंतिम बंद' : 'सुपरट्रेंड फ्लिप')
+        });
+        if (simTrades.length > 120) simTrades.length = 120;
         pos = null;
       }
 
@@ -6744,11 +6755,23 @@
         netTotalPnl: netTotalPnl,
         netRoiPct: netRoiPct,
         verdict: verdict,
-        monthly: monthList
+        monthly: monthList,
+        trades: simTrades
       };
     }
 
-    /* LEFT SECTION ACTION: 1-Tap 1-Year Instant Backtest (5-10 Seconds!) */
+    /* LEFT SECTION ACTION: 1-Tap 1-Year Instant Backtest (5-10 Seconds · try/finally Anti-Lock!) */
+    window.__v66AllowBackupHist = false;
+    dsmautospRpl.matrixRows = [];
+    dsmautospRpl.lastError = '';
+
+    window.v66ToggleBackupHist = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      window.__v66AllowBackupHist = !window.__v66AllowBackupHist;
+      showSmartToast(window.__v66AllowBackupHist ? '🔄 वैकल्पिक बैकअप स्रोत चालू (यदि डेल्टा धीमा हो)' : '🔒 केवल 100% ओरिजिनल डेल्टा एक्सचेंज इंडिया चालू');
+      if (rplBot.panelOpen) renderReplayBotPanel();
+    };
+
     window.v65Run1Tap1YearBacktest = async function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (dsmautospRpl.loading) return;
@@ -6756,74 +6779,129 @@
       var symObj = getSymObj();
       var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
       dsmautospRpl.loading = true;
+      dsmautospRpl.lastError = '';
       dsmautospRpl.loadingPct = 5;
       dsmautospRpl.loadingMsg = 'ओरिजिनल डेल्टा इंडिया (' + symObj.id + ' · ' + tfId + ') लोड हो रहा है...';
       if (rplBot.panelOpen) renderReplayBotPanel();
 
-      var res = await window.v65FetchOriginalDelta2025(symObj, tfId, dsmautospRpl.rangeMode, function(pct, msg) {
-        dsmautospRpl.loadingPct = pct;
-        dsmautospRpl.loadingMsg = msg;
+      try {
+        var res = await window.v65FetchOriginalDelta2025(symObj, tfId, dsmautospRpl.rangeMode, function(pct, msg) {
+          dsmautospRpl.loadingPct = pct;
+          dsmautospRpl.loadingMsg = msg;
+          if (rplBot.panelOpen) renderReplayBotPanel();
+        });
+        if (!res || !res.bars || res.bars.length < 30) {
+          dsmautospRpl.lastError = (res && res.src) ? res.src : 'ओरिजिनल डेल्टा इंडिया से डेटा लोड नहीं हो सका — नेटवर्क जांचें या बैकअप स्विच चालू करें।';
+          showSmartToast('⚠ ' + dsmautospRpl.lastError);
+          return;
+        }
+        var rep = v65Simulate1YearFutures(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko');
+        if (rep) {
+          rep.elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
+          rep.src = res.src;
+          dsmautospRpl.backtestReport = rep;
+          showSmartToast('⚡ 1-साल बैकटेस्ट ' + rep.elapsedSec + ' सेकंड में पूरा (' + rep.totalTrades + ' ट्रेड)');
+        } else {
+          dsmautospRpl.lastError = 'बैकटेस्ट गणना के लिए पर्याप्त कैंडल नहीं मिलीं।';
+        }
+      } catch (err) {
+        dsmautospRpl.lastError = 'त्रुटि: ' + String(err && err.message ? err.message : err);
+        showSmartToast('⚠ ' + dsmautospRpl.lastError);
+      } finally {
+        dsmautospRpl.loading = false;
         if (rplBot.panelOpen) renderReplayBotPanel();
-      });
-
-      dsmautospRpl.loading = false;
-      if (!res || !res.bars || res.bars.length < 30) {
-        showSmartToast('⚠ ओरिजिनल डेल्टा इंडिया से डेटा लोड नहीं हो सका — नेटवर्क जांचें');
-        if (rplBot.panelOpen) renderReplayBotPanel();
-        return;
       }
-
-      var rep = v65Simulate1YearFutures(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko');
-      if (rep) {
-        rep.elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
-        rep.src = res.src;
-        dsmautospRpl.backtestReport = rep;
-        showSmartToast('⚡ 1-साल बैकटेस्ट ' + rep.elapsedSec + ' सेकंड में पूरा (' + rep.totalTrades + ' ट्रेड)');
-      }
-      if (rplBot.panelOpen) renderReplayBotPanel();
     };
 
-    /* RIGHT SECTION ACTION: Manual 1-Year Interactive Replay (1x to 5000x · Starts Single Chart · Manual Split Control!) */
+    /* TAB 2 ACTION: 1-Tap 4-Timeframe (5m, 15m, 30m, 1h) Comparison Table! */
+    window.v66Run4TfComparison = async function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (dsmautospRpl.loading) return;
+      var symObj = getSymObj();
+      var tfs = ['5m', '15m', '30m', '1h'];
+      dsmautospRpl.loading = true;
+      dsmautospRpl.lastError = '';
+      dsmautospRpl.matrixRows = [];
+      if (rplBot.panelOpen) renderReplayBotPanel();
+
+      try {
+        for (var i = 0; i < tfs.length; i++) {
+          var tfId = tfs[i];
+          dsmautospRpl.loadingPct = Math.round(((i + 0.2) / tfs.length) * 100);
+          dsmautospRpl.loadingMsg = 'तुलना (' + (i + 1) + '/4): ' + symObj.id + ' · ' + tfId + '...';
+          if (rplBot.panelOpen) renderReplayBotPanel();
+          var res = await window.v65FetchOriginalDelta2025(symObj, tfId, dsmautospRpl.rangeMode, function(p, m) {
+            dsmautospRpl.loadingMsg = tfId + ': ' + m;
+            if (rplBot.panelOpen) renderReplayBotPanel();
+          });
+          if (res && res.bars && res.bars.length >= 30) {
+            var oldTfTmp = dsmautospRpl.selectedTf;
+            dsmautospRpl.selectedTf = tfId;
+            var rep = v65Simulate1YearFutures(res.bars, res.cutIdx, symObj, dsmautospRpl.candleStyle === 'renko');
+            dsmautospRpl.selectedTf = oldTfTmp;
+            if (rep) dsmautospRpl.matrixRows.push(rep);
+          }
+        }
+        showSmartToast('🏆 चारों टाइमफ्रेम (5m, 15m, 30m, 1h) की तुलना पूरी!');
+      } catch (err) {
+        dsmautospRpl.lastError = 'तुलना त्रुटि: ' + String(err && err.message ? err.message : err);
+      } finally {
+        dsmautospRpl.loading = false;
+        if (rplBot.panelOpen) renderReplayBotPanel();
+      }
+    };
+
+    /* RIGHT SECTION ACTION: Manual 1-Year Interactive Replay (FIXED commitReplayCutAt + FIXED elRplBotBackdrop + try/finally!) */
     window.v65StartManual1YearReplay = async function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (dsmautospRpl.loading) return;
       var symObj = getSymObj();
       var tfId = dsmautospRpl.selectedTf || currentTf || '5m';
       dsmautospRpl.loading = true;
+      dsmautospRpl.lastError = '';
       dsmautospRpl.loadingPct = 8;
       dsmautospRpl.loadingMsg = 'मैनुअल 1-साल रीप्ले (' + tfId + ') हेतु ओरिजिनल डेल्टा चार्ट लोड हो रहा है...';
       if (rplBot.panelOpen) renderReplayBotPanel();
 
-      var res = await window.v65FetchOriginalDelta2025(symObj, tfId, dsmautospRpl.rangeMode, function(pct, msg) {
-        dsmautospRpl.loadingPct = pct;
-        dsmautospRpl.loadingMsg = msg;
+      try {
+        var res = await window.v65FetchOriginalDelta2025(symObj, tfId, dsmautospRpl.rangeMode, function(pct, msg) {
+          dsmautospRpl.loadingPct = pct;
+          dsmautospRpl.loadingMsg = msg;
+          if (rplBot.panelOpen) renderReplayBotPanel();
+        });
+        if (!res || !res.bars || res.bars.length < 30) {
+          dsmautospRpl.lastError = 'ओरिजिनल डेल्टा इंडिया डेटा लोड नहीं हो सका — नेटवर्क जांचें या बैकअप स्विच चालू करें।';
+          showSmartToast('⚠ ' + dsmautospRpl.lastError);
+          return;
+        }
+
+        if (currentTf !== tfId && TF_MAP[tfId]) {
+          currentTf = tfId;
+          if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
+          if (typeof elTfPopCur !== 'undefined' && elTfPopCur) elTfPopCur.textContent = currentTf;
+        }
+        if (typeof chartTypeState !== 'undefined') {
+          chartTypeState.type = (dsmautospRpl.candleStyle === 'renko') ? 'renko' : 'candles';
+          if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
+        }
+
+        window.dsmautospResetReplay();
+        replayState.active = true;
+        replayState.allCandles = res.bars.slice();
+        if (typeof commitReplayCutAt === 'function') {
+          commitReplayCutAt(res.cutIdx);
+        }
+        rplBot.panelOpen = false;
+        if (typeof elRplBotBackdrop !== 'undefined' && elRplBotBackdrop) elRplBotBackdrop.classList.remove('open');
+        if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
+        showSmartToast('▶ मैनुअल 1-साल रीप्ले शुरू (' + tfId + ' · ' + (dsmautospRpl.candleStyle === 'renko' ? 'रेंको' : 'कैंडल') + ' · 1x से 5000x चुनें)');
+      } catch (err) {
+        dsmautospRpl.lastError = 'रीप्ले त्रुटि: ' + String(err && err.message ? err.message : err);
+        showSmartToast('⚠ ' + dsmautospRpl.lastError);
+      } finally {
+        dsmautospRpl.loading = false;
         if (rplBot.panelOpen) renderReplayBotPanel();
-      });
-
-      dsmautospRpl.loading = false;
-      if (!res || !res.bars || res.bars.length < 30) {
-        showSmartToast('⚠ ओरिजिनल डेल्टा इंडिया डेटा लोड नहीं हो सका');
-        if (rplBot.panelOpen) renderReplayBotPanel();
-        return;
       }
-
-      /* Switch chart timeframe & candle/renko style cleanly */
-      if (currentTf !== tfId && TF_MAP[tfId]) {
-        currentTf = tfId;
-        if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
-      }
-      if (typeof chartTypeState !== 'undefined') {
-        chartTypeState.type = (dsmautospRpl.candleStyle === 'renko') ? 'renko' : 'candles';
-        if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
-      }
-
-      window.dsmautospResetReplay();
-      replayState.active = true;
-      replayState.allCandles = res.bars.slice();
-      applyReplayCutAt(res.cutIdx);
-      rplBot.panelOpen = false;
-      if (typeof elRbBackdrop !== 'undefined' && elRbBackdrop) elRbBackdrop.classList.remove('open');
-      showSmartToast('▶ मैनुअल 1-साल रीप्ले शुरू (' + tfId + ' · ' + (dsmautospRpl.candleStyle === 'renko' ? 'रेंको' : 'कैंडल') + ' · 1x से 5000x चुनें)');
     };
 
     /* LIVE REPLAY FUTURES TICK ENGINE (ONLY FUTURES EVEN ON ₹500 · MAX 5 ADDITIONAL RELOAD ROUNDS!) */
@@ -7001,14 +7079,79 @@
 
     /* TWO-SECTION REPLAY WINDOW UI: Top = All 17 TFs + Normal/Renko | Left = 1-Tap 1Y Backtest (5-10s) + Full Yearly & Monthly P&L | Right = Manual 1Y Replay (1x-5000x) */
     window.dsmautospRenderReplayPanel = function(container) {
-      var tfChips = TIMEFRAMES.map(function(tf) {
-        var act = (dsmautospRpl.selectedTf === tf.id) ? ' active' : '';
-        return '<button class="v65-tf-chip' + act + '" onclick="v65SetReplayTf(\'' + tf.id + '\',event)">' + tf.label + '</button>';
-      }).join('');
+      /* Sync Active Tab Classes (Fixes dead tabs bug!) */
+      var tL = document.getElementById('rbTabLive');
+      var tM = document.getElementById('rbTabMatrix');
+      var tT = document.getElementById('rbTabTrades');
+      var curTab = (typeof rplBot !== 'undefined' && rplBot.tab) ? rplBot.tab : 'live';
+      if (tL) tL.classList.toggle('active', curTab === 'live');
+      if (tM) tM.classList.toggle('active', curTab === 'matrix');
+      if (tT) tT.classList.toggle('active', curTab === 'trades');
 
       var loadHtml = dsmautospRpl.loading
         ? '<div class="rb-card" style="border-color:#00FFAA;"><div style="font-size:10px;font-weight:900;color:#00FFAA;margin-bottom:4px;">⏳ ' + dsmautospRpl.loadingMsg + ' (' + dsmautospRpl.loadingPct + '%)</div><div style="height:6px;background:#1E293B;border-radius:99px;overflow:hidden;"><div style="height:100%;width:' + dsmautospRpl.loadingPct + '%;background:#00FFAA;"></div></div></div>'
         : '';
+      var errHtml = dsmautospRpl.lastError
+        ? '<div class="rb-card" style="border-color:#FF4D6A;"><div style="font-size:9.8px;color:#FF4D6A;font-weight:800;margin-bottom:5px;">⚠ ' + dsmautospRpl.lastError + '</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;"><button class="sp-pill-btn active" onclick="v65Run1Tap1YearBacktest(event)">🔄 पुनः प्रयास करें</button><button class="sp-pill-btn" onclick="v66ToggleBackupHist(event)">' + (window.__v66AllowBackupHist ? '✓ बैकअप स्रोत चालू' : 'बैकअप स्रोत चालू करें') + '</button></div></div>'
+        : '';
+
+      /* TAB 2: 4-TIMEFRAME COMPARISON MATRIX */
+      if (curTab === 'matrix') {
+        var rowsHtml = (dsmautospRpl.matrixRows && dsmautospRpl.matrixRows.length)
+          ? '<div style="overflow-x:auto;"><table class="v65-m-tbl"><thead><tr><th>TF</th><th>ट्रेड (जीत%)</th><th>रीलोड</th><th>बैंक</th><th>PF</th><th>शुद्ध P&amp;L</th></tr></thead><tbody>' +
+            dsmautospRpl.matrixRows.map(function(r) {
+              return '<tr>' +
+                '<td style="color:#FFE047;font-weight:900;">' + r.tf + '</td>' +
+                '<td>' + r.totalTrades + ' (' + r.winPct.toFixed(0) + '%)</td>' +
+                '<td>' + r.reloads + '/5</td>' +
+                '<td style="color:#00E5FF;">₹' + Math.round(r.bankInr) + '</td>' +
+                '<td>' + r.pf.toFixed(2) + '</td>' +
+                '<td style="color:' + (r.netTotalPnl >= 0 ? '#00FFAA' : '#FF4D6A') + ';font-weight:900;">' + (r.netTotalPnl >= 0 ? '+' : '') + '₹' + Math.round(r.netTotalPnl) + '</td>' +
+              '</tr>';
+            }).join('') + '</tbody></table></div>'
+          : '<div style="font-size:9.8px;color:#94A3B8;text-align:center;padding:12px 0;">नीचे बटन दबाते ही 5m, 15m, 30m और 1h चारों टाइमफ्रेम पर 1-साल की सीधी तुलना तैयार हो जाएगी।</div>';
+
+        container.innerHTML =
+          '<div class="rb-card" style="border-color:#FFE047;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+              '<strong style="color:#FFE047;font-size:11px;">🏆 चारों टाइमफ्रेम 1-साल तुलना (5m · 15m · 30m · 1h)</strong>' +
+            '</div>' +
+            '<button class="sp-bnk-btn confirm" style="width:100%;height:32px;background:linear-gradient(90deg,#FFE047,#FFB800);color:#000;margin-bottom:6px;" onclick="v66Run4TfComparison(event)">🏆 1-टैप चारों TF तुलना चलाएँ</button>' +
+            loadHtml + errHtml + rowsHtml +
+          '</div>';
+        return;
+      }
+
+      /* TAB 3: FULL TRADE LOG (Shows Live Manual Replay Trades + 1-Tap Backtest Trades!) */
+      if (curTab === 'trades') {
+        var listT = (dsmautospRpl.trades && dsmautospRpl.trades.length)
+          ? dsmautospRpl.trades
+          : ((dsmautospRpl.backtestReport && dsmautospRpl.backtestReport.trades) ? dsmautospRpl.backtestReport.trades : []);
+        var srcT = (dsmautospRpl.trades && dsmautospRpl.trades.length) ? 'लाइव मैनुअल रीप्ले' : '1-टैप 1-साल बैकटेस्ट';
+        container.innerHTML =
+          '<div class="rb-card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+              '<strong style="color:#FFE047;font-size:11px;">📜 ट्रेड लॉग (' + srcT + ')</strong>' +
+              '<span style="font-size:9px;color:#00FFAA;">' + listT.length + ' हालिया ट्रेड</span>' +
+            '</div>' +
+            (listT.length ? listT.slice(0, 60).map(function(t) {
+              var up = t.pnlInr >= 0;
+              var dt = new Date((t.exitTime || t.entryTime || 0) * 1000 + 19800000);
+              var dStr = dt.getUTCDate() + '/' + (dt.getUTCMonth() + 1) + ' ' + String(dt.getUTCHours()).padStart(2, '0') + ':' + String(dt.getUTCMinutes()).padStart(2, '0');
+              return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1E293B;font-size:9.2px;">' +
+                '<div><strong style="color:' + (t.side === 'long' ? '#00FFAA' : '#FF4D6A') + ';">' + (t.side === 'long' ? '▲ LONG' : '▼ SHORT') + '</strong> · ' + t.lots + 'L · ' + t.reason + '<div style="font-size:8px;color:#94A3B8;">$' + t.entry + ' → $' + t.exit + ' · ' + dStr + '</div></div>' +
+                '<strong style="color:' + (up ? '#00FFAA' : '#FF4D6A') + ';">' + (up ? '+' : '') + '₹' + Math.round(t.pnlInr) + '</strong>' +
+              '</div>';
+            }).join('') : '<div style="font-size:9.8px;color:#94A3B8;text-align:center;padding:12px 0;">अभी तक कोई ट्रेड लॉग नहीं है — पहले बाएँ से 1-टैप बैकटेस्ट या दाएँ से मैनुअल रीप्ले चलाएँ।</div>') +
+          '</div>';
+        return;
+      }
+
+      /* TAB 1 (DEFAULT): 2-SECTION REPLAY WINDOW (ALL 17 TFs + Left 1-Tap 1Y Backtest + Right Manual 1x-5000x Replay) */
+      var tfChips = TIMEFRAMES.map(function(tf) {
+        var act = (dsmautospRpl.selectedTf === tf.id) ? ' active' : '';
+        return '<button class="v65-tf-chip' + act + '" onclick="v65SetReplayTf(\'' + tf.id + '\',event)">' + tf.label + '</button>';
+      }).join('');
 
       var repHtml = '';
       var rep = dsmautospRpl.backtestReport;
@@ -7072,7 +7215,7 @@
         '<div class="rb-card" style="border-color:#334155;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
             '<strong style="color:#FFE047;font-size:10.5px;">⏱ सभी 17 टाइमफ्रेम (मैनुअल नियंत्रण)</strong>' +
-            '<span style="font-size:8.6px;color:#00FFAA;">केवल फ्यूचर्स (₹500 · 25x · 5 रीलोड)</span>' +
+            '<button class="sp-pill-btn ' + (window.__v66AllowBackupHist ? 'active' : '') + '" style="height:21px;padding:0 6px;font-size:8.2px;" onclick="v66ToggleBackupHist(event)">' + (window.__v66AllowBackupHist ? '🔄 बैकअप: ON' : '🔒 केवल डेल्टा') + '</button>' +
           '</div>' +
           '<div class="v65-tf-strip">' + tfChips + '</div>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;margin-top:2px;">' +
@@ -7085,7 +7228,7 @@
         '<div class="v65-split-2">' +
           '<div class="v65-sec-box fast">' +
             '<strong style="color:#FFE047;font-size:10.8px;">⚡ 1-टैप 1-साल बैकटेस्ट</strong>' +
-            '<div style="font-size:8.8px;color:#CBD5E1;line-height:1.35;">5 से 10 सेकंड में ओरिजिनल डेल्टा इंडिया का पूरा 1-साल व 12-मासिक P&amp;L विश्लेषण।</div>' +
+            '<div style="font-size:8.8px;color:#CBD5E1;line-height:1.35;">ओरिजिनल डेल्टा इंडिया का पूरा 1-साल व 12-मासिक P&amp;L विश्लेषण (₹500 · 5 रीलोड)।</div>' +
             '<button class="sp-bnk-btn confirm" style="width:100%;height:30px;background:linear-gradient(90deg,#FFE047,#FFB800);color:#000;" onclick="v65Run1Tap1YearBacktest(event)">⚡ 1-टैप बैकटेस्ट चलाएँ</button>' +
           '</div>' +
           '<div class="v65-sec-box manual">' +
@@ -7095,6 +7238,7 @@
           '</div>' +
         '</div>' +
         loadHtml +
+        errHtml +
         repHtml +
         '<div class="rb-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +

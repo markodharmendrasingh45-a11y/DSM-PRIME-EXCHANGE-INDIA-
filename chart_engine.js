@@ -5645,7 +5645,9 @@
         target.closest('#dsmBankBackdrop') ||
         target.closest('#dsmTopBankDock') ||
         target.closest('#dsmReplayBankPullHandle') ||
-        target.closest('#dsmReplayBankBackdrop')
+        target.closest('#dsmReplayBankBackdrop') ||
+        target.closest('#dsmautospBankNotif') ||
+        target.closest('#rplBotPanel')
       );
     }
 
@@ -9947,7 +9949,7 @@
         targetEnd = fetchStart + maxBaseBars * baseSec;
       }
 
-      var chunkBars = 1950;
+      var chunkBars = 1500;
       var chunkSec = chunkBars * baseSec;
       var ranges = [];
       for (var cs = fetchStart; cs < targetEnd; cs += chunkSec) {
@@ -9985,7 +9987,7 @@
       }
 
       /* 6 Parallel Workers -> Full 1-Year Original Delta Exchange India in ~3-8 seconds! */
-      var concurrency = Math.min(6, Math.max(1, ranges.length));
+      var concurrency = Math.min(3, Math.max(1, ranges.length)); /* v66: 3 सुरक्षित समानांतर कतारें (शून्य दर-सीमा त्रुटि) */
       var workers = [];
       for (var w = 0; w < concurrency; w++) {
         workers.push((async function() {
@@ -10024,8 +10026,37 @@
       var merged = times.map(function(t) { return byTime[t]; });
       merged = v65AggregateBars(merged, tfObj);
 
+      if (merged.length < 25 && window.__v66AllowBackupHist && symObj.binSym) {
+        try {
+          var bTmp = [];
+          var bStartMs = Math.floor(fetchStart) * 1000;
+          var bEndMs = Math.floor(targetEnd) * 1000;
+          var bGuard = 0;
+          while (bStartMs < bEndMs && bGuard < 45) {
+            bGuard++;
+            if (typeof onProgress === 'function') onProgress(Math.min(95, Math.round((bGuard / 45) * 90)), 'वैकल्पिक बैकअप स्रोत (' + tfObj.id + ') ' + bGuard + '...');
+            var rb = await fetch('https://data-api.binance.vision/api/v3/klines?symbol=' + symObj.binSym + '&interval=' + tfObj.binRes + '&limit=1000&startTime=' + bStartMs + '&endTime=' + bEndMs, { cache: 'no-store' });
+            if (!rb.ok) break;
+            var jb = await rb.json();
+            if (!Array.isArray(jb) || !jb.length) break;
+            for (var bi = 0; bi < jb.length; bi++) {
+              var k = jb[bi];
+              bTmp.push({ time: Math.floor(Number(k[0]) / 1000), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5] || 0) });
+            }
+            var lastMs = Number(jb[jb.length - 1][0]);
+            if (lastMs <= bStartMs) break;
+            bStartMs = lastMs + baseSec * 1000;
+          }
+          if (bTmp.length >= 25) {
+            merged = v65AggregateBars(bTmp, tfObj);
+            var cutB = 15;
+            for (var ciB = 0; ciB < merged.length; ciB++) { if (merged[ciB].time >= targetStart) { cutB = ciB; break; } }
+            return { bars: merged, cutIdx: Math.max(15, Math.min(merged.length - 2, cutB)), src: 'वैकल्पिक बैकअप (1 जन 2025 से)' };
+          }
+        } catch (e) {}
+      }
       if (merged.length < 25) {
-        return { bars: [], cutIdx: 0, src: 'ओरिजिनल डेल्टा इंडिया (डेटा कम)' };
+        return { bars: [], cutIdx: 0, src: 'ओरिजिनल डेल्टा इंडिया (डेटा लोड विफल — नेटवर्क या बैकअप स्विच जांचें)' };
       }
 
       var cutIdx = 0;
