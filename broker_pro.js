@@ -185,13 +185,28 @@
     /* ================= DELTA EXCHANGE INDIA 2-WAY BROKER CONNECT HUB ================= */
     var BROKER_STORE_KEY = 'dsm_delta_broker_v1';
 
+    function isStaticWebHostUrl(rawUrl) {
+      var u = String(rawUrl || '').toLowerCase();
+      return (
+        u.indexOf('github.io') !== -1 ||
+        u.indexOf('githubusercontent.com') !== -1 ||
+        u.indexOf('pages.dev') !== -1 ||
+        u.indexOf('netlify.app') !== -1 ||
+        u.indexOf('vercel.app') !== -1 ||
+        u.indexOf('gitlab.io') !== -1
+      );
+    }
+
     function detectAutoBridgeBase() {
       try {
         var loc = window.location;
-        if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:') && loc.hostname && loc.hostname !== 'localhost') {
+        if (!loc || !loc.hostname) return '';
+        /* v72: NEVER treat GitHub Pages or static hosting as a VPS Bridge (eliminates HTTP 404!) */
+        if (isStaticWebHostUrl(loc.hostname)) return '';
+        if (loc.protocol === 'http:' && (loc.hostname === 'localhost' || loc.hostname === '127.0.0.1' || /^\d+\.\d+\.\d+\.\d+$/.test(loc.hostname))) {
           return loc.origin.replace(/\/+$/, '');
         }
-        if (loc && loc.protocol === 'http:' && loc.hostname === 'localhost') {
+        if (loc.protocol === 'https:' && loc.port && loc.port !== '443') {
           return loc.origin.replace(/\/+$/, '');
         }
       } catch (e) {}
@@ -226,7 +241,12 @@
       var sBk = JSON.parse(window.__dsmLS.getItem(BROKER_STORE_KEY) || 'null');
       if (sBk && typeof sBk === 'object') {
         var autoBase = detectAutoBridgeBase();
-        brokerState.url = autoBase || sBk.url || brokerState.url;
+        var savedUrl = (sBk.url && !isStaticWebHostUrl(sBk.url)) ? String(sBk.url) : '';
+        brokerState.url = autoBase || savedUrl || '';
+        if (!brokerState.url) {
+          brokerState.connected = false;
+          brokerState.lastError = '';
+        }
         if (sBk.token !== undefined) brokerState.token = String(sBk.token);
         if (sBk.mode === 'LIVE' || sBk.mode === 'TEST') brokerState.mode = sBk.mode;
         if (typeof sBk.autoSync === 'boolean') brokerState.autoSync = sBk.autoSync;
@@ -344,8 +364,11 @@
     window.syncBrokerNow = function(showMsg, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var base = cleanBridgeBase(brokerState.url);
-      if (!base) {
-        brokerState.lastError = 'पहले उबुंटू क्लाउड वीपीएस का ब्रिज लिंक दर्ज करें';
+      if (!base || isStaticWebHostUrl(base)) {
+        if (isStaticWebHostUrl(base)) brokerState.url = '';
+        brokerState.connected = false;
+        brokerState.connecting = false;
+        brokerState.lastError = showMsg ? 'पहले सेटिंग/VPS टैब में अपना मुंबई क्लाउड VPS लिंक दर्ज करें' : '';
         syncBrokerChrome();
         if (brokerOpen) {
           var aeBk = document.activeElement;
@@ -746,26 +769,34 @@
     };
 
     function buildBrokerBothStratCardHtml() {
-      var dsmOn = !!(typeof autoTrade !== 'undefined' && autoTrade.strategies && autoTrade.strategies.dsmautobot);
-      var stOn = !!(typeof autoTrade !== 'undefined' && autoTrade.strategies && autoTrade.strategies.st1001);
-      var botOn = !!(typeof autoTrade !== 'undefined' && autoTrade.enabled);
-      return '<div class="bk-card">'
+      var spOn = !!(typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.enabled);
+      var spCoin = (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.coin) ? dsmautosp.coin : 'BTC';
+      var spLev = (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.leverage) ? dsmautosp.leverage : 25;
+      var realConnected = !!(brokerState && brokerState.connected);
+      return '<div class="bk-card" style="border-color:#00FFAA;">'
         + '<div class="bk-card-hd">'
-        + '  <span>🤖 रियल Delta ऑटो रणनीति (' + ((dsmOn ? 1 : 0) + (stOn ? 1 : 0)) + '/2 चालू)</span>'
-        + '  <button class="bk-btn green" style="height:22px;padding:0 7px;font-size:9px;" onclick="enableBothStrategiesEverywhere(event)">✓ दोनों चालू</button>'
+        + '  <span>⚡ एकल रियल ऑटो इंजन · DSMAUTOSP</span>'
+        + '  <span style="font-size:9px;font-weight:900;color:' + (spOn ? '#00FFAA' : '#FFE047') + ';">' + (spOn ? '● चालू (' + spCoin + ' · ' + spLev + 'x)' : '○ बंद') + '</span>'
         + '</div>'
-        + '<div class="bk-row"><div><span class="bk-row-t">🧠 DSMAUTOBOT प्रो</span><span class="bk-row-s">ऑपरेटर + CE/PE &lt;$100 + 2% कंपाउंडिंग</span></div>'
-        + '  <button class="bk-tog ' + (dsmOn ? 'on' : '') + '" onclick="brokerToggleStrategy(\'dsmautobot\',event)">' + (dsmOn ? 'ON' : 'OFF') + '</button></div>'
-        + '<div class="bk-row"><div><span class="bk-row-t">🚀 सुपरट्रेंड (10, 2)</span><span class="bk-row-s">पक्का क्रॉसओवर BUY/SELL व ट्रेलिंग SL</span></div>'
-        + '  <button class="bk-tog ' + (stOn ? 'on' : '') + '" onclick="brokerToggleStrategy(\'st1001\',event)">' + (stOn ? 'ON' : 'OFF') + '</button></div>'
-        + '<div class="bk-row"><div><span class="bk-row-t">📡 दोनों बॉट → रियल Delta India</span><span class="bk-row-s">ऑटो एंट्री, TSL और Kill Switch सीधे Delta में</span></div>'
-        + '  <button class="bk-tog ' + (brokerState.routeAuto ? 'on' : '') + '" onclick="toggleBrokerFlag(\'routeAuto\',event)">' + (brokerState.routeAuto ? 'ON' : 'OFF') + '</button></div>'
-        + '<div style="font-size:9px;color:' + (botOn ? '#00FFAA' : '#FFE047') + ';font-weight:800;">'
-        + (botOn ? '🟢 ऑटो-बॉट इंजन अभी चालू है' : '⚡ ऑटो-बॉट चलाने के लिए बाईं पट्टी से BOT बटन दबाएं')
+        + '<div class="bk-row">'
+        + '  <div><span class="bk-row-t">⚡ DSMAUTOSP मास्टर इंजन</span><span class="bk-row-s">5m सुपरट्रेंड क्लोज़ फ्लिप · ₹2,000 फ्यूचर्स ताला · &lt;$100 ऑप्शंस</span></div>'
+        + '  <button class="bk-tog ' + (spOn ? 'on' : '') + '" onclick="dsmautospToggleMaster(event);renderBrokerPanel();">' + (spOn ? 'ON' : 'OFF') + '</button>'
+        + '</div>'
+        + '<div class="bk-row">'
+        + '  <div><span class="bk-row-t">🛡️ 25% स्पाइक SL · 🏦 50% रियल बैंक अलर्ट</span><span class="bk-row-s">100% शुद्ध लाभ चक्र पर 50% निजी बैंक ट्रांसफर अलर्ट</span></div>'
+        + '  <button class="bk-btn gold" style="height:24px;padding:0 8px;font-size:9px;" onclick="dsmautospPreviewBankNotif(event)">🔔 अलर्ट</button>'
+        + '</div>'
+        + '<div class="bk-row">'
+        + '  <div><span class="bk-row-t">📡 DSMAUTOSP → रियल Delta India VPS</span><span class="bk-row-s">असली ऑर्डर केवल मुंबई VPS LIVE मोड में ही लगेंगे</span></div>'
+        + '  <button class="bk-tog ' + (brokerState.routeAuto ? 'on' : '') + '" onclick="toggleBrokerFlag(\'routeAuto\',event)">' + (brokerState.routeAuto ? 'ON' : 'OFF') + '</button>'
+        + '</div>'
+        + '<div style="font-size:9px;color:' + (realConnected ? '#00FFAA' : '#FFE047') + ';font-weight:800;">'
+        + (realConnected
+            ? '🟢 रियल Delta India VPS जुड़ा है — केवल असली खाते के ट्रेड यहाँ दिखेंगे'
+            : 'ℹ️ डेमो ट्रेड केवल "ऑटो बॉट" प्रोफ़ाइल में दिखेंगे · असली ट्रेड हेतु ऊपर "VPS जोड़ें" दबाएँ')
         + '</div>'
         + '</div>';
     }
-
     function renderBrokerPanel() {
       if (!elBrokerBody) return;
       syncBrokerChrome();
@@ -7054,9 +7085,21 @@
     };
 
     window.dsmautospDrawReplayOverlay = function(ctx, b) {
-      var isRpl = !!(replayState && replayState.active);
-      var activePos = isRpl ? dsmautospRpl.pos : (typeof dsmautosp !== 'undefined' && dsmautosp.futPos && dsmautosp.futPos.symId === currentSym ? dsmautosp.futPos : null);
-      var activeOpt = isRpl ? null : (typeof dsmautosp !== 'undefined' && dsmautosp.optPos ? dsmautosp.optPos : null);
+      var curP = window.__DSM_APP_MODE || 'manual';
+      if (curP === 'manual') return; /* v72: Manual profile stays 100% clean of Replay/AutoBot overlays! */
+      var isRpl = (curP === 'replay') && !!(replayState && replayState.active);
+      var realConnectedLive = !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected && String(brokerState.mode || '').toUpperCase() === 'LIVE');
+      var activePos = null;
+      var activeOpt = null;
+      if (isRpl) {
+        activePos = dsmautospRpl.pos;
+      } else if (curP === 'autobot' && typeof dsmautosp !== 'undefined') {
+        if (dsmautosp.futPos && !dsmautosp.futPos.isReal && dsmautosp.futPos.symId === currentSym) activePos = dsmautosp.futPos;
+        if (dsmautosp.optPos && !dsmautosp.optPos.isReal) activeOpt = dsmautosp.optPos;
+      } else if (curP === 'real' && realConnectedLive && typeof dsmautosp !== 'undefined') {
+        if (dsmautosp.futPos && dsmautosp.futPos.isReal && dsmautosp.futPos.symId === currentSym) activePos = dsmautosp.futPos;
+        if (dsmautosp.optPos && dsmautosp.optPos.isReal) activeOpt = dsmautosp.optPos;
+      }
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, b.plotW, b.plotH); ctx.clip();
 
@@ -7490,53 +7533,89 @@
       }
 
       if (curP === 'replay') return null;
-      /* Priority 3 (Auto Bot / Real Delta Profile): Active DSMAUTOSP Futures Position */
-      if ((curP === 'autobot' || curP === 'real') && typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
+
+      var realLiveOk = !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected && String(brokerState.mode || '').toUpperCase() === 'LIVE');
+
+      /* Priority 3 (Auto Bot = Demo ONLY | Real Delta = Connected LIVE Real ONLY): Active DSMAUTOSP Futures */
+      if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
         var fp = dsmautosp.futPos;
-        var diffF = (fp.side === 'long') ? (livePx - fp.entry) : (fp.entry - livePx);
-        var grossUsdF = diffF * fp.lots * (fp.contractSize || 0.001);
-        var feeUsdF = (fp.entry + livePx) * fp.lots * (fp.contractSize || 0.001) * 0.00059;
-        var pnlUsdF = Number((grossUsdF - feeUsdF).toFixed(2));
-        var pnlInrF = Number((pnlUsdF * usdRate).toFixed(1));
-        var roiF = fp.marginInr > 0 ? ((pnlInrF / fp.marginInr) * 100) : 0;
-        return {
-          symId: symId,
-          isLong: fp.side === 'long',
-          sideLabel: '⚡ ' + (fp.side === 'long' ? 'LONG' : 'SHORT') + ' ' + fp.leverage + 'x',
-          entry: fp.entry,
-          pnlUsd: pnlUsdF,
-          pnlInr: pnlInrF,
-          roiPct: roiF,
-          entryLabel: 'E $' + Number(fp.entry).toFixed(dec),
-          tpLabel: 'TP उल्टा सुपरट्रेंड फ्लिप',
-          slLabel: '🛡️ 25% SL $' + Number(fp.spikeSl).toFixed(dec),
-          metaLabel: fp.lots + 'L · ₹' + Math.round(fp.marginInr) + ' · DSMAUTOSP'
-        };
+        var allowFut = (curP === 'autobot' && !fp.isReal) || (curP === 'real' && realLiveOk && !!fp.isReal);
+        if (allowFut) {
+          var diffF = (fp.side === 'long') ? (livePx - fp.entry) : (fp.entry - livePx);
+          var grossUsdF = diffF * fp.lots * (fp.contractSize || 0.001);
+          var feeUsdF = (fp.entry + livePx) * fp.lots * (fp.contractSize || 0.001) * 0.00059;
+          var pnlUsdF = Number((grossUsdF - feeUsdF).toFixed(2));
+          var pnlInrF = Number((pnlUsdF * usdRate).toFixed(1));
+          var roiF = fp.marginInr > 0 ? ((pnlInrF / fp.marginInr) * 100) : 0;
+          return {
+            symId: symId,
+            isLong: fp.side === 'long',
+            sideLabel: (fp.isReal ? '🔗 REAL ' : '⚡ ') + (fp.side === 'long' ? 'LONG' : 'SHORT') + ' ' + fp.leverage + 'x',
+            entry: fp.entry,
+            pnlUsd: pnlUsdF,
+            pnlInr: pnlInrF,
+            roiPct: roiF,
+            entryLabel: 'E $' + Number(fp.entry).toFixed(dec),
+            tpLabel: 'TP उल्टा सुपरट्रेंड फ्लिप',
+            slLabel: '🛡️ 25% SL $' + Number(fp.spikeSl).toFixed(dec),
+            metaLabel: fp.lots + 'L · ₹' + Math.round(fp.marginInr) + (fp.isReal ? ' · रियल Delta' : ' · डेमो DSMAUTOSP')
+          };
+        }
       }
 
-      /* Priority 4: Live / Demo DSMAUTOSP Active Options (<$100) Position on its underlying 5m Futures chart */
+      /* Priority 4 (Auto Bot = Demo ONLY | Real Delta = Connected LIVE Real ONLY): Active DSMAUTOSP Options (<$100) */
       if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.optPos) {
         var op = dsmautosp.optPos;
+        var allowOpt = (curP === 'autobot' && !op.isReal) || (curP === 'real' && realLiveOk && !!op.isReal);
         var opUndSym = (op.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
-        if (symId === opUndSym || symId === op.symId) {
+        if (allowOpt && (symId === opUndSym || symId === op.symId)) {
           var cSzO = (op.coin === 'ETH') ? 0.01 : 0.001;
-          var curP = op.livePrem || op.entryPrem;
-          var pnlInrO = Number((((curP - op.entryPrem) * op.lots * cSzO * usdRate) - (op.feeGstInr || 0)).toFixed(1));
+          var curPremO = op.livePrem || op.entryPrem;
+          var pnlInrO = Number((((curPremO - op.entryPrem) * op.lots * cSzO * usdRate) - (op.feeGstInr || 0)).toFixed(1));
           var pnlUsdO = Number((pnlInrO / usdRate).toFixed(2));
           var roiO = op.marginInr > 0 ? ((pnlInrO / op.marginInr) * 100) : 0;
           return {
             symId: symId,
             isLong: !!op.isCall,
-            sideLabel: '💎 ' + (op.isCall ? 'CALL' : 'PUT') + ' <$100',
+            sideLabel: (op.isReal ? '🔗 ' : '💎 ') + (op.isCall ? 'CALL' : 'PUT') + ' <$100',
             entry: op.entryFutPx || livePx,
             pnlUsd: pnlUsdO,
             pnlInr: pnlInrO,
             roiPct: roiO,
-            entryLabel: 'प्रीमियम $' + Number(op.entryPrem).toFixed(2) + '→$' + Number(curP).toFixed(2),
+            entryLabel: 'प्रीमियम $' + Number(op.entryPrem).toFixed(2) + '→$' + Number(curPremO).toFixed(2),
             tpLabel: 'TP 5m फ्यूचर्स फ्लिप',
             slLabel: '2% नियम + 18% GST',
             metaLabel: op.lots + 'L · ' + op.symId
           };
+        }
+      }
+
+      /* Priority 5 (Real Delta Profile ONLY when LIVE connected): Live Exchange Position from VPS */
+      if (curP === 'real' && realLiveOk && Array.isArray(brokerState.positions) && brokerState.positions.length) {
+        for (var bi = 0; bi < brokerState.positions.length; bi++) {
+          var bp0 = brokerState.positions[bi];
+          if (!bp0) continue;
+          var bpSym = String(bp0.product_symbol || bp0.symbol || '').toUpperCase();
+          var bpSz = Number(bp0.size || 0);
+          if (bpSym === symId && bpSz !== 0) {
+            var bpEnt = Number(bp0.entry_price || livePx);
+            var bpUpnlUsd = Number(bp0.unrealized_pnl || 0);
+            var bpUpnlInr = Number((bpUpnlUsd * usdRate).toFixed(1));
+            var bpMarginUsd = Math.max(0.01, Number(bp0.margin || 1));
+            return {
+              symId: symId,
+              isLong: bpSz > 0,
+              sideLabel: '🔗 REAL ' + (bpSz > 0 ? 'LONG' : 'SHORT'),
+              entry: bpEnt,
+              pnlUsd: Number(bpUpnlUsd.toFixed(2)),
+              pnlInr: bpUpnlInr,
+              roiPct: (bpUpnlUsd / bpMarginUsd) * 100,
+              entryLabel: 'E $' + bpEnt.toFixed(dec),
+              tpLabel: 'लाइव Delta India पोजीशन',
+              slLabel: 'मार्जिन $' + bpMarginUsd.toFixed(2),
+              metaLabel: Math.abs(bpSz) + 'L · ' + bpSym
+            };
+          }
         }
       }
       return null;
