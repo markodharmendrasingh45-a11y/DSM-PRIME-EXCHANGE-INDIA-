@@ -11,6 +11,7 @@
     var SYM_LIST = ['BTCUSD', 'ETHUSD'];
 
     var TIMEFRAMES = [
+      { id: '5s',  label: '5s',  sec: 5,       deltaRes: '1m',  binRes: '1m',  wsNative: false, intraday: true,  subSec: 5 },
       { id: '1m',  label: '1m',  sec: 60,      deltaRes: '1m',  binRes: '1m',  wsNative: true,  intraday: true },
       { id: '3m',  label: '3m',  sec: 180,     deltaRes: '3m',  binRes: '3m',  wsNative: true,  intraday: true },
       { id: '5m',  label: '5m',  sec: 300,     deltaRes: '5m',  binRes: '5m',  wsNative: true,  intraday: true },
@@ -29,6 +30,7 @@
       { id: '2w',  label: '2w',  sec: 1209600, deltaRes: '1w',  binRes: '1w',  wsNative: false, intraday: false, aggSec: 1209600 },
       { id: '1M',  label: '1M',  sec: 2592000, deltaRes: '1d',  binRes: '1M',  wsNative: false, intraday: false, isMonth: true }
     ];
+    window.v86MouseSpeed = Number(window.__dsmLS.getItem('dsm_v86_mouse_spd') || 1.0) || 1.0;
     var TF_MAP = {};
     for (var ti = 0; ti < TIMEFRAMES.length; ti++) TF_MAP[TIMEFRAMES[ti].id] = TIMEFRAMES[ti];
 

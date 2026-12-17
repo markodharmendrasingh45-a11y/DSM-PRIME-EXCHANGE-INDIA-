@@ -942,7 +942,7 @@
       }
 
       /* Multi-Timeframe Summary (1m to 4h) */
-      var mtfKeys = ['1m', '3m', '5m', '15m', '30m', '1h', '4h'];
+      var mtfKeys = ['1m', '3m', '5m', '10m', '15m', '30m', '1h', '4h'];
       var bullCnt = 0, bearCnt = 0, mtfParts = [];
       for (var k = 0; k < mtfKeys.length; k++) {
         var tf = mtfKeys[k];

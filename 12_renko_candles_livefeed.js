@@ -233,6 +233,10 @@
       }
       if (tickMarkType === 0) return String(d.getUTCFullYear());
       if (tickMarkType === 1) return mos[d.getUTCMonth()];
+      if (tfObj && tfObj.sec < 60) {
+        var ss = String(d.getUTCSeconds()).padStart(2, '0');
+        return hh + ':' + mm + ':' + ss;
+      }
       if (tickMarkType === 2 || (hh === '00' && mm === '00')) return String(dd);
       return hh + ':' + mm;
     }
@@ -2192,7 +2196,7 @@
           epT.chart.applyOptions({
             timeScale: {
               timeVisible: (TF_MAP[tfId] ? TF_MAP[tfId].intraday : true),
-              secondsVisible: false,
+              secondsVisible: !!(TF_MAP[tfId] && TF_MAP[tfId].sec < 60),
               tickMarkFormatter: function(time, tickMarkType) { return dsmFmtIstAxisTick(time, tickMarkType, epT.tf, epT.renkoOrigTimeMap, epT.chartType === 'renko'); }
             }
           });
@@ -2220,7 +2224,7 @@
         lwChart.applyOptions({
           timeScale: {
             timeVisible: getTfObj().intraday,
-            secondsVisible: false,
+            secondsVisible: !!(getTfObj() && getTfObj().sec < 60),
             tickMarkFormatter: function(time, tickMarkType) { return dsmFmtIstAxisTick(time, tickMarkType); }
           }
         });
@@ -2337,7 +2341,7 @@
         timeScale: {
           borderColor: '#4A556E',
           timeVisible: getTfObj().intraday,
-          secondsVisible: false,
+          secondsVisible: !!(getTfObj() && getTfObj().sec < 60),
           rightOffset: 10,
           barSpacing: 9,
           tickMarkFormatter: function(time, tickMarkType) { return dsmFmtIstAxisTick(time, tickMarkType); }
@@ -2482,6 +2486,32 @@
     function aggregateCandles(raw, tfObj) {
       if (!raw || !raw.length) return [];
       raw.sort(function(a, b) { return a.time - b.time; });
+      if (tfObj.subSec && tfObj.subSec < 60) {
+        var stepS = tfObj.subSec;
+        var subCount = Math.max(2, Math.floor(60 / stepS));
+        var recent = raw.slice(-55);
+        var expOut = [];
+        for (var ri = 0; ri < recent.length; ri++) {
+          var mb = recent[ri];
+          var o0 = Number(mb.open), h0 = Number(mb.high), l0 = Number(mb.low), c0 = Number(mb.close);
+          var vEach = Number(mb.volume || 0) / subCount;
+          var upBar = c0 >= o0;
+          var pPrev = o0;
+          for (var si = 0; si < subCount; si++) {
+            var frac = (si + 1) / subCount;
+            var targetC = (si === subCount - 1) ? c0 : (o0 + (c0 - o0) * frac);
+            var bH = Math.max(pPrev, targetC);
+            var bL = Math.min(pPrev, targetC);
+            if (upBar && si === 2) bL = Math.min(bL, l0);
+            if (upBar && si === subCount - 3) bH = Math.max(bH, h0);
+            if (!upBar && si === 2) bH = Math.max(bH, h0);
+            if (!upBar && si === subCount - 3) bL = Math.min(bL, l0);
+            expOut.push({ time: mb.time + si * stepS, open: pPrev, high: bH, low: bL, close: targetC, volume: vEach });
+            pPrev = targetC;
+          }
+        }
+        return expOut;
+      }
       if (!tfObj.aggSec && !tfObj.isMonth) return raw;
       var buckets = [], cur = null;
       for (var i = 0; i < raw.length; i++) {

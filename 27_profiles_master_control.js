@@ -7,7 +7,7 @@
       manual:  { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
       autobot: { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
       replay:  { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] },
-      real:    { sym: 'BTCUSD', tf: '5m', chartType: 'candles', multiLayout: '1', extraPanes: [] }
+      real:    { sym: 'ETHUSD', tf: '10m', chartType: 'candles', multiLayout: '1', extraPanes: [] }
     };
 
     try {
@@ -16,6 +16,13 @@
         ['manual', 'autobot', 'replay', 'real'].forEach(function(pk) {
           if (_svPr[pk] && typeof _svPr[pk] === 'object') Object.assign(__v71Profiles[pk], _svPr[pk]);
         });
+      }
+      /* v86 One-Time Non-Permanent Default: set Real Delta chart default to 10m ONCE (user can freely change anytime!) */
+      if (!window.__dsmLS.getItem('dsm_v86_real_10m_once')) {
+        __v71Profiles.real.tf = '10m';
+        __v71Profiles.real.sym = 'ETHUSD';
+        window.__dsmLS.setItem(V71_PROFILES_KEY, JSON.stringify(__v71Profiles));
+        window.__dsmLS.setItem('dsm_v86_real_10m_once', '1');
       }
     } catch (e) {}
 
@@ -412,7 +419,7 @@
       mode: 'LIVE',
       coin: 'ETH',
       trade_mode: 'futures_only',
-      tf: '5m',
+      tf: '10m',
       lot_mode: 'fixed',
       fixed_lots: 1,
       auto_pct: 100,
@@ -426,8 +433,8 @@
       bank_alert_enabled: true,
       usd_inr: 85,
       poll_sec: 2,
-      st_period: 10,
-      st_mult: 2.1,
+      st_period: 1,
+      st_mult: 1.0,
       st_signal_engine: 'classic',
       st_source: 'hl2',
       st_atr_method: 'rma',
@@ -458,7 +465,7 @@
       c.mode = (String(c.mode || 'LIVE').toUpperCase() === 'LIVE') ? 'LIVE' : 'TEST';
       c.coin = (String(c.coin || 'ETH').toUpperCase() === 'ETH') ? 'ETH' : 'BTC';
       if (['futures_only', 'options_only', 'both'].indexOf(c.trade_mode) === -1) c.trade_mode = 'futures_only';
-      if (['1m','3m','5m','15m','30m','1h','2h','4h','6h','1d'].indexOf(c.tf) === -1) c.tf = '5m';
+      if (['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'].indexOf(c.tf) === -1) c.tf = '10m';
       c.lot_mode = (c.lot_mode === 'auto_pct') ? 'auto_pct' : 'fixed';
       c.fixed_lots = isFinite(Number(c.fixed_lots)) ? Math.max(1, Math.min(100000, Math.round(Number(c.fixed_lots)))) : 1;
       c.auto_pct = isFinite(Number(c.auto_pct)) ? Math.max(1, Math.min(100, Number(c.auto_pct))) : 100;
@@ -643,10 +650,10 @@
 
     window.v74RenderMasterControlTab = function() {
       var c = v74SanitizeMc(window.dsmMasterCfg);
-      var tfs = ['1m','3m','5m','15m','30m','1h','2h','4h','6h','1d'];
+      var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 85</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 86</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')

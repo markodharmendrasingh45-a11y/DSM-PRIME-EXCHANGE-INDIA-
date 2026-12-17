@@ -419,7 +419,7 @@
     /* 2. Zero-Termius 1-Click GitHub -> Mumbai VPS Auto-Updater Card inside Master Control */
     window.v80RenderVpsAutoUpdaterCard = function() {
       var u = (typeof brokerState !== "undefined" && brokerState && brokerState.vpsUpdater) ? brokerState.vpsUpdater : {};
-      var curV = u.current_version || 85;
+      var curV = u.current_version || 86;
       var stTxt = u.last_status || "हर 30 सेकंड में हल्की ETag जांच · 0% ट्रेड बाधा (4-परत सुरक्षा)";
       var chkAt = u.last_check_at || "--";
       return '<div class="bk-card" style="border-color:#00FFAA;margin-top:6px;">'

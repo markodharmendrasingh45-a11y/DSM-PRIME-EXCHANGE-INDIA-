@@ -194,7 +194,7 @@
               (isOpt ? ('<option value="' + sym + '" selected>OPT</option>') : '') +
             '</select>' +
             '<select id="mcTfSel_' + uid + '" class="mc-sel" onchange="onExtraPaneTfPick(\'' + uid + '\',this.value)" title="Timeframe">' +
-              ['1m','3m','5m','15m','30m','1h','4h','1d'].map(function(t) {
+              ['5s','1m','3m','5m','10m','15m','30m','1h','4h','1d'].map(function(t) {
                 return '<option value="' + t + '"' + (t === tf ? ' selected' : '') + '>' + t + '</option>';
               }).join('') +
             '</select>' +

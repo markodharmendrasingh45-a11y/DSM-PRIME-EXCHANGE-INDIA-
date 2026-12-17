@@ -6,6 +6,10 @@
       tool: 'draw',      /* 'draw' | 'erase' */
       size: 3,           /* 1..24 */
       color: '#FFE047',
+      mouseMode: false,  /* v86: Steer pencil tip from ANY empty space like a mouse! */
+      penDown: true,     /* true = लिखें · false = उठाएँ (केवल कर्सर घुमाएँ) */
+      curX: null,
+      curY: null,
       strokesByScope: {},
       curStroke: null,
       erasePt: null,
@@ -76,6 +80,17 @@
         bar.classList.toggle('shifted', !!(typeof pattiOpen !== 'undefined' && pattiOpen));
       }
       if (dBtn) dBtn.classList.toggle('active', v75PencilState.tool === 'draw');
+      var mBtn = document.getElementById('v75MouseModeBtn');
+      var lBtn = document.getElementById('v75PenLiftBtn');
+      if (mBtn) {
+        mBtn.classList.toggle('active', !!v75PencilState.mouseMode);
+        mBtn.textContent = v75PencilState.mouseMode ? '🖱 माउस: ON' : '🖱 माउस';
+      }
+      if (lBtn) {
+        lBtn.style.display = v75PencilState.mouseMode ? 'inline-flex' : 'none';
+        lBtn.classList.toggle('active', !!v75PencilState.penDown);
+        lBtn.textContent = v75PencilState.penDown ? '✏️ लिख रहा' : '✋ उठा हुआ';
+      }
       if (eBtn) {
         eBtn.classList.toggle('active', false);
         eBtn.classList.toggle('erase-on', v75PencilState.tool === 'erase');
@@ -225,7 +240,46 @@
       };
     }
 
+    window.v86TogglePencilMouseMode = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      v75PencilState.mouseMode = !v75PencilState.mouseMode;
+      if (v75PencilState.mouseMode) {
+        var b = (typeof getPlotBounds === 'function') ? getPlotBounds() : { plotW: 320, plotH: 420 };
+        if (v75PencilState.curX === null || !isFinite(v75PencilState.curX)) v75PencilState.curX = Math.round(b.plotW * 0.5);
+        if (v75PencilState.curY === null || !isFinite(v75PencilState.curY)) v75PencilState.curY = Math.round(b.plotH * 0.45);
+        v75PencilState.penDown = false; /* Start lifted so user positions tip cleanly, then 1 tap writes! */
+        if (typeof showSmartToast === 'function') showSmartToast('🖱 पेंसिल माउस चालू — कहीं भी खाली जगह से चलाएँ, 1 टैप से लिखें/उठाएँ');
+      } else {
+        v75PencilState.curStroke = null;
+        if (typeof showSmartToast === 'function') showSmartToast('✏️ सामान्य पेंसिल मोड चालू');
+      }
+      v75SyncPencilUi();
+      renderDrawings();
+    };
+
+    window.v86TogglePencilPenLift = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      v75PencilState.penDown = !v75PencilState.penDown;
+      if (!v75PencilState.penDown) v75OnPencilUp(false);
+      v75SyncPencilUi();
+      renderDrawings();
+    };
+
     function v75OnPencilDown(sx, sy) {
+      if (v75PencilState.mouseMode) {
+        var bM = (typeof getPlotBounds === 'function') ? getPlotBounds() : { plotW: 320, plotH: 420 };
+        if (v75PencilState.curX === null || !isFinite(v75PencilState.curX)) v75PencilState.curX = Math.round(bM.plotW * 0.5);
+        if (v75PencilState.curY === null || !isFinite(v75PencilState.curY)) v75PencilState.curY = Math.round(bM.plotH * 0.45);
+        var mx = v75PencilState.curX, my = v75PencilState.curY;
+        if (v75PencilState.tool === 'erase' && v75PencilState.penDown) {
+          v75PencilState.erasePt = { x: mx, y: my };
+          v75EraseAtPoint(mx, my);
+        } else if (v75PencilState.tool === 'draw' && v75PencilState.penDown) {
+          v75PencilState.curStroke = { color: v75PencilState.color, size: v75PencilState.size, pts: [v75MakeChartPt(mx, my)] };
+        }
+        v75SchedulePencilPaint();
+        return;
+      }
       if (v75PencilState.tool === 'erase') {
         v75PencilState.erasePt = { x: sx, y: sy };
         v75EraseAtPoint(sx, sy);
@@ -241,7 +295,30 @@
       v75SchedulePencilPaint();
     }
 
-    function v75OnPencilMove(sx, sy) {
+    function v75OnPencilMove(sx, sy, adx, ady) {
+      if (v75PencilState.mouseMode) {
+        var bM = (typeof getPlotBounds === 'function') ? getPlotBounds() : { plotW: 320, plotH: 420 };
+        var dxM = isFinite(adx) ? adx : 0;
+        var dyM = isFinite(ady) ? ady : 0;
+        v75PencilState.curX = Math.max(6, Math.min(bM.plotW - 6, (v75PencilState.curX || 120) + dxM));
+        v75PencilState.curY = Math.max(8, Math.min(bM.plotH - 8, (v75PencilState.curY || 120) + dyM));
+        var mx = v75PencilState.curX, my = v75PencilState.curY;
+        if (v75PencilState.tool === 'erase' && v75PencilState.penDown) {
+          v75PencilState.erasePt = { x: mx, y: my };
+          v75EraseAtPoint(mx, my);
+        } else if (v75PencilState.tool === 'draw' && v75PencilState.penDown) {
+          if (!v75PencilState.curStroke) {
+            v75PencilState.curStroke = { color: v75PencilState.color, size: v75PencilState.size, pts: [v75MakeChartPt(mx, my)] };
+          } else {
+            var lastM = v75PencilState.curStroke.pts[v75PencilState.curStroke.pts.length - 1];
+            if (!lastM || Math.hypot(mx - lastM._sx, my - lastM._sy) >= 2.0) {
+              v75PencilState.curStroke.pts.push(v75MakeChartPt(mx, my));
+            }
+          }
+        }
+        v75SchedulePencilPaint();
+        return;
+      }
       if (v75PencilState.tool === 'erase') {
         v75PencilState.erasePt = { x: sx, y: sy };
         v75EraseAtPoint(sx, sy);
@@ -256,7 +333,12 @@
       v75SchedulePencilPaint();
     }
 
-    function v75OnPencilUp() {
+    function v75OnPencilUp(wasQuickTap) {
+      if (v75PencilState.mouseMode && wasQuickTap) {
+        v75PencilState.penDown = !v75PencilState.penDown;
+        v75SyncPencilUi();
+        if (typeof showSmartToast === 'function') showSmartToast(v75PencilState.penDown ? '✏️ पेंसिल नीचे — अब स्लाइड पर लिखेगी' : '✋ पेंसिल ऊपर — अब केवल कर्सर चलेगा');
+      }
       if (v75PencilState.tool === 'erase') {
         v75PencilState.erasePt = null;
         renderDrawings();
@@ -334,6 +416,25 @@
         ctx.strokeStyle = '#FF2E54';
         ctx.setLineDash([4, 3]);
         ctx.stroke();
+        ctx.restore();
+      }
+      if (v75PencilState.active && v75PencilState.mouseMode && isFinite(v75PencilState.curX) && isFinite(v75PencilState.curY)) {
+        var pmx = v75PencilState.curX, pmy = v75PencilState.curY;
+        var pCol = v75PencilState.tool === 'erase' ? '#FF2E54' : (v75PencilState.penDown ? '#00FFAA' : '#00E5FF');
+        ctx.save();
+        ctx.strokeStyle = pCol;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(pmx - 11, pmy); ctx.lineTo(pmx + 11, pmy);
+        ctx.moveTo(pmx, pmy - 11); ctx.lineTo(pmx, pmy + 11);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pmx, pmy, v75PencilState.penDown ? 6.5 : 8.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pmx, pmy, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
         ctx.restore();
       }
     }

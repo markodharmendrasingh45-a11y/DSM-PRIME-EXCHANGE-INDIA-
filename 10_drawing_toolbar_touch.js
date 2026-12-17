@@ -221,9 +221,11 @@
             elAimHint.textContent = xh.snapKind + ' पकड़ा · प्लॉट के लिए टैप करें';
             elAimHint.style.color = xh.snapKind === 'LOW' ? '#00F5A0' : '#FF3355';
           } else {
+            var _mSpdP1 = document.getElementById('aimMouseSpdBtn');
+            if (_mSpdP1) _mSpdP1.textContent = '🖱 ' + (Number(window.v86MouseSpeed || 1.0)) + 'x';
             elAimHint.textContent = isSnapActiveNow()
-              ? 'P1: कैंडल के नीचे लाएँ → टैप करें'
-              : 'P1: Slide → Tap to Plot';
+              ? '🖱 कहीं से भी स्लाइड करें (कैंडल पकड़) → टैप पर लगाएँ'
+              : '🖱 कहीं भी खाली जगह से माउस की तरह चलाएँ → टैप';
             elAimHint.style.color = '#CBD5E1';
           }
           elAimConfirmBtn.textContent = tool.pts === 1 ? '✓ Plot' : '✓ Plot P1';
@@ -241,7 +243,9 @@
         } else {
           elAimTargetBtn.textContent = editTarget === 'all' ? 'Move: All' : ('Move: P' + (editTarget + 1));
         }
-        elAimHint.textContent = 'स्लाइड करें → टैप पर लॉक होगा';
+        var _mSpdEl = document.getElementById('aimMouseSpdBtn');
+        if (_mSpdEl) _mSpdEl.textContent = '🖱 ' + (Number(window.v86MouseSpeed || 1.0)) + 'x';
+        elAimHint.textContent = '🖱 कहीं भी खाली जगह से माउस की तरह चलाएँ → टैप पर लॉक';
         elAimHint.style.color = '#CBD5E1';
         elAimConfirmBtn.textContent = '✓ Lock';
       }
@@ -536,15 +540,31 @@
       }
     }
 
+    window.v86CycleMouseSpeed = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var steps = [0.7, 1.0, 1.25, 1.6];
+      var cur = Number(window.v86MouseSpeed || 1.0);
+      var idxS = 1;
+      for (var si = 0; si < steps.length; si++) {
+        if (Math.abs(steps[si] - cur) < 0.08) { idxS = (si + 1) % steps.length; break; }
+      }
+      window.v86MouseSpeed = steps[idxS];
+      try { window.__dsmLS.setItem('dsm_v86_mouse_spd', String(window.v86MouseSpeed)); } catch (e) {}
+      var btn = document.getElementById('aimMouseSpdBtn');
+      if (btn) btn.textContent = '🖱 ' + window.v86MouseSpeed + 'x';
+      if (typeof showSmartToast === 'function') showSmartToast('🖱 माउस गति: ' + window.v86MouseSpeed + 'x (कहीं से भी खाली जगह पर स्लाइड करें)');
+    };
+
     function calcAdaptiveDelta(stepDx, stepDy, dtMs) {
       var dist = Math.hypot(stepDx, stepDy);
       var speed = dist / Math.max(8, dtMs); /* px per ms */
-      /* Slow careful thumb -> 0.58x micro precision; normal -> 1.0x; fast flick -> 1.48x quick reach */
-      var gain = 1.0;
-      if (speed < 0.22) gain = 0.58;
-      else if (speed < 0.45) gain = 0.58 + ((speed - 0.22) / 0.23) * 0.42;
-      else if (speed > 0.85) gain = Math.min(1.52, 1.0 + (speed - 0.85) * 0.45);
-      return { dx: stepDx * gain, dy: stepDy * gain };
+      var uSpd = Math.max(0.5, Math.min(2.2, Number(window.v86MouseSpeed || 1.0)));
+      /* v86 Smooth Mouse-Trackpad Curve: crisp micro control + effortless full-screen reach from ANY empty side! */
+      var gain = 1.05;
+      if (speed < 0.18) gain = 0.78;
+      else if (speed < 0.45) gain = 0.78 + ((speed - 0.18) / 0.27) * 0.27;
+      else if (speed > 0.75) gain = Math.min(1.68, 1.05 + (speed - 0.75) * 0.55);
+      return { dx: stepDx * gain * uSpd, dy: stepDy * gain * uSpd };
     }
 
     /* Thumb-Clear Crosshair Offset: Always keeps crosshair center 78px ABOVE thumb (or cleanly sideways at top edge) so thumb NEVER hides center! */
@@ -586,7 +606,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         v75OnPencilDown(sx, sy);
-        dragState = { kind: 'v75_pencil', startX: sx, startY: sy, moved: false };
+        dragState = { kind: 'v75_pencil', startX: sx, startY: sy, lastX: sx, lastY: sy, lastTime: Date.now(), moved: false };
         return;
       }
 
@@ -798,7 +818,12 @@
       if (dragState.kind === 'v75_pencil') {
         ev.preventDefault();
         ev.stopPropagation();
-        v75OnPencilMove(sx, sy);
+        var nowPm = Date.now();
+        var adPm = calcAdaptiveDelta(sx - dragState.lastX, sy - dragState.lastY, nowPm - dragState.lastTime);
+        dragState.lastX = sx;
+        dragState.lastY = sy;
+        dragState.lastTime = nowPm;
+        v75OnPencilMove(sx, sy, adPm.dx, adPm.dy);
         return;
       }
 
@@ -876,10 +901,12 @@
           if (!d.locked) {
             elFloatBar.classList.remove('open');
             closeDrawSettings();
-            var totalDx = sx - dragState.startX;
-            var totalDy = sy - dragState.startY;
+            var nowHd = Date.now();
+            var adHd = calcAdaptiveDelta(sx - dragState.lastX, sy - dragState.lastY, nowHd - dragState.lastTime);
+            dragState.lastX = sx; dragState.lastY = sy; dragState.lastTime = nowHd;
+            dragState.accDx += adHd.dx; dragState.accDy += adHd.dy;
             var tgt = dragState.kind === 'handle' ? dragState.handleIdx : 'all';
-            applyOffsetFromOrigin(d, tgt, dragState.origPts, dragState.origXh, totalDx, totalDy);
+            applyOffsetFromOrigin(d, tgt, dragState.origPts, dragState.origXh, dragState.accDx, dragState.accDy);
             renderDrawings();
           }
         }
@@ -901,7 +928,7 @@
       if (st.kind === 'v75_pencil') {
         ev.preventDefault();
         ev.stopPropagation();
-        v75OnPencilUp();
+        v75OnPencilUp(!st.moved);
         return;
       }
 

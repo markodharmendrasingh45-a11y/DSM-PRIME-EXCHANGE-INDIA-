@@ -1825,3 +1825,21 @@ body.v75-pencil-on #aimBar {
   pointer-events: none !important;
   transform: translate(-50%, 140%) !important;
 }
+
+
+/* ================= v86 MOUSE TRACKPAD SPEED & PENCIL MOUSE CONTROLS ================= */
+#aimMouseSpdBtn {
+  border-color: rgba(0, 229, 255, 0.55) !important;
+  color: #7CE8FF !important;
+  font-family: ui-monospace, monospace;
+}
+#v75MouseModeBtn.active {
+  border-color: #00E5FF !important;
+  background: rgba(0, 229, 255, 0.20) !important;
+  color: #7CE8FF !important;
+}
+#v75PenLiftBtn.active {
+  border-color: #00FFAA !important;
+  background: rgba(0, 255, 170, 0.20) !important;
+  color: #00FFAA !important;
+}

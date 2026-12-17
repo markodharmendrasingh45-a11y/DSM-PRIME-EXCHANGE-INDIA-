@@ -648,14 +648,23 @@
       ctx.lineTo(cx, b.plotH);
       ctx.stroke();
 
-      /* Crisp solid center intersection hair (zero circle) */
+      /* v86 Crisp Glowing Mouse-Center Target Reticle (Steer smoothly from ANY empty space!) */
       ctx.setLineDash([]);
       ctx.strokeStyle = isInspect ? '#FFE047' : accent;
-      ctx.lineWidth = snapped ? 2.2 : 1.85;
+      ctx.lineWidth = snapped ? 2.2 : 1.9;
       ctx.beginPath();
-      ctx.moveTo(cx - 7, cy); ctx.lineTo(cx + 7, cy);
-      ctx.moveTo(cx, cy - 7); ctx.lineTo(cx, cy + 7);
+      ctx.moveTo(cx - 10, cy); ctx.lineTo(cx + 10, cy);
+      ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 10);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, snapped ? 6.5 : 5.5, 0, Math.PI * 2);
+      ctx.strokeStyle = isInspect ? '#00E5FF' : accent;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
 
       /* Compact snap pill for LOW / HIGH / MAGNETIC ENTRY */
       if (snapped) {

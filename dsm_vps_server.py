@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 85
+DSM_VPS_VERSION = 86
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -48,6 +48,7 @@ TIMEFRAMES = [
     ("1m", 60, "1 मिनट", None),
     ("3m", 180, "3 मिनट", None),
     ("5m", 300, "5 मिनट", None),
+    ("10m", 600, "10 मिनट", "5m"),
     ("15m", 900, "15 मिनट", None),
     ("30m", 1800, "30 मिनट", None),
     ("1h", 3600, "1 घंटा", None),
@@ -525,7 +526,9 @@ def aggregate_candles(candles, target_res):
     buckets = {}
     for c in ordered:
         ts = c["ts"]
-        if target_res == "12h":
+        if target_res == "10m":
+            key = (ts // 600) * 600
+        elif target_res == "12h":
             key = (ts // 43200) * 43200
         elif target_res == "2w":
             key = (ts // 1209600) * 1209600
@@ -688,8 +691,8 @@ def fetch_raw_candles(symbol, res, sec, bars_needed=210):
 def fetch_timeframe(symbol, res, sec, label, fallback_base):
     candles, source = fetch_raw_candles(symbol, res, sec, bars_needed=210)
     if len(candles) < 5 and fallback_base:
-        base_sec = {"6h": 21600, "1w": 604800, "1d": 86400}[fallback_base]
-        base_bars = {"6h": 420, "1w": 260, "1d": 1100}[fallback_base]
+        base_sec = {"5m": 300, "6h": 21600, "1w": 604800, "1d": 86400}[fallback_base]
+        base_bars = {"5m": 440, "6h": 420, "1w": 260, "1d": 1100}[fallback_base]
         base_candles, base_src = fetch_raw_candles(symbol, fallback_base, base_sec, bars_needed=base_bars)
         if base_candles:
             candles = aggregate_candles(base_candles, res)
@@ -1395,7 +1398,7 @@ MASTER_CONFIG_DEFAULT = {
     "mode": "LIVE",
     "coin": "ETH",
     "trade_mode": "futures_only",
-    "tf": "5m",
+    "tf": "10m",
     "lot_mode": "fixed",
     "fixed_lots": 1,
     "auto_pct": 100.0,
@@ -1409,8 +1412,8 @@ MASTER_CONFIG_DEFAULT = {
     "bank_alert_enabled": True,
     "usd_inr": 85.0,
     "poll_sec": 2.0,
-    "st_period": 10,
-    "st_mult": 2.1,
+    "st_period": 1,
+    "st_mult": 1.0,
     "st_signal_engine": "classic",
     "st_source": "hl2",
     "st_atr_method": "rma",
@@ -1432,7 +1435,7 @@ MASTER_CONFIG_DEFAULT = {
 }
 
 TF_SECONDS_MAP = {
-    "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
+    "1m": 60, "3m": 180, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
     "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "1d": 86400,
 }
 
@@ -1449,7 +1452,7 @@ def sanitize_master_config(raw):
     tm = str(cfg.get("trade_mode", "futures_only")).lower()
     cfg["trade_mode"] = tm if tm in ("futures_only", "options_only", "both") else "futures_only"
     tf = str(cfg.get("tf", "5m"))
-    cfg["tf"] = tf if tf in TF_SECONDS_MAP else "5m"
+    cfg["tf"] = tf if tf in TF_SECONDS_MAP else "10m"
     lm = str(cfg.get("lot_mode", "fixed")).lower()
     cfg["lot_mode"] = lm if lm in ("fixed", "auto_pct") else "fixed"
     try:
@@ -1936,7 +1939,7 @@ DSMAUTOSP_VPS_STATE = {
     "running": False,
     "coin": "ETH",
     "trade_mode": "futures_only",
-    "tf": "5m",
+    "tf": "10m",
     "lot_mode": "fixed",
     "fixed_lots": 1,
     "auto_pct": 100.0,
@@ -1950,8 +1953,8 @@ DSMAUTOSP_VPS_STATE = {
     "bank_alert_enabled": True,
     "usd_inr": 85.0,
     "poll_sec": 2.0,
-    "st_period": 10,
-    "st_mult": 2.1,
+    "st_period": 1,
+    "st_mult": 1.0,
     "st_signal_engine": "classic",
     "st_source": "hl2",
     "st_atr_method": "rma",
@@ -1971,14 +1974,14 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v85 अल्ट्रा-फास्ट बुद्धिमान इंजन तैयार",
+    "last_note": "DSMAUTOSP v86 अल्ट्रा-फास्ट बुद्धिमान इंजन तैयार",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
     "ws_last_msg_ts": 0.0,
     "ws_latency_ms": 0,
     "ws_symbol": "ETHUSD",
-    "ws_tf": "5m",
+    "ws_tf": "10m",
     "ws_live_price": 0.0,
     "last_exec_ms": 0,
     "last_adx": 0.0,
@@ -1995,6 +1998,79 @@ _DSM_WS_WAKE_EVENT = _dsm_threading.Event()
 _DSM_WS_BARS_LOCK = _dsm_threading.Lock()
 _DSM_WS_BARS_CACHE = {"key": "", "bars": []}
 _DSM_MTF_CACHE = {"key": "", "dir": 0, "ts": 0}
+
+
+def _dsm_aggregate_bars_tf(raw_bars, tf_sec):
+    """Aggregates base candles (e.g. 5m) into exact tf_sec (e.g. 600s = 10m) OHLCV buckets."""
+    if not raw_bars or tf_sec <= 0:
+        return []
+    ordered = sorted(raw_bars, key=lambda b: b["time"])
+    buckets = {}
+    for b in ordered:
+        bk = (int(b["time"]) // int(tf_sec)) * int(tf_sec)
+        if bk not in buckets:
+            buckets[bk] = {
+                "time": bk,
+                "open": float(b["open"]),
+                "high": float(b["high"]),
+                "low": float(b["low"]),
+                "close": float(b["close"]),
+                "volume": float(b.get("volume") or 0.0),
+            }
+        else:
+            cur = buckets[bk]
+            if float(b["high"]) > cur["high"]:
+                cur["high"] = float(b["high"])
+            if float(b["low"]) < cur["low"]:
+                cur["low"] = float(b["low"])
+            cur["close"] = float(b["close"])
+            cur["volume"] += float(b.get("volume") or 0.0)
+    return [buckets[k] for k in sorted(buckets.keys())]
+
+
+def _dsm_fetch_vps_candles(symbol, tf, lookback_bars, now_s):
+    """Fetches authentic Delta Exchange India candles; seamlessly aggregates 5m -> 10m since Delta has no native 10m endpoint."""
+    tf_s = str(tf or "10m")
+    tf_sec = TF_SECONDS_MAP.get(tf_s, 600)
+    if tf_s == "10m":
+        base_res = "5m"
+        base_sec = 300
+        start_s = int(now_s) - tf_sec * int(lookback_bars) - base_sec * 4
+    else:
+        base_res = tf_s
+        base_sec = tf_sec
+        start_s = int(now_s) - tf_sec * int(lookback_bars)
+    c_url = f"{DELTA_BASE}/v2/history/candles?resolution={base_res}&symbol={symbol}&start={start_s}&end={int(now_s) + base_sec}"
+    rows = http_get_json(c_url, timeout=10).get("result", []) or []
+    raw_bars = sorted(
+        [{
+            "time": int(x["time"]),
+            "open": float(x["open"]),
+            "high": float(x["high"]),
+            "low": float(x["low"]),
+            "close": float(x["close"]),
+            "volume": float(x.get("volume") or 0.0),
+        } for x in rows],
+        key=lambda b: b["time"],
+    )
+    if tf_s == "10m":
+        return _dsm_aggregate_bars_tf(raw_bars, 600)
+    return raw_bars
+
+
+def _dsm_apply_v86_default_10m_once():
+    """One-time non-permanent default upgrade: sets default TF=10m & ST(1, 1.0) once; future user changes are 100% preserved."""
+    try:
+        if get_state("v86_default_10m_applied", False):
+            return
+        cur = load_master_config()
+        cur["tf"] = "10m"
+        cur["st_period"] = 1
+        cur["st_mult"] = 1.0
+        save_master_config(cur)
+        set_state("v86_default_10m_applied", True)
+    except Exception:
+        pass
 
 
 class DSMDeltaWebSocket:
@@ -2098,13 +2174,15 @@ class DSMDeltaWebSocket:
     def _subscribe(self, sym, tf):
         self.sub_sym = sym
         self.sub_tf = tf
+        self._sub_vols = {}
         DSMAUTOSP_VPS_STATE["ws_symbol"] = sym
         DSMAUTOSP_VPS_STATE["ws_tf"] = tf
+        ws_res = "5m" if tf == "10m" else tf
         self.send_json({
             "type": "subscribe",
             "payload": {
                 "channels": [
-                    {"name": f"candlestick_{tf}", "symbols": [sym]},
+                    {"name": f"candlestick_{ws_res}", "symbols": [sym]},
                     {"name": "v2/ticker", "symbols": [sym]},
                 ]
             },
@@ -2112,22 +2190,9 @@ class DSMDeltaWebSocket:
 
     def _seed_rest_bars(self, sym, tf):
         try:
-            tf_sec = TF_SECONDS_MAP.get(tf, 300)
             now_s = int(time.time())
-            lookback = max(160, int(DSMAUTOSP_VPS_STATE.get("st_period", 10)) + 60)
-            c_url = f"{DELTA_BASE}/v2/history/candles?resolution={tf}&symbol={sym}&start={now_s - tf_sec * lookback}&end={now_s + tf_sec}"
-            rows = http_get_json(c_url, timeout=10).get("result", []) or []
-            bars = sorted(
-                [{
-                    "time": int(x["time"]),
-                    "open": float(x["open"]),
-                    "high": float(x["high"]),
-                    "low": float(x["low"]),
-                    "close": float(x["close"]),
-                    "volume": float(x.get("volume") or 0.0),
-                } for x in rows],
-                key=lambda b: b["time"],
-            )
+            lookback = max(160, int(DSMAUTOSP_VPS_STATE.get("st_period", 1)) + 60)
+            bars = _dsm_fetch_vps_candles(sym, tf, lookback, now_s)
             with _DSM_WS_BARS_LOCK:
                 _DSM_WS_BARS_CACHE["key"] = f"{sym}_{tf}"
                 _DSM_WS_BARS_CACHE["bars"] = bars[-320:]
@@ -2140,32 +2205,56 @@ class DSMDeltaWebSocket:
         t_sec = int(raw_t // 1_000_000) if int(raw_t) > 10_000_000_000 else int(raw_t)
         if t_sec <= 0:
             return
-        bar = {
-            "time": t_sec,
-            "open": float(msg.get("open") or 0),
-            "high": float(msg.get("high") or 0),
-            "low": float(msg.get("low") or 0),
-            "close": float(msg.get("close") or 0),
-            "volume": float(msg.get("volume") or 0),
-        }
-        if bar["close"] <= 0:
+        o_v = float(msg.get("open") or 0)
+        h_v = float(msg.get("high") or 0)
+        l_v = float(msg.get("low") or 0)
+        c_v = float(msg.get("close") or 0)
+        v_v = float(msg.get("volume") or 0)
+        if c_v <= 0:
             return
-        DSMAUTOSP_VPS_STATE["ws_live_price"] = bar["close"]
+        DSMAUTOSP_VPS_STATE["ws_live_price"] = c_v
         key = f"{sym}_{tf}"
         new_bar_opened = False
-        with _DSM_WS_BARS_LOCK:
-            if _DSM_WS_BARS_CACHE["key"] != key:
-                return
-            arr = _DSM_WS_BARS_CACHE["bars"]
-            if not arr:
-                arr.append(bar)
-            elif bar["time"] > arr[-1]["time"]:
-                arr.append(bar)
-                if len(arr) > 340:
-                    del arr[:-320]
-                new_bar_opened = True
-            elif bar["time"] == arr[-1]["time"]:
-                arr[-1] = bar
+        if tf == "10m":
+            bk = (t_sec // 600) * 600
+            if not hasattr(self, "_sub_vols"):
+                self._sub_vols = {}
+            self._sub_vols[t_sec] = v_v
+            # Keep only last 6 sub-bars in memory
+            if len(self._sub_vols) > 6:
+                for old_k in sorted(self._sub_vols.keys())[:-6]:
+                    self._sub_vols.pop(old_k, None)
+            bk_vol = sum(val for st_k, val in self._sub_vols.items() if (st_k // 600) * 600 == bk)
+            with _DSM_WS_BARS_LOCK:
+                if _DSM_WS_BARS_CACHE["key"] != key:
+                    return
+                arr = _DSM_WS_BARS_CACHE["bars"]
+                if not arr or bk > arr[-1]["time"]:
+                    arr.append({"time": bk, "open": o_v, "high": h_v, "low": l_v, "close": c_v, "volume": bk_vol})
+                    if len(arr) > 340:
+                        del arr[:-320]
+                    new_bar_opened = len(arr) > 1
+                elif bk == arr[-1]["time"]:
+                    lb = arr[-1]
+                    if h_v > lb["high"]: lb["high"] = h_v
+                    if l_v < lb["low"]: lb["low"] = l_v
+                    lb["close"] = c_v
+                    lb["volume"] = max(lb["volume"], bk_vol)
+        else:
+            bar = {"time": t_sec, "open": o_v, "high": h_v, "low": l_v, "close": c_v, "volume": v_v}
+            with _DSM_WS_BARS_LOCK:
+                if _DSM_WS_BARS_CACHE["key"] != key:
+                    return
+                arr = _DSM_WS_BARS_CACHE["bars"]
+                if not arr:
+                    arr.append(bar)
+                elif bar["time"] > arr[-1]["time"]:
+                    arr.append(bar)
+                    if len(arr) > 340:
+                        del arr[:-320]
+                    new_bar_opened = True
+                elif bar["time"] == arr[-1]["time"]:
+                    arr[-1] = bar
         if new_bar_opened:
             # Previous candle JUST closed — wake worker loop in <5ms!
             _DSM_WS_WAKE_EVENT.set()
@@ -2453,13 +2542,15 @@ def _dsm_run_st_backtest(symbol="ETHUSD", tf="5m", days=30, period=10, mult=2.1,
     now_s = int(time.time())
     start_s = now_s - days_i * 86400
 
-    # Fetch candles in chunks of 1800 bars max per request
-    chunk_sec = tf_sec * 1600
+    # Fetch candles in chunks of 1800 bars max per request (aggregate 5m -> 10m for 10m TF!)
+    api_res = "5m" if tf_s == "10m" else tf_s
+    api_sec = 300 if tf_s == "10m" else tf_sec
+    chunk_sec = api_sec * 1600
     all_map = {}
     cur = start_s
     while cur < now_s:
         en = min(now_s, cur + chunk_sec)
-        url = f"{DELTA_BASE}/v2/history/candles?resolution={tf_s}&symbol={sym}&start={cur}&end={en}"
+        url = f"{DELTA_BASE}/v2/history/candles?resolution={api_res}&symbol={sym}&start={cur}&end={en}"
         try:
             rows = http_get_json(url, timeout=12).get("result", []) or []
             for x in rows:
@@ -2470,10 +2561,11 @@ def _dsm_run_st_backtest(symbol="ETHUSD", tf="5m", days=30, period=10, mult=2.1,
                 }
         except Exception:
             pass
-        cur = en + tf_sec
+        cur = en + api_sec
         time.sleep(0.08)
 
-    bars = [all_map[k] for k in sorted(all_map.keys())]
+    raw_bt = [all_map[k] for k in sorted(all_map.keys())]
+    bars = _dsm_aggregate_bars_tf(raw_bt, 600) if tf_s == "10m" else raw_bt
     if len(bars) < max(35, int(period) + 20):
         return {"ok": False, "error": "बैकटेस्ट के लिए पर्याप्त ऐतिहासिक कैंडल नहीं मिलीं"}
 
@@ -2828,15 +2920,7 @@ def dsmautosp_vps_worker_loop():
                         bars = list(_DSM_WS_BARS_CACHE["bars"])
             if not bars:
                 lookback_bars = max(120, int(DSMAUTOSP_VPS_STATE["st_period"]) + 40)
-                c_url = f"{DELTA_BASE}/v2/history/candles?resolution={tf}&symbol={fut_sym}&start={now_s - tf_sec * lookback_bars}&end={now_s + tf_sec}"
-                rows = http_get_json(c_url, timeout=10).get("result", []) or []
-                bars = sorted(
-                    [{
-                        "time": int(x["time"]), "open": float(x["open"]), "high": float(x["high"]),
-                        "low": float(x["low"]), "close": float(x["close"]), "volume": float(x.get("volume") or 0.0),
-                    } for x in rows],
-                    key=lambda b: b["time"],
-                )
+                bars = _dsm_fetch_vps_candles(fut_sym, tf, lookback_bars, now_s)
 
             sig = _dsm_calc_supertrend_flip(
                 bars,
@@ -3039,7 +3123,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/85", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/86", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3333,12 +3417,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v85",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v86",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 85),
+                "app_version": ver.get("version", 86),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3405,7 +3489,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v85",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v86",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3687,13 +3771,14 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     init_db()
     ensure_pwa_icons_from_html()
+    _dsm_apply_v86_default_10m_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v85 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v86 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
