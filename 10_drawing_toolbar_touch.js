@@ -274,7 +274,7 @@
       xh.visible = false;
       saveDrawings();
       if (editedD && (editedD.type === 'longpos' || editedD.type === 'shortpos') && (editedTgt === 1 || editedTgt === 2)) {
-        if (typeof brokerState !== 'undefined' && brokerState.connected && brokerState.routeManual && editedD.pts && editedD.pts.length >= 3) {
+        if ((window.__DSM_APP_MODE || 'manual') === 'real' && typeof brokerState !== 'undefined' && brokerState.connected && brokerState.routeManual && editedD.pts && editedD.pts.length >= 3) {
           brokerFetch('/api/delta/modify_sltp', 'POST', {
             symbol: currentSym,
             sl_price: editedTgt === 2 ? Number(editedD.pts[2].p.toFixed(2)) : null,

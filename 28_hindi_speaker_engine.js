@@ -187,29 +187,40 @@
     };
 
     var _v76ObsTimer = null;
+    var _v85SpkMo = null;
+    var _v85SpkTargets = [
+      "dsmV15HubOverlay", "brokerBody", "autoTradeBody", "walletBody",
+      "newsBody", "logoShowcaseOverlay", "rbBody", "dsmBankBody", "calcPanel", "optChainPanel"
+    ];
+    function v85ReconnectSpkMo() {
+      if (!_v85SpkMo) return;
+      _v85SpkTargets.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) _v85SpkMo.observe(el, { childList: true, subtree: true });
+      });
+    }
+    var _origAttachSpk = window.v76AttachAllSpeakers;
+    window.v76AttachAllSpeakers = function(rootEl) {
+      /* v85 Anti-Heartbeat: disconnect observer while attaching so it NEVER self-triggers! */
+      if (_v85SpkMo) try { _v85SpkMo.disconnect(); } catch (e) {}
+      try { _origAttachSpk(rootEl); } catch (e) {}
+      v85ReconnectSpkMo();
+    };
     function v76ScheduleSpeakerAttach() {
       if (_v76ObsTimer) return;
       _v76ObsTimer = setTimeout(function() {
         _v76ObsTimer = null;
         window.v76AttachAllSpeakers(document);
-      }, 140);
+      }, 45);
     }
 
     setTimeout(function() {
       if (typeof window.v76ShowSpecTab === "function") window.v76ShowSpecTab("eth");
-      window.v76AttachAllSpeakers(document);
       try {
-        var targets = [
-          "dsmV15HubOverlay", "brokerBody", "autoTradeBody", "walletBody",
-          "newsBody", "logoShowcaseOverlay", "rbBody", "dsmBankBody", "calcPanel", "optChainPanel"
-        ];
-        var mo = new MutationObserver(v76ScheduleSpeakerAttach);
-        targets.forEach(function(id) {
-          var el = document.getElementById(id);
-          if (el) mo.observe(el, { childList: true, subtree: true });
-        });
+        _v85SpkMo = new MutationObserver(v76ScheduleSpeakerAttach);
+        window.v76AttachAllSpeakers(document);
       } catch (e) {}
-    }, 350);
+    }, 300);
   })();
 
 

@@ -103,6 +103,7 @@
     window.v75TogglePencilMode = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       v75PencilState.active = !v75PencilState.active;
+      if (document.body) document.body.classList.toggle('v75-pencil-on', !!v75PencilState.active);
       v75PencilState.curStroke = null;
       v75PencilState.erasePt = null;
       if (v75PencilState.active) {

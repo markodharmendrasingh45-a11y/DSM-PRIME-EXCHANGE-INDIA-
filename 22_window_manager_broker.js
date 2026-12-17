@@ -184,7 +184,7 @@
       if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept('logoshowcase');
       var imgEl = document.getElementById('logoShowcaseImg');
       if (imgEl && !imgEl.src) imgEl.src = DSM_FULL_CREST_SRC;
-      window.setLogoModalTab('brand');
+      window.setLogoModalTab('card');
       if (elLogoShowcase) elLogoShowcase.classList.add('open');
     };
     window.closeLogoShowcase = function(ev) {
@@ -436,8 +436,17 @@
         /* App Demo Wallet (₹500) and Real Delta India Account stay 100% separate */
 
         syncBrokerChrome();
-        if (brokerOpen) renderBrokerPanel();
-        if (typeof renderDrawings === 'function') renderDrawings();
+        if (brokerOpen) {
+          var aeBkOk = document.activeElement;
+          var typingBkOk = !!(aeBkOk && elBrokerPanel && elBrokerPanel.contains(aeBkOk) && (aeBkOk.tagName === 'INPUT' || aeBkOk.tagName === 'TEXTAREA' || aeBkOk.tagName === 'SELECT'));
+          if (showMsg || (!typingBkOk && !brokerTouching)) renderBrokerPanel();
+        }
+        /* v85 Anti-Jolt: Only repaint chart overlay canvas if real positions/prices actually changed! */
+        var _v85DrawSig = brokerState.positions.map(function(p){ return p.symbol + ':' + p.size + ':' + p.entry_price + ':' + p.mark_price; }).join('|');
+        if (_v85DrawSig !== window.__v85LastBrokerDrawSig) {
+          window.__v85LastBrokerDrawSig = _v85DrawSig;
+          if (typeof renderDrawings === 'function') renderDrawings();
+        }
         if (showMsg) showSmartToast('✅ Delta India सिंक पूरा (' + brokerState.mode + ')');
       }).catch(function() {
         brokerState.connecting = false;
@@ -1030,7 +1039,13 @@
         html += '</div>';
       }
 
-      elBrokerBody.innerHTML = html;
+      if (elBrokerBody.__v85LastHtml !== html) {
+        var _bkSc = elBrokerBody.scrollTop || 0;
+        elBrokerBody.__v85LastHtml = html;
+        elBrokerBody.innerHTML = html;
+        if (typeof window.v76AttachAllSpeakers === 'function') window.v76AttachAllSpeakers(elBrokerBody);
+        if (_bkSc > 0) elBrokerBody.scrollTop = _bkSc;
+      }
     }
 
     window.closeBrokerPanel = function(ev) {

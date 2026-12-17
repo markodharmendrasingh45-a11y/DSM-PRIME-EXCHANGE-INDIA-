@@ -368,16 +368,10 @@ body.dev-desktop #dsmV15HubOverlay:not(.fullscreen) {
   height: calc(100dvh - 16px - var(--v70-top) - var(--sat, 0px)) !important;
   max-height: calc(100dvh - 16px - var(--v70-top) - var(--sat, 0px)) !important;
 }
-body.dev-desktop.v77-desk-dock #stage,
-body.dev-curved.v77-desk-dock #stage,
-body.dev-tv.v77-desk-dock #stage {
-  left: calc(var(--patti-w) + var(--v77-side-w) + 12px) !important;
-  width: calc(100vw - var(--patti-w) - var(--v77-side-w) - 12px) !important;
-}
-body.dev-desktop.v77-desk-dock #chartHud,
-body.dev-curved.v77-desk-dock #chartHud,
-body.dev-tv.v77-desk-dock #chartHud {
-  left: calc(var(--patti-w) + var(--v77-side-w) + 22px) !important;
+/* v85 Anti-Jolt Lock: #stage NEVER shifts or resizes when opening/closing Left Patti windows! */
+#stage {
+  contain: layout style paint !important;
+  transform: translateZ(0);
 }
 
 /* 3. Curved & Ultrawide Monitor (21:9 / 32:9 / >= 2200px) — Spacious Pro Desk */
@@ -858,3 +852,49 @@ body.v65-replay-open #v81ReplayIntelStrip { display: flex; }
 }
 .v81-pstep.cur { border-color: #00FFAA; color: #00FFAA; background: rgba(0, 255, 170, 0.14); }
 .v81-pstep.done { border-color: #FFE047; color: #FFE047; }
+
+
+/* ================= v85 ZERO-JHATKA & ZERO-HEARTBEAT GPU SMOOTHNESS OVERRIDES ================= */
+#logoShowcaseOverlay,
+#indSettingsBackdrop,
+#barSettingsBackdrop,
+#psychOverlay,
+#dsmBankBackdrop,
+#dsmReplayBankBackdrop,
+#dsmTopVisBtn,
+#dsmTopClearBtn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#logoShowcaseOverlay.open,
+#psychOverlay.open {
+  background: rgba(0, 0, 0, 0.78) !important;
+}
+
+#brokerPanel,
+#walletPanel,
+#autoTradePanel,
+#optChainPanel,
+#calcPanel,
+#newsPanel,
+#rplBotPanel,
+#dsmV15HubOverlay,
+#chartHud {
+  transition: none !important;
+  contain: layout style paint;
+}
+
+.patti-icon-btn.news-alert {
+  animation: none !important;
+  border-color: #FFE047 !important;
+}
+
+.v76-spk-btn {
+  min-width: 22px !important;
+  height: 18px !important;
+  padding: 0 5px !important;
+  font-size: 10px !important;
+  margin-left: 4px !important;
+  vertical-align: middle;
+  transition: none !important;
+}

@@ -1123,7 +1123,7 @@
         legs.push({ side: useDir, pick: useDir === 'put' ? pPick : cPick, marginInr: m.activeMarginInr, lots: m.lots, mode: 'single2', pctLabel: '2%' });
       }
 
-      var routeReal = !!(opt2pctCfg.useRealWallet && typeof brokerState !== 'undefined' && brokerState.connected);
+      var routeReal = false; /* v85 Strict Lock: Real Delta orders come ONLY from 24x7 Mumbai VPS DSMAUTOSP! */
       var dtInfo = fmtHindiDayDateTimeIst(Date.now());
 
       legs.forEach(function(lg) {

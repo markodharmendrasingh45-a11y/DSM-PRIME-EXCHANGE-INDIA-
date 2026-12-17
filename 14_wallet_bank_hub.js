@@ -651,6 +651,26 @@
 
     function settleClosedTradeToWallet(pos, m, isAutoSource) {
       var pnlInr = Number(m.pnlInr || 0);
+      /* v85 Strict Isolation: Manual trades closed during Replay NEVER touch Manual Demo ₹500 Wallet — log strictly to Replay! */
+      var isInReplay = (window.__DSM_APP_MODE === 'replay') || (typeof replayState !== 'undefined' && replayState && replayState.active);
+      if (isInReplay && !isAutoSource) {
+        if (typeof dsmautospRpl !== 'undefined' && dsmautospRpl) {
+          dsmautospRpl.fundInr = Math.max(0, Number(((dsmautospRpl.fundInr || 500) + pnlInr).toFixed(2)));
+          if (pnlInr >= 0) dsmautospRpl.wins = (dsmautospRpl.wins || 0) + 1;
+          else dsmautospRpl.losses = (dsmautospRpl.losses || 0) + 1;
+          dsmautospRpl.trades = dsmautospRpl.trades || [];
+          dsmautospRpl.trades.unshift({
+            ts: Date.now(), sym: currentSym || 'ETHUSD', type: 'रीप्ले मैनुअल',
+            side: (pos && pos.type === 'longpos') ? 'long' : 'short',
+            entry: Number(m.entry || 0), exit: Number(m.livePx || 0),
+            lots: (pos && pos.lots) || 1, feeInr: Number(m.feeInr || 0),
+            pnlInr: Number(pnlInr.toFixed(2)), reason: 'रीप्ले मैनुअल क्लोज़'
+          });
+          if (dsmautospRpl.trades.length > 300) dsmautospRpl.trades.length = 300;
+          if (typeof window.v81SaveReplayHistory === 'function') window.v81SaveReplayHistory();
+        }
+        return;
+      }
       var isBot = !!isAutoSource || !!(pos && pos.isAutoBot);
       if (isBot) {
         walletState.fnoBalanceInr = Math.max(0, Number((walletState.fnoBalanceInr + pnlInr).toFixed(2)));

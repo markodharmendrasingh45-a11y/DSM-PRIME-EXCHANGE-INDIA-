@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v84";
+const CACHE_NAME = "dsm-prime-pwa-v85";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -100,26 +100,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* v84 Single-File Instant Update Engine: Network-First (650ms) for JS/CSS so uploading ONLY 1 changed file updates immediately! */
+  /* v85 Single-File Instant Update Engine: 1800ms Network-First + Background Refresh for slow 4G networks! */
   const isCodeAsset = url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
   if (isCodeAsset && url.origin === self.location.origin) {
     const cleanAssetUrl = url.origin + url.pathname;
+    const netPromise = fetch(new Request(cleanAssetUrl, { cache: "no-cache" }))
+      .then((resp) => {
+        if (isValidStaticResp(url, resp)) {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(cleanAssetUrl, clone)).catch(() => {});
+          return resp;
+        }
+        throw new Error("invalid-code-resp");
+      });
     event.respondWith(
-      fetchWithTimeout(new Request(cleanAssetUrl, { cache: "no-cache" }), 650)
-        .then((resp) => {
-          if (isValidStaticResp(url, resp)) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(cleanAssetUrl, clone)).catch(() => {});
-            return resp;
-          }
-          throw new Error("invalid-code-resp");
-        })
-        .catch(() =>
-          caches.match(cleanAssetUrl).then((cached) => {
-            if (cached && isValidStaticResp(url, cached)) return cached;
-            return caches.match(event.request).then((c2) => c2 || fetch(event.request));
-          })
-        )
+      Promise.race([
+        netPromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout-1800")), 1800))
+      ]).catch(() => {
+        netPromise.catch(() => {});
+        return caches.match(cleanAssetUrl).then((cached) => {
+          if (cached && isValidStaticResp(url, cached)) return cached;
+          return caches.match(event.request).then((c2) => c2 || netPromise);
+        });
+      })
     );
     return;
   }

@@ -331,6 +331,12 @@
         var finalSl = sltp.sl, finalTp = sltp.tp;
 
         if (topQuickState.mode === 'market') {
+          /* v85 Fix: In REAL Delta profile, send order directly to Mumbai VPS WITHOUT creating a fake duplicate local box! */
+          if (isRealProf && typeof brokerRouteManualOrder === 'function') {
+            brokerRouteManualOrder({ symbol: s.id, side: side, size: finalLots, order_type: 'market_order', leverage: effLev });
+            showSmartToast((side === 'long' ? '🔗 रियल बाय भेजा: ' : '🔗 रियल सेल भेजा: ') + finalLots + 'L');
+            return;
+          }
           var mPos = createSmartPosition(side === 'long' ? 'longpos' : 'shortpos', { t: nowT, p: entryPx });
           if (!mPos) return;
           mPos.lots = finalLots;
@@ -346,9 +352,6 @@
           renderDrawings();
           updatePosDock();
           if (walletOpen) renderWalletPanel();
-          if (typeof brokerRouteManualOrder === 'function') {
-            brokerRouteManualOrder({ symbol: s.id, side: side, size: finalLots, order_type: 'market_order', leverage: effLev, sl_price: finalSl, tp_price: finalTp });
-          }
           showSmartToast((side === 'long' ? '🟢 मार्केट बाय: ' : '🔴 मार्केट सेल: ') + finalLots + 'L @ $' + fmtPrice(entryPx, currentSym, false));
         } else {
           var triggerDir = (entryPx <= livePx) ? 'lte' : 'gte';

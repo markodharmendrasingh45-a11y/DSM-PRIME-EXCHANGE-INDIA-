@@ -67,20 +67,9 @@
     }
 
     window.v77SyncDesktopSplit = function() {
+      /* v85 Anti-Jolt Lock: NEVER shift or resize #stage when opening/closing Left Patti windows — zero chart jolt! */
       var b = document.body;
-      if (!b) return;
-      var isDeskLike = b.classList.contains("dev-desktop") || b.classList.contains("dev-curved") || b.classList.contains("dev-tv");
-      var anyDocked = false;
-      if (isDeskLike) {
-        for (var i = 0; i < V77_SIDE_IDS.length; i++) {
-          if (v77IsWinVisibleAndDocked(V77_SIDE_IDS[i])) { anyDocked = true; break; }
-        }
-      }
-      var prev = b.classList.contains("v77-desk-dock");
-      b.classList.toggle("v77-desk-dock", anyDocked);
-      if (prev !== anyDocked && typeof resize === "function") {
-        setTimeout(function() { try { resize(); } catch (e) {} }, 60);
-      }
+      if (b && b.classList.contains("v77-desk-dock")) b.classList.remove("v77-desk-dock");
     };
 
     window.v77ApplyDeviceLayout = function() {
@@ -117,7 +106,7 @@
       } catch (e) {}
       var logoEl = document.getElementById("logoShowcaseImg");
       if (logoEl && logoEl.src) return logoEl.src;
-      return "./icon-192.png?v=84";
+      return "./icon-192.png?v=85";
     }
 
     function v77PaintExecCard(rep) {
@@ -242,7 +231,7 @@
         }, 120);
       };
       if (typeof window.v15OpenTab !== "function" && typeof window.v71LazyLoadScript === "function") {
-        window.v71LazyLoadScript("./tax_14tf_vps.js?v=84").then(goTax).catch(goTax);
+        window.v71LazyLoadScript("./tax_14tf_vps.js?v=85").then(goTax).catch(goTax);
       } else {
         goTax();
       }
@@ -449,7 +438,7 @@
         sIm.crossOrigin = "anonymous";
         sIm.onload = function() { drawSignaturesAndSave(sIm); };
         sIm.onerror = function() { drawSignaturesAndSave(null); };
-        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=84";
+        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=85";
       }
 
       var im = new Image();
@@ -465,15 +454,7 @@
     setTimeout(function() {
       v77ApplyDeviceLayout();
       v77PaintExecCard(null);
-      // Sync desktop side-by-side split whenever a panel opens/closes
-      try {
-        var watchIds = ["brokerBackdrop","walletBackdrop","autoTradeBackdrop","optChainBackdrop","calcBackdrop","newsBackdrop","rplBotBackdrop","dsmBankBackdrop","dsmV15HubOverlay"];
-        var mo = new MutationObserver(function() { v77SyncDesktopSplit(); });
-        watchIds.forEach(function(id) {
-          var el = document.getElementById(id);
-          if (el) mo.observe(el, { attributes: true, attributeFilter: ["class", "style"] });
-        });
-      } catch (e) {}
+      /* v85 Anti-Jolt: Removed 9-backdrop layout-thrashing MutationObserver so Left Patti opens/closes with 0ms chart jolt! */
     }, 350);
   })();
 

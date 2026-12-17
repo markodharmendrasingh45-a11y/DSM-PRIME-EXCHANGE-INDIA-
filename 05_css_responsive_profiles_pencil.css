@@ -1815,3 +1815,13 @@ body.v74-autohide-top #dsmWinNavBar.v74-nav-open {
 }
 
 
+
+
+/* ================= v85 PENCIL BAR ZERO-OVERLAP GUARD ================= */
+body.v75-pencil-on #replayBar,
+body.v75-pencil-on #topQuickTradeBar,
+body.v75-pencil-on #aimBar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate(-50%, 140%) !important;
+}

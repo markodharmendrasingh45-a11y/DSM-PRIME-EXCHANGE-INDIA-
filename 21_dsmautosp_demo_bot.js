@@ -720,6 +720,16 @@
       if (autoTradeOpen) renderAutoTradePanel();
     };
 
+    function v85SafePaintDom(el, htmlStr) {
+      if (!el) return;
+      if (el.__v85LastHtml === htmlStr) return; /* Zero-Heartbeat: skip DOM wipe if identical! */
+      var scTop = el.scrollTop || 0;
+      el.__v85LastHtml = htmlStr;
+      el.innerHTML = htmlStr;
+      if (typeof window.v76AttachAllSpeakers === 'function') window.v76AttachAllSpeakers(el);
+      if (scTop > 0) el.scrollTop = scTop;
+    }
+
     window.dsmautospRenderBotPanel = function(container, tab) {
       var isReal = dsmautospIsRealLive();
       var activeFund = dsmautospGetActiveFundInr();
@@ -748,7 +758,7 @@
         var rBk = dsmautospBankState.real;
         var dBk = dsmautospBankState.demo;
         var ledg = (isReal ? rBk.ledger : dBk.ledger) || [];
-        container.innerHTML =
+        var _v85H =
           '<div class="at-card" style="border-color:#FFE047;">' +
             '<div class="at-card-lbl"><span>🏦 DSMAUTOSP समर्पित बैंक (मैनुअल बैंक से 100% अलग)</span><span class="at-status-pill on">50% नियम</span></div>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">' +
@@ -776,13 +786,14 @@
                 '<div><div style="color:#FFFFFF;font-weight:800;">' + row.status + '</div><div style="color:#94A3B8;font-size:8.4px;">' + row.timeTxt + '</div></div>' +
                 '<div style="text-align:right;"><div style="color:#FFE047;font-weight:900;">+₹' + Math.round(row.bankInr) + ' बैंक</div><div style="color:#00FFAA;font-size:8.4px;">+₹' + Math.round(row.compInr) + ' कंपाउंड</div></div>' +
               '</div>';
+      v85SafePaintDom(container, _v85H);
             }).join('') : '<div style="font-size:9.8px;color:#94A3B8;text-align:center;padding:8px 0;">अभी तक कोई 100% लाभ चक्र दर्ज नहीं हुआ है।</div>') +
           '</div>';
         return;
       }
 
       if (tab === 'rules') {
-        container.innerHTML =
+        var _v85H =
           '<div class="at-card" style="border-color:#00FFAA;">' +
             '<div class="at-card-lbl"><span>⚙️ DSMAUTOSP सटीक नियम (संस्करण 64)</span></div>' +
             '<div style="font-size:10px;color:#E2E8F0;line-height:1.58;">' +
@@ -800,16 +811,18 @@
               '</div>' +
             '</div>' +
           '</div>';
+      v85SafePaintDom(container, _v85H);
         return;
       }
 
       if (tab === 'weekly') {
         var hist = dsmautosp.closedHistory || [];
-        container.innerHTML =
+        var _v85H =
           '<div class="at-card">' +
             '<div class="at-card-lbl"><span>📋 DSMAUTOSP बंद ट्रेड इतिहास</span><span>' + hist.length + ' ट्रेड</span></div>' +
             (hist.length ? hist.slice(0, 20).map(function(h) {
               var up = h.pnlInr >= 0;
+      v85SafePaintDom(container, _v85H);
               return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1E293B;font-size:9.5px;">' +
                 '<div><strong style="color:#FFFFFF;">' + h.type + ' · ' + h.sym + ' (' + h.side + ')</strong><div style="color:#94A3B8;font-size:8.4px;">' + h.reason + ' · ' + h.lots + 'L</div></div>' +
                 '<strong style="color:' + (up ? '#00FFAA' : '#FF4D6A') + ';">' + (up ? '+' : '') + '₹' + Math.round(h.pnlInr) + '</strong>' +
@@ -855,7 +868,7 @@
           '</div>';
       }
 
-      container.innerHTML = (typeof window.v81RenderAutobotStageCard === 'function' ? window.v81RenderAutobotStageCard() : '') + 
+      var _v85H = (typeof window.v81RenderAutobotStageCard === 'function' ? window.v81RenderAutobotStageCard() : '') + 
         '<div class="at-card" style="border-color:' + (isReal ? '#00FFAA' : '#FFE047') + ';">' +
           '<div class="at-card-lbl"><span>⚡ DSMAUTOSP (' + (isReal ? 'रियल डेल्टा इंडिया लाइव' : 'मैनुअल डेमो ₹500') + ')</span><span style="color:' + (futUnlocked ? '#00FFAA' : '#FFE047') + ';">' + (futUnlocked ? ('🔓 फ्यूचर्स चालू (ताला ₹' + Math.round(curGateInr) + ')') : ('🔒 फ्यूचर्स ₹' + Math.round(curGateInr) + '+')) + '</span></div>' +
           '<div style="background:#0A0F1A;border:1px solid #263147;border-radius:7px;padding:5px 7px;margin-bottom:6px;">' +
@@ -889,4 +902,5 @@
         '</div>' +
         '<div class="at-card"><div class="at-card-lbl"><span>💎 सक्रिय ऑप्शंस (5m फ्यूचर्स सिग्नल · &lt;$100 · 2% नियम)</span></div>' + optCard + '</div>' +
         '<div class="at-card"><div class="at-card-lbl"><span>📈 सक्रिय फ्यूचर्स (₹2,000+ पर अनलॉक · 100% मार्जिन · 25x)</span></div>' + futCard + '</div>';
+      v85SafePaintDom(container, _v85H);
     };

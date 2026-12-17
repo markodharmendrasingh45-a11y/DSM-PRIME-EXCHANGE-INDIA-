@@ -578,6 +578,11 @@
         stopInspectMode();
 
         if (loState.orderType === 'market') {
+          /* v85 Fix: In REAL Delta profile, send order directly to Mumbai VPS WITHOUT creating a fake duplicate local box! */
+          if (isRealProfSq && typeof brokerRouteManualOrder === 'function') {
+            brokerRouteManualOrder({ symbol: s.id, side: side, size: loState.lots, order_type: 'market_order', leverage: s.isOpt ? 1 : loState.leverage });
+            return;
+          }
           var mPos = createSmartPosition(side === 'long' ? 'longpos' : 'shortpos', { t: nowT, p: entryPx });
           if (!mPos) return;
           mPos.lots = loState.lots;
@@ -593,9 +598,6 @@
           renderDrawings();
           updatePosDock();
           if (walletOpen) renderWalletPanel();
-          if (typeof brokerRouteManualOrder === 'function') {
-            brokerRouteManualOrder({ symbol: s.id, side: side, size: loState.lots, order_type: 'market_order', leverage: s.isOpt ? 1 : loState.leverage, sl_price: finalSl, tp_price: finalTp });
-          }
           return;
         }
 
@@ -2685,7 +2687,7 @@
         var updatedP = st.pos.pts[st.ptIdx].p;
         if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
         showSmartToast((st.role === 'tp' ? '🎯 नया TP: ' : '🛡 नया SL: ') + fmtPrice(updatedP, currentSym, false));
-        if (typeof brokerState !== 'undefined' && brokerState.connected && brokerState.routeManual) {
+        if ((window.__DSM_APP_MODE || 'manual') === 'real' && typeof brokerState !== 'undefined' && brokerState.connected && brokerState.routeManual) {
           brokerFetch('/api/delta/modify_sltp', 'POST', {
             symbol: currentSym,
             sl_price: st.role === 'sl' ? Number(updatedP.toFixed(2)) : null,
