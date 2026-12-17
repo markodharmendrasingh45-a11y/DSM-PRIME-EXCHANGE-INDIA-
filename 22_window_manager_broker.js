@@ -11,6 +11,7 @@
         if (keep !== 'wallet' && typeof walletOpen !== 'undefined' && walletOpen && typeof closeWalletModal === 'function') closeWalletModal();
         if (keep !== 'broker' && typeof brokerOpen !== 'undefined' && brokerOpen && typeof closeBrokerPanel === 'function') closeBrokerPanel();
         if (keep !== 'notif' && typeof window.closeProNotifPanel === 'function') window.closeProNotifPanel();
+        if (keep !== 'voice' && typeof window.closeVoiceStudioPanel === 'function') window.closeVoiceStudioPanel();
         if (keep !== 'autotrade' && typeof autoTradeOpen !== 'undefined' && autoTradeOpen && typeof closeAutoTradePanel === 'function') closeAutoTradePanel();
         if (keep !== 'optchain' && typeof optState !== 'undefined' && optState.open && typeof closeOptionChain === 'function') closeOptionChain();
         if (keep !== 'calc' && typeof calcOpen !== 'undefined' && calcOpen && typeof closeCalcPanel === 'function') closeCalcPanel();

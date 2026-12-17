@@ -74,6 +74,7 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (v83SpeechTimer) { clearTimeout(v83SpeechTimer); v83SpeechTimer = null; }
       v83SpeechQueue = [];
+      if (typeof window.v92StopAudio === "function") { try { window.v92StopAudio(); } catch (e) {} }
       try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
       if (v76ActiveSpkBtn) {
         v76ActiveSpkBtn.classList.remove("speaking");
@@ -102,8 +103,9 @@
       try {
         var utt = new SpeechSynthesisUtterance(seg);
         utt.lang = "hi-IN";
-        utt.rate = 0.98;
-        utt.pitch = 1.0;
+        var _v92p = (typeof window.v92GetLocalSpeechParams === "function") ? window.v92GetLocalSpeechParams() : { rate: 0.98, pitch: 1.0 };
+        utt.rate = _v92p.rate;
+        utt.pitch = _v92p.pitch;
         var hv = v83PickHindiVoice();
         if (hv) utt.voice = hv;
         utt.onend = function() {
@@ -146,6 +148,23 @@
       var pill = document.getElementById("v76SpeechPill");
       if (pill) pill.classList.add("open");
 
+      /* v92 Studio Voice Studio Integration with automatic 3-layer failsafe -> Local OS Hindi Voice! */
+      if (typeof window.v92SpeakWithStudio === "function") {
+        window.v92SpeakWithStudio(
+          clean,
+          btnEl,
+          function() { window.dsmStopSpeech(); },
+          function(remText) {
+            if (remText) v83SpeechQueue = v83ChunkText(remText, 220);
+            if ("speechSynthesis" in window) {
+              v83SpeechTimer = setTimeout(function() { v83SpeechTimer = null; v83SpeakNextChunk(); }, 70);
+            } else {
+              window.dsmStopSpeech();
+            }
+          }
+        );
+        return;
+      }
       /* Android Chrome PWA critical fix: wait 70ms after cancel() before speak() so OS TTS never silently drops audio! */
       v83SpeechTimer = setTimeout(function() {
         v83SpeechTimer = null;

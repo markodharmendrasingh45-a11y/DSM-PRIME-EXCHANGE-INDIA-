@@ -200,9 +200,13 @@
       try { navigator.vibrate([160, 60, 160]); } catch (e) {}
     }
     v89ShowNativeOsNotif(al);
-    if (v89State.cfg.voice && typeof window.dsmSpeakText === "function" && !document.hidden) {
-      var spkLine = String(al.title || "") + "। " + String(al.body || "");
-      try { window.dsmSpeakText(spkLine, null); } catch (e) {}
+    if (v89State.cfg.voice && !document.hidden) {
+      if (typeof window.v92SpeakLiveAlert === "function") {
+        try { window.v92SpeakLiveAlert(al); } catch (e) {}
+      } else if (typeof window.dsmSpeakText === "function") {
+        var spkLine = String(al.title || "") + "। " + String(al.body || "");
+        try { window.dsmSpeakText(spkLine, null); } catch (e) {}
+      }
     }
   }
 
@@ -284,6 +288,7 @@
         + '<div class="v89-hd">'
         + '  <div class="v89-hd-l"><span>🔔 प्रोफेशनल फोन अलर्ट केंद्र</span></div>'
         + '  <div class="v89-hd-r">'
+        + '    <button type="button" class="wl-icon-act" style="color:#00E5FF;" onclick="toggleVoiceStudioPanel(event)" title="डीएसएम वॉइस स्टूडियो खोलें">🎙️</button>'
         + '    <button type="button" class="wl-icon-act" onclick="v89RefreshAlerts(true,event)" title="ताज़ा अलर्ट खींचें">↻</button>'
         + '    <button type="button" id="v89FullBtn" class="wl-icon-act v77-exp-btn" onclick="v89ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
         + '    <button type="button" class="wl-icon-act" onclick="closeProNotifPanel(event)" title="बंद करें">✕</button>'
