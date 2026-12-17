@@ -423,19 +423,15 @@
         var pCol = v75PencilState.tool === 'erase' ? '#FF2E54' : (v75PencilState.penDown ? '#00FFAA' : '#00E5FF');
         ctx.save();
         ctx.strokeStyle = pCol;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(pmx - 11, pmy); ctx.lineTo(pmx + 11, pmy);
-        ctx.moveTo(pmx, pmy - 11); ctx.lineTo(pmx, pmy + 11);
+        ctx.moveTo(pmx - 9, pmy); ctx.lineTo(pmx + 9, pmy);
+        ctx.moveTo(pmx, pmy - 9); ctx.lineTo(pmx, pmy + 9);
         ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(pmx, pmy, v75PencilState.penDown ? 6.5 : 8.5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(pmx, pmy, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fill();
         ctx.restore();
+        if (typeof window.v90DrawHandPointer === 'function') {
+          window.v90DrawHandPointer(ctx, pmx, pmy, pCol, !!v75PencilState.penDown);
+        }
       }
     }
 

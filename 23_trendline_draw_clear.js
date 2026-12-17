@@ -745,9 +745,24 @@
         ev.preventDefault();
         ev.stopPropagation();
         selectedId = hit.d.id;
-        tlDragV51 = { active: true, d: hit.d, ptIdx: hit.ptIdx };
+        var pObj = hit.d.pts[hit.ptIdx] || hit.d.pts[0];
+        var hx = timeToX(pObj.t);
+        var hy = priceToY(pObj.p);
+        if (hx === null || !isFinite(hx)) hx = pt.x;
+        if (hy === null || !isFinite(hy)) hy = pt.y;
+        tlDragV51 = {
+          active: true, d: hit.d, ptIdx: hit.ptIdx,
+          startX: pt.x, startY: pt.y, lastX: pt.x, lastY: pt.y, lastTime: Date.now(),
+          curX: hx, curY: hy, moved: false
+        };
         setChartInteractive(false);
-        renderDrawings();
+        xh.mode = 'draw';
+        xh.rawX = xh.x = hx;
+        xh.rawY = xh.y = hy;
+        xh.snapKind = null;
+        xh.visible = true;
+        if (typeof window.v90ScheduleDraw === 'function') window.v90ScheduleDraw();
+        else renderDrawings();
       }
 
       function onTlMove(ev) {
@@ -755,37 +770,66 @@
         ev.preventDefault();
         ev.stopPropagation();
         var pt = getPt(ev);
+        if (Math.hypot(pt.x - tlDragV51.startX, pt.y - tlDragV51.startY) >= 7) tlDragV51.moved = true;
+        var nowT = Date.now();
+        var ad = (typeof calcAdaptiveDelta === 'function')
+          ? calcAdaptiveDelta(pt.x - tlDragV51.lastX, pt.y - tlDragV51.lastY, nowT - tlDragV51.lastTime)
+          : { dx: pt.x - tlDragV51.lastX, dy: pt.y - tlDragV51.lastY };
+        tlDragV51.lastX = pt.x;
+        tlDragV51.lastY = pt.y;
+        tlDragV51.lastTime = nowT;
+        var bTl = getPlotBounds();
+        tlDragV51.curX = Math.max(6, Math.min(bTl.plotW - 6, tlDragV51.curX + ad.dx));
+        tlDragV51.curY = Math.max(8, Math.min(bTl.plotH - 8, tlDragV51.curY + ad.dy));
         var d = tlDragV51.d;
+        var tx = tlDragV51.curX, ty = tlDragV51.curY;
         if (tlDragV51.ptIdx === 2) {
-          /* 3rd point full control: snaps to 3rd candle High/Low when brought near, or extends/stops freely! */
-          var sn3 = dsmSnapTrendlinePoint(pt.x, pt.y, d.pts[1]);
+          var sn3 = dsmSnapTrendlinePoint(tx, ty, d.pts[1]);
           if (sn3 && sn3.snapped) {
             d.pts[2] = { t: sn3.t, p: sn3.p };
+            xh.snapKind = sn3.kind || null;
           } else {
-            var rawEnd = { t: xToTime(pt.x), p: yToPrice(pt.y) };
+            var rawEnd = { t: xToTime(tx), p: yToPrice(ty) };
             d.pts[2] = dsmProjectPointOnTrendRay(d.pts[0], d.pts[1], rawEnd);
+            xh.snapKind = null;
           }
         } else {
           var otherIdx = (tlDragV51.ptIdx === 0) ? 1 : 0;
-          var snapped = dsmSnapTrendlinePoint(pt.x, pt.y, d.pts[otherIdx]);
+          var snapped = dsmSnapTrendlinePoint(tx, ty, d.pts[otherIdx]);
           d.pts[tlDragV51.ptIdx].t = snapped.t;
           d.pts[tlDragV51.ptIdx].p = snapped.p;
+          xh.snapKind = snapped.snapped ? (snapped.kind || null) : null;
           if (d.pts.length >= 3) {
             d.pts[2] = dsmProjectPointOnTrendRay(d.pts[0], d.pts[1], d.pts[2]);
           }
         }
         var cls = dsmClassifyTrendline(d.pts[0], d.pts[1]);
         d.color = cls.color;
-        renderDrawings();
+        var np = d.pts[tlDragV51.ptIdx];
+        var nx = timeToX(np.t), ny = priceToY(np.p);
+        xh.rawX = xh.x = (nx !== null && isFinite(nx)) ? nx : tx;
+        xh.rawY = xh.y = (ny !== null && isFinite(ny)) ? ny : ty;
+        xh.visible = true;
+        if (typeof window.v90ScheduleDraw === 'function') window.v90ScheduleDraw();
+        else renderDrawings();
       }
 
       function onTlUp(ev) {
         if (!tlDragV51.active) return;
         ev.preventDefault();
         ev.stopPropagation();
+        var wasMoved = tlDragV51.moved;
+        var ptIdxHit = tlDragV51.ptIdx;
         tlDragV51.active = false;
         tlDragV51.d = null;
         tlDragV51.ptIdx = -1;
+        /* v90: Quick tap on any existing trendline point opens full Empty-Space Hand-Mouse Trackpad control! */
+        if (!wasMoved && typeof enterEditCrosshairFor === 'function') {
+          enterEditCrosshairFor(ptIdxHit);
+          return;
+        }
+        xh.visible = false;
+        xh.snapKind = null;
         saveDrawings();
         setChartInteractive(true);
         renderDrawings();

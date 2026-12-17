@@ -609,6 +609,69 @@
       ctx.restore();
     }
 
+    /* ================= v90 CRISP VECTOR HAND-FINGER MOUSE POINTER (EXACT TIP AT cx, cy · 60FPS) ================= */
+    window.v90DrawHandPointer = function(ctx, cx, cy, accentCol, isActive) {
+      var col = accentCol || '#00E5FF';
+      ctx.save();
+      /* 1. Exact pinpoint target dot + halo ring right at (cx, cy) */
+      ctx.beginPath();
+      ctx.arc(cx, cy, isActive ? 7.5 : 5.2, 0, Math.PI * 2);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = isActive ? 1.8 : 1.35;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.1, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+
+      /* 2. Clean pointing-finger hand silhouette positioned directly below-right so fingertip kisses (cx, cy) without blocking candles! */
+      ctx.translate(cx, cy + 2);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#030712';
+      ctx.lineWidth = 1.65;
+
+      ctx.beginPath();
+      /* Index finger pointing straight up to (0, 0) */
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(2.4, 0.2, 2.4, 2.8);
+      ctx.lineTo(2.4, 9.2);
+      /* Middle finger bump */
+      ctx.quadraticCurveTo(4.2, 7.6, 5.8, 9.2);
+      ctx.lineTo(5.8, 10.6);
+      /* Ring finger bump */
+      ctx.quadraticCurveTo(7.4, 9.2, 8.9, 10.7);
+      ctx.lineTo(8.9, 12.2);
+      /* Pinky bump */
+      ctx.quadraticCurveTo(10.4, 11.1, 11.4, 12.6);
+      ctx.lineTo(11.4, 16.8);
+      /* Palm curve down to wrist */
+      ctx.quadraticCurveTo(11.1, 21.4, 6.2, 22.0);
+      ctx.lineTo(1.2, 22.0);
+      ctx.quadraticCurveTo(-2.4, 21.6, -4.4, 18.2);
+      /* Thumb out to left */
+      ctx.lineTo(-6.8, 14.3);
+      ctx.quadraticCurveTo(-7.8, 12.5, -6.1, 11.6);
+      ctx.quadraticCurveTo(-4.7, 11.0, -3.2, 12.6);
+      ctx.lineTo(-2.3, 13.8);
+      /* Left side of index finger back to tip */
+      ctx.lineTo(-2.3, 2.8);
+      ctx.quadraticCurveTo(-2.3, 0.2, 0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      /* Subtle accent cuff stripe on wrist */
+      ctx.beginPath();
+      ctx.moveTo(-0.5, 19.6);
+      ctx.lineTo(7.8, 19.6);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      ctx.restore();
+    };
+
     function drawCrosshairOverlay(ctx, b) {
       if (!xh.visible) {
         var inRplCut = (!activeCtxPaneUid && replayState && replayState.active && replayState.phase === 'cut');
@@ -648,23 +711,18 @@
       ctx.lineTo(cx, b.plotH);
       ctx.stroke();
 
-      /* v86 Crisp Glowing Mouse-Center Target Reticle (Steer smoothly from ANY empty space!) */
+      /* v90 Automatic Hand-Finger Mouse Pointer right at Crosshair Center (0% lag Canvas Vector) */
       ctx.setLineDash([]);
       ctx.strokeStyle = isInspect ? '#FFE047' : accent;
-      ctx.lineWidth = snapped ? 2.2 : 1.9;
+      ctx.lineWidth = snapped ? 2.1 : 1.8;
       ctx.beginPath();
-      ctx.moveTo(cx - 10, cy); ctx.lineTo(cx + 10, cy);
-      ctx.moveTo(cx, cy - 10); ctx.lineTo(cx, cy + 10);
+      ctx.moveTo(cx - 9, cy); ctx.lineTo(cx + 9, cy);
+      ctx.moveTo(cx, cy - 9); ctx.lineTo(cx, cy + 9);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, snapped ? 6.5 : 5.5, 0, Math.PI * 2);
-      ctx.strokeStyle = isInspect ? '#00E5FF' : accent;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
+      if (typeof window.v90DrawHandPointer === 'function') {
+        var _pActive = !!(window.__v90ClickPulseTs && (Date.now() - window.__v90ClickPulseTs) < 180);
+        window.v90DrawHandPointer(ctx, cx, cy, isInspect ? '#00E5FF' : accent, _pActive || snapped);
+      }
 
       /* Compact snap pill for LOW / HIGH / MAGNETIC ENTRY */
       if (snapped) {

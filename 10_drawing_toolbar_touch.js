@@ -174,6 +174,59 @@
       return '🧲 OFF';
     }
 
+    /* ================= v90 60FPS ZERO-LAG CANVAS SCHEDULER & LIGHTWEIGHT HINT UPDATER ================= */
+    var v90DrawRafId = 0;
+    var v90LastAimHintTxt = '';
+    var v90LastAimHintCol = '';
+    var v90LastAimBtnTxt = '';
+
+    window.v90ScheduleDraw = function() {
+      if (v90DrawRafId) return;
+      v90DrawRafId = requestAnimationFrame(function() {
+        v90DrawRafId = 0;
+        renderDrawings();
+      });
+    };
+
+    function v90UpdateAimHintFast() {
+      if (!aimMode || !elAimHint) return;
+      var txt = '', col = '#CBD5E1', bTxt = '';
+      if (aimMode === 'place') {
+        var tool = TOOL_MAP[activeToolId];
+        var nextIdx = draftPoints.length + 1;
+        if (activeToolId === 'longpos' || activeToolId === 'shortpos') {
+          if (xh.snapKind === 'ENTRY') {
+            txt = '🧲 एंट्री पकड़ी! टैप पर 1:3 सेट होगा'; col = '#FFE047'; bTxt = '✓ Lock 1:3';
+          } else {
+            txt = (activeToolId === 'longpos' ? '▲ लॉन्ग' : '▼ शॉर्ट') + ' एंट्री के पास लाएँ → टैप करें';
+            col = activeToolId === 'longpos' ? '#00F5A0' : '#FF3355'; bTxt = '✓ Plot 1:3';
+          }
+        } else if (draftPoints.length === 0) {
+          if (xh.snapKind) {
+            txt = '👆 ' + xh.snapKind + ' पकड़ा · कहीं भी टैप पर लगाएँ';
+            col = xh.snapKind === 'LOW' ? '#00F5A0' : '#FF3355';
+          } else {
+            txt = isSnapActiveNow()
+              ? '👆 खाली जगह से माउस चलाएँ (कैंडल पकड़) → टैप पर लगाएँ'
+              : '👆 कहीं भी खाली जगह से माउस चलाएँ → टैप पर लगाएँ';
+            col = '#CBD5E1';
+          }
+          bTxt = (tool && tool.pts === 1) ? '✓ Plot' : '✓ Plot P1';
+        } else {
+          txt = '👆 P' + nextIdx + '/' + (tool ? tool.pts : 2) + ' · खाली जगह से चलाएँ → टैप पर लॉक';
+          col = '#FFE047';
+          bTxt = '✓ Plot P' + nextIdx;
+        }
+      } else if (aimMode === 'edit') {
+        txt = '👆 खाली जगह से माउस चलाएँ → 1 टैप पर लॉक';
+        col = '#CBD5E1';
+        bTxt = '✓ Lock';
+      }
+      if (txt !== v90LastAimHintTxt) { elAimHint.textContent = txt; v90LastAimHintTxt = txt; }
+      if (col !== v90LastAimHintCol) { elAimHint.style.color = col; v90LastAimHintCol = col; }
+      if (bTxt && bTxt !== v90LastAimBtnTxt && elAimConfirmBtn) { elAimConfirmBtn.textContent = bTxt; v90LastAimBtnTxt = bTxt; }
+    }
+
     function updateAimUi() {
       elAimMagBtn.classList.toggle('on', snapMode !== 'off');
       elAimMagBtn.textContent = getSnapLabelShort();
@@ -883,11 +936,12 @@
         if (aimMode === 'place') {
           if (dragState.moved) markXhMoving();
           setXhRaw(dragState.origXh.x + dragState.accDx, dragState.origXh.y + dragState.accDy);
-          updateAimUi();
+          v90UpdateAimHintFast();
+          window.v90ScheduleDraw();
         } else if (aimMode === 'edit') {
           var selD = getSelectedDrawing();
           applyOffsetFromOrigin(selD, editTarget, dragState.origPts, dragState.origXh, dragState.accDx, dragState.accDy);
-          renderDrawings();
+          window.v90ScheduleDraw();
         }
         return;
       }
@@ -907,7 +961,7 @@
             dragState.accDx += adHd.dx; dragState.accDy += adHd.dy;
             var tgt = dragState.kind === 'handle' ? dragState.handleIdx : 'all';
             applyOffsetFromOrigin(d, tgt, dragState.origPts, dragState.origXh, dragState.accDx, dragState.accDy);
-            renderDrawings();
+            window.v90ScheduleDraw();
           }
         }
         return;
@@ -976,6 +1030,7 @@
         ev.stopPropagation();
         markXhStopped();
         if (!st.moved) {
+          window.__v90ClickPulseTs = Date.now();
           if (aimMode === 'place') {
             if (activeToolId === 'longpos' || activeToolId === 'shortpos') {
               showSmartToast('👆 नीचे पीला "✓ Set" बटन दबाकर पोजीशन लगाएं');
