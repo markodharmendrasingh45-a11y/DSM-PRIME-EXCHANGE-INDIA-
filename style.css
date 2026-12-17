@@ -9486,3 +9486,245 @@ body.dev-tv .logo-show-card { width: min(740px, 84vw) !important; }
   color: #CBD5E1;
   font-weight: 700;
 }
+
+
+/* ================= v79 MASTER PROJECT PROFILE & MODULE MAP + INTELLIGENT SUPERTREND UI ================= */
+.lsc-tabs-4 {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 4px !important;
+}
+.lsc-tabs-4 .lsc-tab { font-size: 9px !important; padding: 6px 2px !important; }
+
+.v79-map-hero {
+  background: radial-gradient(circle at 12% 15%, rgba(0, 229, 255, 0.14), rgba(3, 6, 14, 0.98) 65%);
+  border: 1.4px solid rgba(0, 229, 255, 0.55);
+  border-radius: 12px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.v79-map-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.v79-map-title { font-size: 12px; font-weight: 900; color: #00FFAA; }
+.v79-map-sub { font-size: 8.8px; color: #94A3B8; font-weight: 700; margin-top: 1px; }
+.v79-map-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.v79-mkpi {
+  background: rgba(2, 5, 12, 0.90);
+  border: 1px solid #1E293B;
+  border-radius: 7px;
+  padding: 4px 6px;
+  text-align: center;
+}
+.v79-mkpi strong { display: block; font-size: 12px; color: #FFE047; font-weight: 900; }
+.v79-mkpi span { font-size: 7.8px; color: #CBD5E1; font-weight: 700; }
+.v79-map-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.v79-map-cats {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.v79-cat-chip {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1px solid #2A354D;
+  background: #060B15;
+  color: #CBD5E1;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.v79-cat-chip.active {
+  border-color: #00FFAA;
+  background: rgba(0, 255, 170, 0.16);
+  color: #00FFAA;
+}
+.v79-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.logo-show-card.fullscreen .v79-map-list {
+  max-height: calc(100dvh - 300px);
+}
+.v79-mcard {
+  background: rgba(4, 8, 17, 0.94);
+  border: 1px solid #1F2A40;
+  border-radius: 9px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+.v79-mcard.off { opacity: 0.56; border-color: rgba(255, 77, 106, 0.45); }
+.v79-mcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.v79-mcard-name { font-size: 10.6px; font-weight: 900; color: #FFFFFF; }
+.v79-mcard-st {
+  font-size: 8px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid rgba(0, 255, 170, 0.5);
+  color: #00FFAA;
+  background: rgba(0, 255, 170, 0.12);
+  white-space: nowrap;
+}
+.v79-mcard.off .v79-mcard-st {
+  border-color: rgba(255, 77, 106, 0.55);
+  color: #FF6B85;
+  background: rgba(255, 77, 106, 0.12);
+}
+.v79-mcard-link { font-size: 8.6px; color: #7CE8FF; font-weight: 700; }
+.v79-mcard-note { font-size: 8.8px; color: #CBD5E1; line-height: 1.35; }
+.v79-mcard-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+.v79-mbtn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid #2A354D;
+  background: #081020;
+  color: #E2E8F0;
+  font-size: 8.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.v79-mbtn.open { border-color: rgba(0, 255, 170, 0.55); color: #00FFAA; }
+.v79-mbtn.edit { border-color: rgba(255, 224, 71, 0.55); color: #FFE047; }
+.v79-edit-box {
+  margin-top: 5px;
+  padding: 6px;
+  background: #02050C;
+  border: 1px solid rgba(255, 224, 71, 0.45);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* v79 Intelligent SuperTrend Telemetry & Backtest Box inside Master Control */
+.v79-tel-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+.v79-tel-cell {
+  background: #030712;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  padding: 4px 5px;
+  text-align: center;
+}
+.v79-tel-cell span { display: block; font-size: 7.6px; color: #94A3B8; }
+.v79-tel-cell strong { font-size: 9.6px; color: #00FFAA; font-weight: 900; }
+.v79-bt-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9px;
+  margin-top: 6px;
+}
+.v79-bt-tbl th, .v79-bt-tbl td {
+  border: 1px solid #1E293B;
+  padding: 4px 5px;
+  text-align: center;
+}
+.v79-bt-tbl th { background: #071020; color: #FFE047; font-weight: 800; }
+.v79-bt-tbl td:first-child { text-align: left; color: #CBD5E1; font-weight: 700; }
+
+
+/* ================= v80 LIVE REPLAY INTELLIGENT SUPERTREND ARENA + ZERO-TERMIUS VPS UPDATER ================= */
+#rplIntelBtn.on {
+  border-color: #00E5FF !important;
+  background: rgba(0, 229, 255, 0.20) !important;
+  color: #7CE8FF !important;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+.v80-rpl-arena {
+  background: radial-gradient(circle at 12% 10%, rgba(0, 229, 255, 0.13), rgba(3, 6, 14, 0.98) 65%);
+  border: 1.4px solid #00E5FF;
+  border-radius: 10px;
+  padding: 7px 8px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.v80-rpl-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #00E5FF;
+}
+.v80-rpl-score {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.v80-rs-box {
+  background: #030712;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  padding: 4px 3px;
+  text-align: center;
+}
+.v80-rs-box span { display: block; font-size: 7.4px; color: #94A3B8; font-weight: 700; }
+.v80-rs-box strong { font-size: 9.8px; color: #FFFFFF; font-weight: 900; }
+.v80-rpl-verdict {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-top: 2px;
+}
+.v80-btn-pass {
+  height: 29px;
+  border-radius: 7px;
+  border: 1.2px solid #00FFAA;
+  background: rgba(0, 255, 170, 0.16);
+  color: #00FFAA;
+  font-size: 9.2px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.v80-btn-disq {
+  height: 29px;
+  border-radius: 7px;
+  border: 1.2px solid #FF4D6A;
+  background: rgba(255, 77, 106, 0.16);
+  color: #FF6B85;
+  font-size: 9.2px;
+  font-weight: 900;
+  cursor: pointer;
+}

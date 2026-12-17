@@ -80,21 +80,26 @@
 
     window.setLogoModalTab = function(tab, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var t = (tab === 'settings' || tab === 'brand' || tab === 'card') ? tab : 'card';
+      var t = (tab === 'settings' || tab === 'brand' || tab === 'card' || tab === 'map') ? tab : 'card';
       var bCd = document.getElementById('lscTabCard');
+      var bMp = document.getElementById('lscTabMap');
       var bBr = document.getElementById('lscTabBrand');
       var bSt = document.getElementById('lscTabSettings');
       var pCd = document.getElementById('lscPaneCard');
+      var pMp = document.getElementById('lscPaneMap');
       var pBr = document.getElementById('lscPaneBrand');
       var pSt = document.getElementById('lscPaneSettings');
       if (bCd) bCd.classList.toggle('active', t === 'card');
+      if (bMp) bMp.classList.toggle('active', t === 'map');
       if (bBr) bBr.classList.toggle('active', t === 'brand');
       if (bSt) bSt.classList.toggle('active', t === 'settings');
       if (pCd) pCd.style.display = (t === 'card') ? 'flex' : 'none';
+      if (pMp) pMp.style.display = (t === 'map') ? 'flex' : 'none';
       if (pBr) pBr.style.display = (t === 'brand') ? 'flex' : 'none';
       if (pSt) pSt.style.display = (t === 'settings') ? 'flex' : 'none';
       refreshLogoModalState();
       if (t === 'card' && typeof window.v77RefreshExecCard === 'function') window.v77RefreshExecCard(false);
+      if (t === 'map' && typeof window.v79RenderProjectMap === 'function') window.v79RenderProjectMap();
     };
 
     window.acceptDsmTerms = function(ev) {
@@ -408,7 +413,14 @@
         brokerState.orders = Array.isArray(j.orders) ? j.orders : [];
         brokerState.orderHistory = Array.isArray(j.order_history) ? j.order_history : [];
         brokerState.lastSyncTs = Date.now();
+        if (j.public_ip && String(j.public_ip) !== '--') brokerState.publicIp = String(j.public_ip);
+        else if (!brokerState.publicIp || brokerState.publicIp === '--') {
+          var mIp = String(brokerState.url || '').match(/(\d+\.\d+\.\d+\.\d+)/);
+          if (mIp) brokerState.publicIp = mIp[1];
+        }
+        if (j.vps_updater && typeof j.vps_updater === 'object') brokerState.vpsUpdater = j.vps_updater;
         if (j.dsmautosp_note) brokerState.lastBotNote = String(j.dsmautosp_note);
+        if (j.st_telemetry && typeof j.st_telemetry === 'object') brokerState.stTelemetry = j.st_telemetry;
         if (typeof j.gh_token_saved === 'boolean') brokerState.ghTokenSaved = j.gh_token_saved;
         if (j.master_config && typeof window.v74AdoptMasterConfigFromVps === 'function') {
           window.v74AdoptMasterConfigFromVps(j.master_config, false);
@@ -795,14 +807,22 @@
         + '  <span>⚡ एकल रियल ऑटो इंजन · DSMAUTOSP</span>'
         + '  <span style="font-size:9px;font-weight:900;color:' + (spOn ? '#00FFAA' : '#FFE047') + ';">' + (spOn ? '● चालू (' + spCoin + ' · ' + spLev + 'x)' : '○ बंद') + '</span>'
         + '</div>'
-        + '<div class="bk-row">'
-        + '  <div><span class="bk-row-t">⚡ DSMAUTOSP मास्टर इंजन</span><span class="bk-row-s">5m सुपरट्रेंड क्लोज़ फ्लिप · ₹2,000 फ्यूचर्स ताला · &lt;$100 ऑप्शंस</span></div>'
-        + '  <button class="bk-tog ' + (spOn ? 'on' : '') + '" onclick="dsmautospToggleMaster(event);renderBrokerPanel();">' + (spOn ? 'ON' : 'OFF') + '</button>'
-        + '</div>'
-        + '<div class="bk-row">'
-        + '  <div><span class="bk-row-t">🛡️ 25% स्पाइक SL · 🏦 50% रियल बैंक अलर्ट</span><span class="bk-row-s">100% शुद्ध लाभ चक्र पर 50% निजी बैंक ट्रांसफर अलर्ट</span></div>'
-        + '  <button class="bk-btn gold" style="height:24px;padding:0 8px;font-size:9px;" onclick="dsmautospPreviewBankNotif(event)">🔔 अलर्ट</button>'
-        + '</div>'
+        + (function() {
+            var mcL = (typeof window.dsmMasterCfg !== 'undefined' && window.dsmMasterCfg) ? window.dsmMasterCfg : {};
+            var mTf = mcL.tf || '5m';
+            var mLots = mcL.fixed_lots || 1;
+            var mGate = Number(mcL.futures_min_inr || 0);
+            var mSl = Number(mcL.spike_sl_pct || 0);
+            var mMode = (mcL.trade_mode === 'options_only') ? 'केवल ऑप्शंस' : (mcL.trade_mode === 'both' ? 'फ्यूचर्स + ऑप्शंस' : 'केवल फ्यूचर्स');
+            return '<div class="bk-row">'
+              + '  <div><span class="bk-row-t">⚡ DSMAUTOSP मास्टर इंजन (' + mMode + ')</span><span class="bk-row-s">' + mTf + ' सुपरट्रेंड (' + (mcL.st_period || 10) + ',' + (mcL.st_mult !== undefined ? mcL.st_mult : 2.1) + ') · ' + mLots + ' लॉट · ताला ₹' + Math.round(mGate) + '</span></div>'
+              + '  <button class="bk-tog ' + (spOn ? 'on' : '') + '" onclick="dsmautospToggleMaster(event);renderBrokerPanel();">' + (spOn ? 'ON' : 'OFF') + '</button>'
+              + '</div>'
+              + '<div class="bk-row">'
+              + '  <div><span class="bk-row-t">🛡️ ' + (mSl > 0 ? (mSl + '% स्पाइक SL') : 'केवल ST फ्लिप SL') + ' · 🏦 50% रियल बैंक अलर्ट</span><span class="bk-row-s">100% शुद्ध लाभ चक्र पर 50% निजी बैंक ट्रांसफर अलर्ट</span></div>'
+              + '  <button class="bk-btn gold" style="height:24px;padding:0 8px;font-size:9px;" onclick="dsmautospPreviewBankNotif(event)">🔔 अलर्ट</button>'
+              + '</div>';
+          })()
         + '<div class="bk-row">'
         + '  <div><span class="bk-row-t">📡 DSMAUTOSP → रियल Delta India VPS</span><span class="bk-row-s">असली ऑर्डर केवल मुंबई VPS LIVE मोड में ही लगेंगे</span></div>'
         + '  <button class="bk-tog ' + (brokerState.routeAuto ? 'on' : '') + '" onclick="toggleBrokerFlag(\'routeAuto\',event)">' + (brokerState.routeAuto ? 'ON' : 'OFF') + '</button>'
@@ -7017,6 +7037,7 @@
       }
       dsmautospRpl.fundInr = Math.max(0, Number((dsmautospRpl.fundInr + netInr).toFixed(2)));
       if (netInr >= 0) dsmautospRpl.wins++; else dsmautospRpl.losses++;
+      if (typeof window.v80OnReplayTradeClosed === 'function') window.v80OnReplayTradeClosed(netInr, exitTime, reasonTxt);
 
       /* 100% Net Profit -> 50% Unified DSMAUTOSP BANK + 50% Compounding */
       var bankTake = 0;
@@ -7046,10 +7067,19 @@
 
       if (dsmautospRpl.pos && curBar.time > dsmautospRpl.pos.entryTime) {
         var rp = dsmautospRpl.pos;
-        var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
-        if (hitSpike) {
-          dsmautospRpl.lockedDirAfterSpike = rp.side;
-          dsmautospCloseReplayPos(rp.spikeSl, curBar.time, '25% स्पाइक SL');
+        /* v80 Live Replay Layer 5: Smart Break-Even & Trailing SL intrabar check */
+        if (typeof window.v80CheckReplaySmartSl === 'function') {
+          var smartHit = window.v80CheckReplaySmartSl(rp, curBar, lev, dec);
+          if (smartHit) {
+            dsmautospCloseReplayPos(smartHit.exitPx, curBar.time, smartHit.reason);
+          }
+        }
+        if (dsmautospRpl.pos) {
+          var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
+          if (hitSpike) {
+            dsmautospRpl.lockedDirAfterSpike = rp.side;
+            dsmautospCloseReplayPos(rp.spikeSl, curBar.time, '25% स्पाइक SL');
+          }
         }
       }
 
@@ -7077,8 +7107,13 @@
         if (dsmautospRpl.pos && dsmautospRpl.pos.side !== flipSide) {
           dsmautospCloseReplayPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
         }
+        /* v80 Live Replay Layers 2-4 + Cooldown: Check Intelligent SuperTrend Shield BEFORE opening new entry! */
+        var v80AllowEntry = true;
+        if (!dsmautospRpl.pos && typeof window.v80EvalReplayIntelFilter === 'function') {
+          v80AllowEntry = window.v80EvalReplayIntelFilter(candles, closedIdx, flipSide, entryPx, lev, sObj);
+        }
         /* REPLAY: ONLY FUTURES EVEN ON ₹500! Auto-reload ₹500 up to STRICT 5 ADDITIONAL ROUNDS if 1 lot doesn't fit */
-        if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
+        if (v80AllowEntry && !dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
           var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
           if ((!ord || ord.lots < 1) && dsmautospRpl.reloadOnZero && dsmautospRpl.reloadsUsed < V65_MAX_RELOAD_ROUNDS) {
             dsmautospRpl.reloadsUsed++;
@@ -7121,10 +7156,7 @@
       } else if (curP === 'autobot' && typeof dsmautosp !== 'undefined') {
         if (dsmautosp.futPos && !dsmautosp.futPos.isReal && dsmautosp.futPos.symId === currentSym) activePos = dsmautosp.futPos;
         if (dsmautosp.optPos && !dsmautosp.optPos.isReal) activeOpt = dsmautosp.optPos;
-      } else if (curP === 'real' && realConnectedLive && typeof dsmautosp !== 'undefined') {
-        if (dsmautosp.futPos && dsmautosp.futPos.isReal && dsmautosp.futPos.symId === currentSym) activePos = dsmautosp.futPos;
-        if (dsmautosp.optPos && dsmautosp.optPos.isReal) activeOpt = dsmautosp.optPos;
-      }
+      } /* v80 Fix: Real Delta overlay comes strictly from genuine brokerState.positions (zero fake 6L box!) */
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, b.plotW, b.plotH); ctx.clip();
 
@@ -7179,6 +7211,9 @@
           ctx.fillStyle = oPnl >= 0 ? '#000000' : '#FFFFFF';
           ctx.fillText(oTag, otx + 6, oeY + 3);
         }
+      }
+      if (isRpl && typeof window.v80DrawReplayIntelOverlay === 'function') {
+        window.v80DrawReplayIntelOverlay(ctx, b, activePos);
       }
       ctx.restore();
     };
@@ -7358,6 +7393,7 @@
       }
 
       container.innerHTML =
+        (typeof window.v80RenderReplayIntelCard === 'function' ? window.v80RenderReplayIntelCard() : '') +
         '<div class="v69-top-row-2">' +
           '<button class="v69-btn-green" onclick="toggleReplayAutoBotRun(event)">⚡ ST क्लोज़ BUY ↔ SELL फ्लिप</button>' +
           '<button class="v69-btn-dark" onclick="toggleDsmBankDrawer(event)">🏦 DSMAUTOSP बैंक खोलें</button>' +
@@ -7564,7 +7600,7 @@
       /* Priority 3 (Auto Bot = Demo ONLY | Real Delta = Connected LIVE Real ONLY): Active DSMAUTOSP Futures */
       if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.futPos && dsmautosp.futPos.symId === symId) {
         var fp = dsmautosp.futPos;
-        var allowFut = (curP === 'autobot' && !fp.isReal) || (curP === 'real' && realLiveOk && !!fp.isReal);
+        var allowFut = (curP === 'autobot' && !fp.isReal); /* v80 Fix: Real Delta shows ONLY genuine Delta positions! */
         if (allowFut) {
           var diffF = (fp.side === 'long') ? (livePx - fp.entry) : (fp.entry - livePx);
           var grossUsdF = diffF * fp.lots * (fp.contractSize || 0.001);
@@ -7591,7 +7627,7 @@
       /* Priority 4 (Auto Bot = Demo ONLY | Real Delta = Connected LIVE Real ONLY): Active DSMAUTOSP Options (<$100) */
       if (typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.optPos) {
         var op = dsmautosp.optPos;
-        var allowOpt = (curP === 'autobot' && !op.isReal) || (curP === 'real' && realLiveOk && !!op.isReal);
+        var allowOpt = (curP === 'autobot' && !op.isReal); /* v80 Fix: Real Delta shows ONLY genuine Delta positions! */
         var opUndSym = (op.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
         if (allowOpt && (symId === opUndSym || symId === op.symId)) {
           var cSzO = (op.coin === 'ETH') ? 0.01 : 0.001;
@@ -8216,6 +8252,16 @@
       st_signal_engine: 'classic',
       st_source: 'hl2',
       st_atr_method: 'rma',
+      st_ws_enabled: true,
+      st_adx_filter: false,
+      st_adx_min: 20,
+      st_mtf_tf: 'off',
+      st_adaptive: false,
+      st_vol_filter: false,
+      st_vol_mult: 1.1,
+      st_be_roi_pct: 0,
+      st_trail_roi_pct: 0,
+      st_loss_cooldown_bars: 0,
       auto_hide_top_bar: true,
       github_sync_enabled: false,
       github_repo: 'markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-',
@@ -8252,6 +8298,16 @@
       c.st_signal_engine = (c.st_signal_engine === 'engulfing_adv') ? 'engulfing_adv' : 'classic';
       if (['hl2','close','hlc3','ohlc4'].indexOf(c.st_source) === -1) c.st_source = 'hl2';
       c.st_atr_method = (c.st_atr_method === 'sma') ? 'sma' : 'rma';
+      c.st_ws_enabled = (c.st_ws_enabled !== false);
+      c.st_adx_filter = !!c.st_adx_filter;
+      c.st_adx_min = isFinite(Number(c.st_adx_min)) ? Math.max(5, Math.min(60, Number(c.st_adx_min))) : 20;
+      if (['off','15m','30m','1h','2h','4h','1d'].indexOf(String(c.st_mtf_tf || 'off')) === -1) c.st_mtf_tf = 'off';
+      c.st_adaptive = !!c.st_adaptive;
+      c.st_vol_filter = !!c.st_vol_filter;
+      c.st_vol_mult = isFinite(Number(c.st_vol_mult)) ? Math.max(0.5, Math.min(5, Number(c.st_vol_mult))) : 1.1;
+      c.st_be_roi_pct = isFinite(Number(c.st_be_roi_pct)) ? Math.max(0, Math.min(500, Number(c.st_be_roi_pct))) : 0;
+      c.st_trail_roi_pct = isFinite(Number(c.st_trail_roi_pct)) ? Math.max(0, Math.min(500, Number(c.st_trail_roi_pct))) : 0;
+      c.st_loss_cooldown_bars = isFinite(Number(c.st_loss_cooldown_bars)) ? Math.max(0, Math.min(20, Math.round(Number(c.st_loss_cooldown_bars)))) : 0;
       c.auto_hide_top_bar = (c.auto_hide_top_bar !== false);
       c.github_sync_enabled = !!c.github_sync_enabled;
       c.github_repo = String(c.github_repo || V74_MC_DEFAULT.github_repo).trim();
@@ -8406,7 +8462,7 @@
       var tfs = ['1m','3m','5m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 74</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 80</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')
@@ -8494,6 +8550,8 @@
         + '  <button class="bk-tog ' + (c.github_sync_enabled ? 'on' : '') + '" onclick="v74McSet(\'github_sync_enabled\',' + (!c.github_sync_enabled) + ',event)">' + (c.github_sync_enabled ? 'ON' : 'OFF') + '</button></div>'
         + '<div style="margin-top:4px;"><div class="mc-lbl"><span>गिटहब टोकन (केवल 1 बार — वीपीएस वॉल्ट में लॉक)</span></div>'
         + '  <input id="mcGhTokInp" class="mc-inp" type="password" autocomplete="off" placeholder="' + (brokerState.ghTokenSaved ? 'पहले से सुरक्षित सेव (बदलने हेतु नया डालें)' : 'ghp_... (वैकल्पिक)') + '" /></div>'
+        + (typeof window.v79RenderIntelligentStCard === 'function' ? window.v79RenderIntelligentStCard(c) : '')
+        + (typeof window.v80RenderVpsAutoUpdaterCard === 'function' ? window.v80RenderVpsAutoUpdaterCard() : '')
         + '<div class="mc-grid-2" style="margin-top:7px;">'
         + '  <button class="bk-btn green" style="height:34px;font-size:10px;" onclick="v74SaveMasterConfigAll(event)">💾 सभी जगह सेव करें</button>'
         + '  <button class="bk-btn" style="height:34px;font-size:10px;" onclick="v74PullMasterConfigFromVps(event)">↻ वीपीएस से लाएँ</button>'

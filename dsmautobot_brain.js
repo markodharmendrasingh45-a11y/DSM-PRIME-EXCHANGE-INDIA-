@@ -5948,8 +5948,9 @@
         if (isFinite(_spSv.futFundInr) && _spSv.futFundInr > 0) dsmautosp.futFundInr = Number(_spSv.futFundInr);
         if (isFinite(_spSv.futBaseInr) && _spSv.futBaseInr > 0) dsmautosp.futBaseInr = Number(_spSv.futBaseInr);
         if (isFinite(_spSv.optCarryProfitInr)) dsmautosp.optCarryProfitInr = Math.max(0, Number(_spSv.optCarryProfitInr));
-        if (_spSv.futPos && typeof _spSv.futPos === 'object') dsmautosp.futPos = _spSv.futPos;
-        if (_spSv.optPos && typeof _spSv.optPos === 'object') dsmautosp.optPos = _spSv.optPos;
+        /* v80 Fix: Purge any stale fake browser isReal positions — Real Delta positions come ONLY from Mumbai VPS! */
+        if (_spSv.futPos && typeof _spSv.futPos === 'object' && !_spSv.futPos.isReal) dsmautosp.futPos = _spSv.futPos;
+        if (_spSv.optPos && typeof _spSv.optPos === 'object' && !_spSv.optPos.isReal) dsmautosp.optPos = _spSv.optPos;
         if (Array.isArray(_spSv.closedHistory)) dsmautosp.closedHistory = _spSv.closedHistory.slice(0, 60);
         dsmautosp.lockedDirAfterSpike = _spSv.lockedDirAfterSpike || null;
       }
@@ -6291,6 +6292,8 @@
       if (dsmautosp.futPos && dsmautosp.futPos.side === sig.side) return;
 
       var finishOpen = function() {
+        /* v80 Fix: Real Delta orders are executed 100% by Mumbai VPS — NEVER create fake local isReal browser box! */
+        if (isReal) return;
         var availFund = dsmautospGetActiveFundInr();
         /* STRICT ₹2,000 FUTURES GATE */
         if ((dsmautospGetFuturesGateInr() > 0 && availFund <= dsmautospGetFuturesGateInr())) {
