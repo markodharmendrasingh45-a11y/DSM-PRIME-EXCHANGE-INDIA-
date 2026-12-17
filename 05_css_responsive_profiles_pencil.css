@@ -1,0 +1,1817 @@
+/* DSM PRIME v84 — 05: लोगो/पिन, पैटर्न, ऑटो फुल-डिस्प्ले, 4-प्रोफ़ाइल व पेंसिल स्टाइल */
+    /* ================= v49 TRANSPARENT TOP DOCK VISIBILITY TOGGLE + MEASURE LONG/SHORT + SMART TRENDLINE ================= */
+    #dsmTopDockWrap {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95;
+      display: inline-flex;
+      align-items: flex-start;
+      gap: 4px;
+      pointer-events: none;
+    }
+    #dsmTopDockWrap #dsmTopBankDock {
+      position: relative;
+      left: auto;
+      top: auto;
+      transform: none;
+      transition: opacity 0.18s ease, transform 0.20s ease;
+    }
+    #dsmTopDockWrap.hidden-dock #dsmTopBankDock {
+      opacity: 0;
+      transform: translateY(-120%);
+      pointer-events: none;
+    }
+    #dsmTopVisBtn {
+      pointer-events: auto;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 0 0 10px 10px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 224, 71, 0.38);
+      border-top: none;
+      color: rgba(255, 224, 71, 0.85);
+      font-size: 9.5px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      backdrop-filter: blur(2px);
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    #dsmTopVisBtn:hover, #dsmTopVisBtn.active {
+      background: rgba(0, 0, 0, 0.78);
+      color: #FFE047;
+      border-color: #FFE047;
+    }
+    #dsmTopClearBtn {
+      pointer-events: auto;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 0 0 10px 10px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 51, 85, 0.48);
+      border-top: none;
+      color: rgba(255, 90, 115, 0.92);
+      font-size: 9.5px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      backdrop-filter: blur(2px);
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+    }
+    #dsmTopClearBtn:hover, #dsmTopClearBtn:active {
+      background: rgba(255, 51, 85, 0.28);
+      color: #FFFFFF;
+      border-color: #FF3355;
+      transform: scale(0.95);
+    }
+    .pos-tool-btn.m-long {
+      color: #00FFAA;
+      border-color: rgba(0, 255, 170, 0.55);
+      background: rgba(0, 255, 170, 0.10);
+    }
+    .pos-tool-btn.m-short {
+      color: #FF4D6A;
+      border-color: rgba(255, 51, 85, 0.55);
+      background: rgba(255, 51, 85, 0.10);
+    }
+
+  
+    /* ================= v58 LEFT PATTI SHIFTED CONTROLS + LOGO SETTINGS & TERMS + APP PIN LOCK ================= */
+    #dsmTopDockWrap { display: none !important; }
+    .patti-icon-btn.bank-btn {
+      border-color: rgba(212, 175, 55, 0.72);
+      background: rgba(212, 175, 55, 0.10);
+      color: #FFE047;
+    }
+    .patti-icon-btn.bank-btn .draw-mini-lbl { color: #FFE047; font-size: 7.8px; }
+    .patti-icon-btn.rbank-btn {
+      border-color: rgba(0, 229, 255, 0.68);
+      background: rgba(0, 229, 255, 0.10);
+      color: #7CE8FF;
+    }
+    .patti-icon-btn.rbank-btn .draw-mini-lbl { color: #7CE8FF; font-size: 7.8px; }
+    .patti-icon-btn.rbank-btn.running,
+    .patti-icon-btn.rbank-btn.pulse-hit {
+      border-color: #00FFAA;
+      background: rgba(0, 255, 170, 0.18);
+      color: #00FFAA;
+      box-shadow: 0 0 10px rgba(0, 255, 170, 0.35);
+    }
+    .patti-icon-btn.clear-btn {
+      border-color: rgba(255, 51, 85, 0.62);
+      background: rgba(255, 51, 85, 0.10);
+      color: #FF4D6A;
+    }
+    .patti-icon-btn.clear-btn .draw-mini-lbl { color: #FF4D6A; font-size: 8px; }
+
+    #chartTypePopover {
+      top: 96px !important;
+      left: calc(var(--patti-w) + 6px) !important;
+      transform: none !important;
+    }
+
+    /* Upgraded Logo Showcase, Settings & Legal Terms Modal */
+    .logo-show-card {
+      width: min(390px, calc(100vw - 24px)) !important;
+      max-height: calc(100dvh - 28px);
+      overflow-y: auto;
+      padding: 16px 15px 15px !important;
+      gap: 9px !important;
+    }
+    .lsc-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      width: 100%;
+      margin-top: 2px;
+    }
+    .lsc-tab {
+      height: 32px;
+      border-radius: 8px;
+      background: #0D111C;
+      border: 1.2px solid #4A556E;
+      color: #CBD5E1;
+      font-size: 11px;
+      font-weight: 900;
+    }
+    .lsc-tab.active {
+      background: rgba(255, 224, 71, 0.18);
+      border-color: #FFE047;
+      color: #FFE047;
+    }
+    .lsc-sec {
+      width: 100%;
+      background: #080B12;
+      border: 1.2px solid #2F3B54;
+      border-radius: 11px;
+      padding: 10px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .lsc-sec-hd {
+      font-size: 11.5px;
+      font-weight: 900;
+      color: #FFE047;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lsc-terms-box {
+      max-height: 210px;
+      overflow-y: auto;
+      background: #04060A;
+      border: 1px solid #263148;
+      border-radius: 8px;
+      padding: 9px;
+      font-size: 11px;
+      line-height: 1.55;
+      color: #E2E8F0;
+    }
+    .lsc-terms-box p { margin-bottom: 7px; }
+    .lsc-terms-box p:last-child { margin-bottom: 0; }
+    .lsc-terms-box strong { color: #FFE047; }
+    .lsc-btn {
+      width: 100%;
+      height: 34px;
+      border-radius: 9px;
+      background: #121827;
+      border: 1.3px solid #525E7A;
+      color: #FFFFFF;
+      font-size: 11.5px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .lsc-btn.gold { background: linear-gradient(135deg, #E3C158 0%, #C49B27 100%); border-color: #FFE047; color: #000000; }
+    .lsc-btn.green { background: #00E676; border-color: #00FFAA; color: #000000; }
+    .lsc-btn.red { background: rgba(255, 51, 85, 0.16); border-color: #FF3355; color: #FF4D6A; }
+
+    /* Optional 4-Digit App Startup PIN Lock Overlay */
+    #dsmAppPinGate {
+      position: fixed;
+      inset: 0;
+      z-index: 99995;
+      background: radial-gradient(circle at 50% 35%, rgba(255, 224, 71, 0.14) 0%, #000000 70%);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    #dsmAppPinGate.open { display: flex; }
+    .pin-gate-card {
+      width: min(320px, calc(100vw - 28px));
+      background: #07090F;
+      border: 1.6px solid #FFE047;
+      border-radius: 16px;
+      padding: 18px 16px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.98);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+  
+    /* ================= v59 DSMAUTOBOT VISUAL PATTERN ENCYCLOPEDIA, 7-TF BRAIN & SIDEWAYS GUARD ================= */
+    .v59-cat-bar {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      scrollbar-width: none;
+    }
+    .v59-cat-bar::-webkit-scrollbar { display: none; }
+    .v59-cat-btn {
+      flex-shrink: 0;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #0B101D;
+      border: 1.2px solid #3C4966;
+      color: #CBD5E1;
+      font-size: 9.2px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .v59-cat-btn.active {
+      background: linear-gradient(135deg, #FFE047 0%, #FF9F1C 100%);
+      border-color: #FFE047;
+      color: #000000;
+    }
+    .v59-pat-card {
+      background: linear-gradient(180deg, #0D121E 0%, #070A11 100%);
+      border: 1.3px solid #2F3C57;
+      border-radius: 11px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .v59-pat-card.bull { border-left: 3.5px solid #00FFAA; }
+    .v59-pat-card.bear { border-left: 3.5px solid #FF3355; }
+    .v59-pat-card.dual { border-left: 3.5px solid #FFE047; }
+    .v59-pat-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .v59-pat-title {
+      font-size: 11px;
+      font-weight: 900;
+      color: #FFFFFF;
+    }
+    .v59-pat-svg-box {
+      width: 100%;
+      height: 92px;
+      background: #030509;
+      border: 1px solid #232E45;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .v59-pat-svg-box svg { width: 100%; height: 100%; display: block; }
+    .v59-rule-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      font-size: 9.2px;
+      line-height: 1.35;
+    }
+    .v59-rbox {
+      background: #050810;
+      border: 1px solid #253047;
+      border-radius: 6px;
+      padding: 4px 6px;
+      color: #E2E8F0;
+    }
+    .v59-rbox strong { color: #FFE047; display: block; font-size: 8.4px; margin-bottom: 1px; }
+    .v59-psy-strip {
+      background: rgba(0, 229, 255, 0.08);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      border-radius: 6px;
+      padding: 5px 7px;
+      font-size: 9.3px;
+      line-height: 1.42;
+      color: #DDF7FF;
+      font-weight: 700;
+    }
+    .v59-mtf7-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+    }
+    .v59-mtf-pill {
+      background: #04070D;
+      border: 1px solid #2C3852;
+      border-radius: 6px;
+      padding: 4px 2px;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .v59-mtf-pill.up { border-color: #00FFAA; background: rgba(0, 255, 170, 0.12); color: #00FFAA; }
+    .v59-mtf-pill.dn { border-color: #FF3355; background: rgba(255, 51, 85, 0.14); color: #FF4D6A; }
+    .v59-mtf-pill.sw { border-color: #FFE047; background: rgba(255, 224, 71, 0.12); color: #FFE047; }
+    .v59-mtf-tf { display: block; font-size: 8.2px; font-weight: 900; color: #FFFFFF; }
+    .v59-mtf-st { display: block; font-size: 8px; font-weight: 900; margin-top: 1px; }
+    .v59-meter-bar {
+      width: 100%;
+      height: 8px;
+      background: #04060A;
+      border: 1px solid #2D3850;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .v59-meter-fill { height: 100%; transition: width 0.2s ease; }
+    .v59-tog {
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: #141A29;
+      border: 1px solid #4A556E;
+      color: #94A3B8;
+      font-size: 8.6px;
+      font-weight: 900;
+    }
+    .v59-tog.on { background: #00FFAA; border-color: #00FFAA; color: #000000; }
+    .v59-opt-hunt-row {
+      display: grid;
+      grid-template-columns: 1.2fr 0.9fr 0.9fr 1fr;
+      gap: 4px;
+      background: #04070D;
+      border: 1px solid #2A3650;
+      border-radius: 7px;
+      padding: 5px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9px;
+      align-items: center;
+    }
+
+
+    /* ================= v60 AUTO FULL-DISPLAY (MOBILE TO 100-INCH CURVED TV) + ZERO OVERLAP + COMPACT LANDSCAPE PATTI ================= */
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+      --v60-ui-scale: 1;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      margin: 0;
+      padding: 0;
+      background: #000000 !important;
+      overflow: hidden !important;
+    }
+    #stage {
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 100dvh;
+      padding: 0;
+    }
+    #chartHud {
+      top: calc(8px + var(--sat));
+      left: calc(10px + var(--sal));
+    }
+    #chartHud.shifted {
+      left: calc(var(--patti-w) + 10px + var(--sal));
+    }
+    #leftPatti {
+      padding-top: calc(8px + var(--sat));
+      padding-bottom: calc(8px + var(--sab));
+      left: var(--sal);
+    }
+    #pattiToggle {
+      left: var(--sal);
+    }
+    #pattiToggle.open {
+      left: calc(var(--patti-w) + var(--sal));
+    }
+    #tvBrandBadge {
+      bottom: calc(30px + var(--sab));
+      left: calc(10px + var(--sal));
+    }
+    #tvBrandBadge.shifted {
+      left: calc(var(--patti-w) + 10px + var(--sal));
+    }
+
+    /* Keep ALL Left Patti Buttons Crisp & Easily Scrollable in Short / Landscape Screens */
+    @media (max-height: 460px) {
+      :root { --patti-w: 48px; }
+      #leftPatti { gap: 5px; padding: 6px 0; }
+      .patti-logo { width: 34px; height: 34px; }
+      #pattiSlots { gap: 5px; }
+      .patti-icon-btn { width: 34px; height: 34px; border-radius: 8px; }
+      .draw-mini-lbl, .tf-mini-lbl { font-size: 7.4px; }
+    }
+
+    /* Strict Clipping on Auto-Chart Window so Prices & Lines NEVER Bleed Outside Green Border */
+    #autoChartWin {
+      overflow: hidden !important;
+      contain: layout paint;
+      top: calc(6px + var(--sat));
+      right: calc(6px + var(--sar));
+      height: calc(100dvh - 12px - var(--sat) - var(--sab));
+    }
+    #autoChartWin.fullscreen {
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+    }
+    .ac-chart-wrap {
+      overflow: hidden !important;
+      contain: layout paint;
+    }
+    #acLwChart {
+      overflow: hidden !important;
+    }
+
+    /* Tablet / Laptop / Desktop / Curved Monitor / 55-100 Inch 4K TV Auto-Fluid Scaling */
+    @media (min-width: 1200px) {
+      :root { --patti-w: 60px; }
+      .patti-icon-btn { width: 44px; height: 44px; }
+      .hud-sym-name { font-size: 15px; }
+      .hud-live-px-wrap { font-size: 14.5px; }
+      .hud-meta-row { font-size: 12px; }
+    }
+    @media (min-width: 1920px) {
+      :root { --patti-w: 72px; }
+      .patti-logo { width: 54px; height: 54px; }
+      .patti-icon-btn { width: 52px; height: 52px; border-radius: 11px; }
+      .draw-mini-lbl, .tf-mini-lbl { font-size: 10px; }
+      .hud-sym-name { font-size: 18px; }
+      .hud-live-px-wrap { font-size: 17px; }
+      .hud-meta-row, .hud-sub-row { font-size: 13.5px; }
+      #autoTradePanel { width: min(440px, 30vw); }
+      #walletPanel { width: min(430px, 30vw); }
+      #optChainPanel { width: min(520px, 34vw); }
+    }
+    @media (min-width: 2800px) {
+      :root { --patti-w: 88px; }
+      .patti-logo { width: 66px; height: 66px; }
+      .patti-icon-btn { width: 64px; height: 64px; border-radius: 13px; }
+      .draw-mini-lbl, .tf-mini-lbl { font-size: 12px; }
+      .hud-sym-name { font-size: 22px; }
+      .hud-live-px-wrap { font-size: 21px; }
+      .hud-meta-row, .hud-sub-row { font-size: 16px; }
+    }
+
+
+    /* ================= v61 FORCE FULL-DISPLAY CUTOUT BLEED + AUTO-CHART SIDE MAIN BTC/ETH PRICE BAR ================= */
+    html, body, #stage {
+      min-height: 100vh;
+      min-height: 100dvh;
+      height: 100dvh;
+      width: 100vw;
+      background-color: #000000 !important;
+    }
+    html:fullscreen, body:fullscreen,
+    html:-webkit-full-screen, body:-webkit-full-screen {
+      width: 100vw !important;
+      height: 100vh !important;
+      height: 100dvh !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #000000 !important;
+      overflow: hidden !important;
+    }
+
+    /* Main BTC/ETH Live Side Price Bar inside Option Auto-Chart Window */
+    #acMainPriceBar {
+      position: absolute;
+      top: 0;
+      right: 72px;
+      bottom: 24px;
+      width: 62px;
+      z-index: 16;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 2px;
+      background: rgba(4, 7, 14, 0.94);
+      border-left: 1.3px solid #FFE047;
+      border-right: 1px solid #354058;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      pointer-events: none;
+    }
+    #acMainPriceBar.open { display: flex; }
+    .ac-mpb-sym {
+      font-size: 8.5px;
+      font-weight: 900;
+      color: #FFE047;
+      background: rgba(255, 224, 71, 0.14);
+      border: 1px solid rgba(255, 224, 71, 0.45);
+      border-radius: 4px;
+      padding: 1px 4px;
+      letter-spacing: 0.4px;
+    }
+    .ac-mpb-ticks {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-evenly;
+      align-items: center;
+      font-size: 8px;
+      font-weight: 800;
+      color: #94A3B8;
+      padding: 3px 0;
+    }
+    .ac-mpb-live {
+      width: 100%;
+      text-align: center;
+      font-size: 9.2px;
+      font-weight: 900;
+      padding: 2px 1px;
+      border-radius: 3px;
+      background: #00F5A0;
+      color: #000000;
+    }
+    .ac-mpb-live.dn { background: #FF3355; color: #FFFFFF; }
+    .ac-mpb-chg {
+      font-size: 8px;
+      font-weight: 900;
+      color: #00FFAA;
+      margin-top: 2px;
+    }
+    .ac-mpb-chg.dn { color: #FF4D6A; }
+
+
+    /* ================= v63 DSMAUTOSP ENGINE + PROFESSIONAL REAL BANK NOTIFICATION ================= */
+    #dsmautospBankNotif {
+      position: fixed;
+      top: calc(12px + var(--sat, 0px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-140%);
+      width: min(410px, calc(100vw - 20px));
+      z-index: 99999;
+      pointer-events: none;
+      opacity: 0;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    #dsmautospBankNotif.open {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sp-bnk-card {
+      background: linear-gradient(155deg, #0D111C 0%, #05070D 65%, #161105 100%);
+      border: 1.8px solid #FFE047;
+      border-radius: 14px;
+      padding: 12px 13px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.92), 0 0 24px rgba(255, 224, 71, 0.25);
+      color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .sp-bnk-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .sp-bnk-badge {
+      background: linear-gradient(90deg, #FFE047, #FFB800);
+      color: #000000;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+    }
+    .sp-bnk-live-pill {
+      font-size: 9.2px;
+      font-weight: 800;
+      color: #00FFAA;
+      background: rgba(0, 255, 170, 0.12);
+      border: 1px solid rgba(0, 255, 170, 0.45);
+      padding: 2px 7px;
+      border-radius: 99px;
+      margin-right: auto;
+    }
+    .sp-bnk-x {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      border: 1px solid #3A4358;
+      background: #121724;
+      color: #CBD5E1;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    .sp-bnk-title {
+      font-size: 12.5px;
+      font-weight: 900;
+      color: #FFE047;
+      margin-bottom: 3px;
+    }
+    .sp-bnk-sub {
+      font-size: 10.2px;
+      color: #CBD5E1;
+      line-height: 1.4;
+      margin-bottom: 8px;
+    }
+    .sp-bnk-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+    .sp-bnk-cell {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid #2A344B;
+      border-radius: 8px;
+      padding: 6px 5px;
+      text-align: center;
+    }
+    .sp-bnk-cell.gold {
+      background: rgba(255, 224, 71, 0.12);
+      border-color: #FFE047;
+    }
+    .sp-bnk-k {
+      display: block;
+      font-size: 8.6px;
+      color: #94A3B8;
+      margin-bottom: 2px;
+    }
+    .sp-bnk-v {
+      font-size: 12px;
+      font-weight: 900;
+      color: #FFFFFF;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .sp-bnk-v.up { color: #00FFAA; }
+    .sp-bnk-v.gold { color: #FFE047; }
+    .sp-bnk-meta {
+      font-size: 9.2px;
+      color: #94A3B8;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .sp-bnk-acts {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 6px;
+    }
+    .sp-bnk-btn {
+      height: 32px;
+      border-radius: 8px;
+      font-size: 10.2px;
+      font-weight: 900;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .sp-bnk-btn.confirm {
+      background: linear-gradient(90deg, #00F5A0, #00D98B);
+      color: #000000;
+    }
+    .sp-bnk-btn.later {
+      background: #141B2B;
+      border-color: #364159;
+      color: #E2E8F0;
+    }
+    .sp-seg-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .sp-pill-btn {
+      height: 29px;
+      border-radius: 7px;
+      border: 1px solid #334155;
+      background: #0B101B;
+      color: #CBD5E1;
+      font-size: 9.8px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .sp-pill-btn.active {
+      background: rgba(255, 224, 71, 0.16);
+      border-color: #FFE047;
+      color: #FFE047;
+    }
+    .sp-pill-btn.green-act {
+      background: rgba(0, 255, 170, 0.15);
+      border-color: #00FFAA;
+      color: #00FFAA;
+    }
+
+
+    /* ================= v65 GREEN ACTIVE BORDER + 2-SECTION REPLAY WINDOW + UNIFIED DSMAUTOSP BANK ================= */
+    #stage.pane-focused {
+      border: 2.5px solid #00FFAA !important;
+      box-sizing: border-box;
+      box-shadow: inset 0 0 12px rgba(0, 255, 170, 0.24);
+    }
+    body.v65-replay-open #topQuickTradeBar.open {
+      bottom: 66px !important;
+    }
+    .v65-tf-strip {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 4px;
+      padding: 2px 0 6px;
+      scrollbar-width: none;
+    }
+    .v65-tf-strip::-webkit-scrollbar { display: none; }
+    .v65-tf-chip {
+      flex: 0 0 auto;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0A101D;
+      color: #CBD5E1;
+      font-size: 9.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .v65-tf-chip.active {
+      background: rgba(0, 255, 170, 0.16);
+      border-color: #00FFAA;
+      color: #00FFAA;
+    }
+    .v65-split-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+    @media (max-width: 420px) {
+      .v65-split-2 { grid-template-columns: 1fr; }
+    }
+    .v65-sec-box {
+      background: #080D18;
+      border: 1.3px solid #2A354D;
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .v65-sec-box.fast { border-color: #FFE047; }
+    .v65-sec-box.manual { border-color: #00FFAA; }
+    .v65-pnl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin: 6px 0;
+    }
+    .v65-pnl-cell {
+      background: #0A111F;
+      border: 1px solid #222D44;
+      border-radius: 7px;
+      padding: 5px 4px;
+      text-align: center;
+    }
+    .v65-pnl-k { display: block; font-size: 8px; color: #94A3B8; margin-bottom: 1px; }
+    .v65-pnl-v { font-size: 11px; font-weight: 900; color: #FFFFFF; font-family: ui-monospace, monospace; }
+    .v65-m-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.8px;
+      font-family: ui-monospace, monospace;
+    }
+    .v65-m-tbl th, .v65-m-tbl td {
+      padding: 4px 3px;
+      border-bottom: 1px solid #1E293B;
+      text-align: right;
+    }
+    .v65-m-tbl th:first-child, .v65-m-tbl td:first-child { text-align: left; }
+    .v65-m-tbl th { color: #94A3B8; font-weight: 800; background: #0B1220; }
+
+
+    /* ================= v66 SUPER-FAST BIG LOGO SPLASH + 5 ROTATING ANIMATIONS + POWERED BY DHARMENDRA SINGH MARKO ================= */
+    #dsmSplashScreen {
+      background: radial-gradient(circle at 50% 40%, rgba(255, 215, 71, 0.24) 0%, #05070E 48%, #000000 80%) !important;
+      gap: 12px !important;
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease !important;
+    }
+    .spl-logo-wrap {
+      position: relative;
+      width: min(215px, 54vw) !important;
+      height: min(215px, 54vw) !important;
+      max-width: 225px;
+      max-height: 225px;
+      perspective: 900px;
+      animation: none !important;
+    }
+    @media (max-height: 460px) {
+      .spl-logo-wrap { width: 138px !important; height: 138px !important; }
+    }
+    .spl-logo-img {
+      position: relative;
+      z-index: 3;
+      width: 92% !important;
+      height: 92% !important;
+      object-fit: contain;
+      filter: drop-shadow(0 0 28px rgba(255, 224, 71, 0.85)) drop-shadow(0 0 12px rgba(255, 165, 0, 0.65)) !important;
+    }
+    .spl-halo-ring {
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 224, 71, 0.55);
+      box-shadow: 0 0 28px rgba(255, 224, 71, 0.35), inset 0 0 22px rgba(255, 224, 71, 0.22);
+      z-index: 1;
+      animation: v66RingPulse 0.9s ease-out infinite alternate;
+    }
+    .spl-halo-ring.ring2 {
+      inset: -16px;
+      border: 1.4px dashed rgba(0, 255, 170, 0.45);
+      box-shadow: none;
+      animation: v66RingSpin 4.5s linear infinite;
+    }
+    @keyframes v66RingPulse {
+      0% { transform: scale(0.92); opacity: 0.45; }
+      100% { transform: scale(1.06); opacity: 0.95; }
+    }
+    @keyframes v66RingSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    /* 5 Distinct Premium Rotating Animations */
+    #dsmSplashScreen.spl-anim-1 .spl-logo-img { animation: v66AnimRoyalZoom 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    #dsmSplashScreen.spl-anim-2 .spl-logo-img { animation: v66AnimCoinSpin 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    #dsmSplashScreen.spl-anim-3 .spl-logo-img { animation: v66AnimDropBounce 0.78s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+    #dsmSplashScreen.spl-anim-4 .spl-logo-img { animation: v66AnimSpiralRise 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    #dsmSplashScreen.spl-anim-5 .spl-logo-img { animation: v66AnimHoloPulse 0.80s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+    @keyframes v66AnimRoyalZoom {
+      0% { transform: scale(0.38); opacity: 0; filter: brightness(0.4); }
+      68% { transform: scale(1.10); opacity: 1; filter: brightness(1.3); }
+      100% { transform: scale(1); opacity: 1; filter: brightness(1.05); }
+    }
+    @keyframes v66AnimCoinSpin {
+      0% { transform: rotateY(-180deg) scale(0.5); opacity: 0; }
+      65% { transform: rotateY(14deg) scale(1.06); opacity: 1; }
+      100% { transform: rotateY(0deg) scale(1); opacity: 1; }
+    }
+    @keyframes v66AnimDropBounce {
+      0% { transform: translateY(-90px) scale(0.7); opacity: 0; }
+      70% { transform: translateY(8px) scale(1.05); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes v66AnimSpiralRise {
+      0% { transform: scale(0.3) rotate(-120deg); opacity: 0; }
+      75% { transform: scale(1.06) rotate(8deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    @keyframes v66AnimHoloPulse {
+      0% { transform: scale(1.45); opacity: 0; filter: blur(6px) brightness(1.6); }
+      65% { transform: scale(0.95); opacity: 1; filter: blur(0px) brightness(1.15); }
+      100% { transform: scale(1); opacity: 1; filter: blur(0px) brightness(1); }
+    }
+
+    .spl-title {
+      font-size: 16.5px !important;
+      font-weight: 900 !important;
+      letter-spacing: 2.2px !important;
+      color: #FFFFFF !important;
+      text-shadow: 0 0 18px rgba(255, 224, 71, 0.55) !important;
+      margin-top: 2px;
+    }
+    .spl-powered-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 18px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255, 224, 71, 0.12), rgba(0, 255, 170, 0.08));
+      border: 1px solid rgba(255, 224, 71, 0.48);
+      box-shadow: 0 0 18px rgba(255, 224, 71, 0.18);
+      animation: v66NameSlideUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes v66NameSlideUp {
+      0% { transform: translateY(14px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .spl-powered-lbl {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      color: #00FFAA;
+      text-transform: uppercase;
+    }
+    .spl-founder-name {
+      font-size: 14.5px;
+      font-weight: 900;
+      letter-spacing: 1.9px;
+      background: linear-gradient(90deg, #FFE047 0%, #FFFFFF 38%, #FFB800 68%, #FFE047 100%);
+      background-size: 220% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: 0 0 20px rgba(255, 224, 71, 0.38);
+      animation: v66GoldShimmer 1.6s linear infinite;
+    }
+    @keyframes v66GoldShimmer {
+      0% { background-position: 0% center; }
+      100% { background-position: 220% center; }
+    }
+    .spl-bar-track {
+      width: 210px !important;
+      margin-top: 2px !important;
+    }
+    .spl-bar-fill {
+      animation: v66FastBar 0.85s ease-out forwards !important;
+    }
+    @keyframes v66FastBar {
+      0% { width: 12%; }
+      100% { width: 100%; }
+    }
+
+
+    /* ================= v67 SINGLE GIANT GLOWING CINEMATIC LOGO + LIVE RIGHT-WINDOW REPLAY SPLIT + CLEAN MAIN P&L ================= */
+    #dsmSplashScreen {
+      background: radial-gradient(circle at 50% 42%, rgba(255, 208, 60, 0.28) 0%, #06070B 48%, #000000 82%) !important;
+      gap: 10px !important;
+      transition: opacity 0.36s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    #dsmSplashScreen.hide {
+      transform: scale(1.06) !important;
+      opacity: 0 !important;
+    }
+    .spl-logo-wrap {
+      position: relative;
+      width: min(285px, 70vw) !important;
+      height: min(285px, 70vw) !important;
+      max-width: 300px !important;
+      max-height: 300px !important;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      perspective: 1000px;
+      overflow: visible;
+    }
+    @media (max-height: 520px) {
+      .spl-logo-wrap {
+        width: min(190px, 46vh) !important;
+        height: min(190px, 46vh) !important;
+      }
+    }
+    /* Soft continuous golden glow behind the SINGLE logo (ZERO rings, ZERO double logo!) */
+    .spl-glow-aura {
+      position: absolute;
+      inset: 8%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 224, 71, 0.58) 0%, rgba(255, 168, 0, 0.26) 48%, rgba(0, 0, 0, 0) 74%);
+      filter: blur(22px);
+      z-index: 1;
+      animation: v67ContinuousGlow 1.1s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+    @keyframes v67ContinuousGlow {
+      0% { transform: scale(0.88); opacity: 0.65; }
+      100% { transform: scale(1.16); opacity: 1; }
+    }
+    .spl-logo-img {
+      position: relative;
+      z-index: 3;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: contain;
+      border-radius: 20px;
+      filter: drop-shadow(0 0 26px rgba(255, 224, 71, 0.92)) drop-shadow(0 0 54px rgba(255, 175, 0, 0.58)) !important;
+    }
+    .spl-shine-sweep {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      background: linear-gradient(115deg, transparent 30%, rgba(255, 245, 190, 0.38) 50%, transparent 70%);
+      transform: translateX(-120%);
+      animation: v67ShineSweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+    }
+    @keyframes v67ShineSweep {
+      0% { transform: translateX(-120%); opacity: 0; }
+      25% { opacity: 1; }
+      100% { transform: translateX(130%); opacity: 0; }
+    }
+
+    /* 5 Distinct Cinematic Continuously-Glowing Opening Animations */
+    #dsmSplashScreen.spl-anim-1 .spl-logo-img { animation: v67CineBurstGlow 0.92s cubic-bezier(0.16, 1, 0.3, 1) forwards, v67LogoGlowPulse 1.0s ease-in-out infinite alternate; }
+    #dsmSplashScreen.spl-anim-2 .spl-logo-img { animation: v67Cine3DReveal 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards, v67LogoGlowPulse 1.0s ease-in-out infinite alternate; }
+    #dsmSplashScreen.spl-anim-3 .spl-logo-img { animation: v67CineLensBloom 0.90s cubic-bezier(0.16, 1, 0.3, 1) forwards, v67LogoGlowPulse 1.0s ease-in-out infinite alternate; }
+    #dsmSplashScreen.spl-anim-4 .spl-logo-img { animation: v67CineLevitate 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards, v67LogoGlowPulse 1.0s ease-in-out infinite alternate; }
+    #dsmSplashScreen.spl-anim-5 .spl-logo-img { animation: v67CineRoyalDrop 0.90s cubic-bezier(0.34, 1.45, 0.64, 1) forwards, v67LogoGlowPulse 1.0s ease-in-out infinite alternate; }
+
+    @keyframes v67LogoGlowPulse {
+      0% { filter: drop-shadow(0 0 20px rgba(255, 224, 71, 0.80)) drop-shadow(0 0 42px rgba(255, 165, 0, 0.45)) brightness(1.0); }
+      100% { filter: drop-shadow(0 0 38px rgba(255, 232, 110, 1.0)) drop-shadow(0 0 72px rgba(255, 184, 0, 0.80)) brightness(1.18); }
+    }
+    @keyframes v67CineBurstGlow {
+      0% { transform: scale(0.45); opacity: 0; }
+      65% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1.0); opacity: 1; }
+    }
+    @keyframes v67Cine3DReveal {
+      0% { transform: rotateY(-75deg) scale(0.65); opacity: 0; }
+      68% { transform: rotateY(8deg) scale(1.05); opacity: 1; }
+      100% { transform: rotateY(0deg) scale(1.0); opacity: 1; }
+    }
+    @keyframes v67CineLensBloom {
+      0% { transform: scale(1.38); opacity: 0; filter: blur(10px) brightness(1.9); }
+      65% { transform: scale(0.97); opacity: 1; filter: blur(0px) brightness(1.2); }
+      100% { transform: scale(1.0); opacity: 1; filter: blur(0px) brightness(1.08); }
+    }
+    @keyframes v67CineLevitate {
+      0% { transform: translateY(48px) scale(0.72); opacity: 0; }
+      72% { transform: translateY(-6px) scale(1.04); opacity: 1; }
+      100% { transform: translateY(0) scale(1.0); opacity: 1; }
+    }
+    @keyframes v67CineRoyalDrop {
+      0% { transform: translateY(-62px) scale(0.75); opacity: 0; }
+      70% { transform: translateY(5px) scale(1.04); opacity: 1; }
+      100% { transform: translateY(0) scale(1.0); opacity: 1; }
+    }
+
+    .spl-powered-wrap {
+      padding: 7px 22px !important;
+      margin-top: 2px;
+      border: 1.2px solid rgba(255, 224, 71, 0.55) !important;
+      box-shadow: 0 0 26px rgba(255, 224, 71, 0.28) !important;
+    }
+    .spl-founder-name {
+      font-size: 15.5px !important;
+      letter-spacing: 2.2px !important;
+    }
+
+    /* v68: Replay Window opens cleanly right next to its Left Patti icon (NEVER covers #leftPatti!) */
+    #v67LiveBacktestHud {
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      z-index: 120;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(5, 9, 18, 0.94);
+      border: 1.5px solid #00FFAA;
+      border-radius: 9px;
+      padding: 5px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 900;
+      color: #FFFFFF;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+    }
+    #v67LiveBacktestHud.open { display: inline-flex; }
+
+    /* Clean 6-Card Priority P&L Layout */
+    .v67-pnl-main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin: 6px 0;
+    }
+    .v67-pnl-big {
+      background: linear-gradient(150deg, #0C1426 0%, #070B14 100%);
+      border: 1.2px solid #26334D;
+      border-radius: 9px;
+      padding: 7px 8px;
+    }
+    .v67-pnl-big.accent { border-color: #FFE047; }
+    .v67-pnl-big .k { display: block; font-size: 8.4px; color: #94A3B8; margin-bottom: 2px; }
+    .v67-pnl-big .v { font-size: 13.5px; font-weight: 900; color: #FFFFFF; font-family: ui-monospace, monospace; }
+    .v67-pnl-big .s { display: block; font-size: 8.3px; color: #CBD5E1; margin-top: 1px; }
+
+
+    /* ================= v68 LEFT PATTI OVERLAP FIX (BANK + CLEAR MATCH ALL OTHER PATTI ICONS 100%) ================= */
+    #leftPatti #pattiSlots #dsmBankPullHandle,
+    #leftPatti #pattiSlots #dsmTopClearBtn {
+      position: relative !important;
+      top: auto !important;
+      left: auto !important;
+      right: auto !important;
+      width: 38px !important;
+      min-width: 38px !important;
+      max-width: 38px !important;
+      height: 38px !important;
+      min-height: 38px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border-radius: 9px !important;
+      border-top: 1px solid !important;
+      display: flex !important;
+      flex-direction: column !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 2px !important;
+      flex-shrink: 0 !important;
+      overflow: hidden !important;
+      box-sizing: border-box !important;
+      box-shadow: none !important;
+    }
+    #leftPatti #pattiSlots #dsmBankPullHandle {
+      border-color: rgba(212, 175, 55, 0.78) !important;
+      background: rgba(212, 175, 55, 0.12) !important;
+      color: #FFE047 !important;
+    }
+    #leftPatti #pattiSlots #dsmBankPullHandle #dsmBankHandleTxt {
+      max-width: 34px !important;
+      overflow: hidden !important;
+      text-overflow: ellipsis !important;
+      white-space: nowrap !important;
+      font-size: 7.4px !important;
+      line-height: 1 !important;
+      text-align: center !important;
+    }
+    #leftPatti #pattiSlots #dsmTopClearBtn {
+      border-color: rgba(255, 51, 85, 0.65) !important;
+      background: rgba(255, 51, 85, 0.10) !important;
+      color: #FF6B81 !important;
+    }
+    @media (max-height: 440px), (orientation: landscape) and (max-height: 520px) {
+      #leftPatti #pattiSlots #dsmBankPullHandle,
+      #leftPatti #pattiSlots #dsmTopClearBtn {
+        width: 34px !important;
+        min-width: 34px !important;
+        max-width: 34px !important;
+        height: 34px !important;
+        min-height: 34px !important;
+        border-radius: 8px !important;
+      }
+      #leftPatti #pattiSlots #dsmBankPullHandle #dsmBankHandleTxt {
+        max-width: 30px !important;
+        font-size: 7px !important;
+      }
+    }
+
+    /* ================= v68 REPLAY POPOVER WINDOW RIGHT IN FRONT OF ITS ICON ================= */
+    #rplBotBackdrop {
+      pointer-events: none !important;
+      background: transparent !important;
+    }
+    #rplBotPanel:not(.fullscreen) {
+      position: fixed !important;
+      left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
+      width: min(355px, calc(100vw - var(--patti-w) - var(--sal, 0px) - 14px)) !important;
+      max-height: calc(100dvh - 72px) !important;
+      height: auto !important;
+      border-radius: 12px !important;
+      pointer-events: auto !important;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.94), 0 0 0 1px rgba(0, 255, 170, 0.25) !important;
+    }
+    #rplBotPanel.patti-closed:not(.fullscreen) {
+      left: calc(var(--sal, 0px) + 8px) !important;
+      width: min(355px, calc(100vw - var(--sal, 0px) - 16px)) !important;
+    }
+    #rplBotPanel:not(.fullscreen) .rb-body {
+      max-height: calc(100dvh - 154px);
+      overflow-y: auto;
+    }
+
+    /* ================= v68 UNIFIED PRO PNL CARD EVERYWHERE (MANUAL + MULTI-CHART + REPLAY AUTO/MANUAL) ================= */
+    #v68SpDualPnlDock {
+      position: absolute;
+      right: 80px;
+      top: 22%;
+      transform: translateY(-50%);
+      z-index: 54;
+      display: none;
+      flex-direction: column;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+    #v68SpDualPnlDock.open { display: flex; }
+    #v68SpDualPnlDock .pnl-pro-card { pointer-events: auto; }
+
+    /* Compact, crisp AMOLED Pro PNL Card inside Multi-Chart / Split Panes so candles stay clear */
+    .mc-pos-dock .pnl-pro-card {
+      min-width: 158px !important;
+      max-width: 210px !important;
+      padding: 4px 6px !important;
+      transform: scale(0.88);
+      transform-origin: right center;
+    }
+    .mc-pos-dock .pnl-pro-usd { font-size: 11px !important; }
+    .mc-pos-dock .pnl-pro-inr { font-size: 9.2px !important; }
+    .mc-pos-dock .pnl-lvl-chip { font-size: 8.2px !important; padding: 2px 4px !important; }
+
+
+    /* ================= v69 UNIFORM DELTA-BROKER SIZE & POSITION FOR EVERY LEFT-PATTI WINDOW (CRYSTAL-CLEAR CHART ON RIGHT!) ================= */
+    #brokerBackdrop,
+    #walletBackdrop,
+    #autoTradeBackdrop,
+    #optChainBackdrop,
+    #calcBackdrop,
+    #newsBackdrop,
+    #rplBotBackdrop,
+    #dsmBankBackdrop {
+      position: fixed !important;
+      inset: 0 !important;
+      background: transparent !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      pointer-events: none !important;
+    }
+
+    #brokerPanel:not(.fullscreen),
+    #walletPanel:not(.fullscreen),
+    #autoTradePanel:not(.fullscreen),
+    #optChainPanel:not(.fullscreen),
+    #calcPanel:not(.fullscreen),
+    #newsPanel:not(.fullscreen),
+    #rplBotPanel:not(.fullscreen),
+    #dsmBankDrawer:not(.fullscreen),
+    #dsmV15HubOverlay:not(.fullscreen) {
+      position: fixed !important;
+      top: calc(8px + var(--sat, 0px)) !important;
+      left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
+      right: auto !important;
+      bottom: auto !important;
+      width: min(392px, calc(100vw - var(--patti-w) - var(--sal, 0px) - 14px)) !important;
+      height: min(630px, calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      margin: 0 !important;
+      border-radius: 14px !important;
+      pointer-events: auto !important;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.96), 0 0 0 1px rgba(255, 224, 71, 0.20) !important;
+      overflow: hidden !important;
+    }
+
+    /* When Left Patti is collapsed, shift windows smoothly to left edge */
+    #brokerPanel.patti-closed:not(.fullscreen),
+    #walletPanel.patti-closed:not(.fullscreen),
+    #autoTradePanel.patti-closed:not(.fullscreen),
+    #optChainPanel.patti-closed:not(.fullscreen),
+    #calcPanel.patti-closed:not(.fullscreen),
+    #newsPanel.patti-closed:not(.fullscreen),
+    #rplBotPanel.patti-closed:not(.fullscreen),
+    body.v69-patti-closed #dsmBankDrawer,
+    body.v69-patti-closed #dsmV15HubOverlay,
+    body.v69-patti-closed #tfPopover,
+    body.v69-patti-closed #drawPopover,
+    body.v69-patti-closed #multiPopover,
+    body.v69-patti-closed #chartTypePopover,
+    body.v69-patti-closed #symPopover {
+      left: calc(var(--sal, 0px) + 8px) !important;
+      width: min(392px, calc(100vw - var(--sal, 0px) - 16px)) !important;
+    }
+
+    /* Keep Bank & Tax-14 crisp with matching golden/cyan border & scrollable interior */
+    #dsmBankDrawer {
+      border: 1.6px solid #D4AF37 !important;
+      display: flex !important;
+      flex-direction: column !important;
+    }
+    #dsmBankDrawer .bnk-body {
+      flex: 1 1 auto !important;
+      overflow-y: auto !important;
+    }
+    #dsmV15HubOverlay {
+      border: 1.6px solid #00E5FF !important;
+      background: rgba(5, 7, 11, 0.97) !important;
+      z-index: 120 !important;
+    }
+    #dsmV15HubOverlay .v15-body,
+    #dsmV15HubOverlay .v15-wrap {
+      overflow-y: auto !important;
+    }
+
+    /* Uniform side alignment & crisp multi-column fill for all Popovers (TF, Draw, Multi, ChartType, Sym) */
+    #tfPopover,
+    #drawPopover,
+    #multiPopover,
+    #chartTypePopover,
+    #symPopover {
+      position: fixed !important;
+      top: calc(8px + var(--sat, 0px)) !important;
+      left: calc(var(--patti-w) + var(--sal, 0px) + 6px) !important;
+      width: min(392px, calc(100vw - var(--patti-w) - var(--sal, 0px) - 14px)) !important;
+      height: min(630px, calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - 16px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      border-radius: 14px !important;
+      border: 1.5px solid #FFE047 !important;
+      background: rgba(5, 7, 11, 0.97) !important;
+      overflow-y: auto !important;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.96) !important;
+    }
+    #tfPopover .tf-grid {
+      grid-template-columns: repeat(4, 1fr) !important;
+      gap: 6px !important;
+    }
+    #rplBotPanel:not(.fullscreen) .rb-body {
+      flex: 1 1 auto !important;
+      max-height: none !important;
+      overflow-y: auto !important;
+    }
+
+    @media (max-height: 460px) {
+      #brokerPanel:not(.fullscreen),
+      #walletPanel:not(.fullscreen),
+      #autoTradePanel:not(.fullscreen),
+      #optChainPanel:not(.fullscreen),
+      #calcPanel:not(.fullscreen),
+      #newsPanel:not(.fullscreen),
+      #rplBotPanel:not(.fullscreen),
+      #dsmBankDrawer,
+      #dsmV15HubOverlay,
+      #tfPopover,
+      #drawPopover,
+      #multiPopover,
+      #chartTypePopover,
+      #symPopover {
+        top: calc(5px + var(--sat, 0px)) !important;
+        height: calc(100dvh - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+        max-height: calc(100dvh - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+      }
+    }
+
+    /* ================= v69 CLASSIC SCREENSHOT-STYLE REPLAY POPUP (PURE DSMAUTOSP) ================= */
+    .v69-top-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+    .v69-btn-green {
+      height: 31px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #00E896, #00C982);
+      color: #000000;
+      font-size: 9.8px;
+      font-weight: 900;
+      border: 1px solid #00FFAA;
+      cursor: pointer;
+    }
+    .v69-btn-dark {
+      height: 31px;
+      border-radius: 8px;
+      background: #0D1824;
+      color: #7CE8FF;
+      font-size: 9.8px;
+      font-weight: 900;
+      border: 1px solid #2A5B74;
+      cursor: pointer;
+    }
+    .v69-btn-gold {
+      height: 33px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #433716, #2A230D);
+      color: #FFE047;
+      font-size: 10.2px;
+      font-weight: 900;
+      border: 1.3px solid #D4AF37;
+      cursor: pointer;
+    }
+    .v69-btn-live-go {
+      height: 33px;
+      border-radius: 8px;
+      background: linear-gradient(90deg, #00F09C, #00C982);
+      color: #000000;
+      font-size: 10.2px;
+      font-weight: 900;
+      border: 1.3px solid #00FFAA;
+      cursor: pointer;
+    }
+    .v69-spd-grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 3px;
+      margin-top: 4px;
+    }
+    .v69-spd-btn {
+      height: 25px;
+      border-radius: 6px;
+      background: #0A101D;
+      border: 1px solid #2C374F;
+      color: #CBD5E1;
+      font-size: 8.6px;
+      font-weight: 900;
+      font-family: ui-monospace, monospace;
+      cursor: pointer;
+      padding: 0;
+    }
+    .v69-spd-btn.active {
+      background: rgba(0, 255, 170, 0.18);
+      border-color: #00FFAA;
+      color: #00FFAA;
+    }
+    .v69-prog-wrap {
+      background: #070C16;
+      border: 1px solid #243047;
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin: 5px 0;
+    }
+    .v69-prog-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 8.8px;
+      color: #CBD5E1;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .v69-prog-bar {
+      height: 5px;
+      background: #1A2336;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .v69-prog-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #00FFAA, #FFE047);
+      width: 0%;
+      transition: width 0.12s linear;
+    }
+    .v69-live-card {
+      background: linear-gradient(160deg, #0B1220 0%, #060912 100%);
+      border: 1.3px solid #2C3A56;
+      border-radius: 10px;
+      padding: 8px 9px;
+      margin-top: 4px;
+    }
+    .v69-lc-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 9px;
+      padding: 2.5px 0;
+    }
+    .v69-lc-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 8.8px;
+      color: #CBD5E1;
+      padding-top: 5px;
+      margin-top: 4px;
+      border-top: 1px solid #1E293B;
+    }
+
+
+    /* ================= v70 4-SEPARATE FULL-SCREEN WINDOWS TOP BAR + PER-WINDOW ISOLATION + TAX-14 392px FIT ================= */
+    :root { --v70-top: 28px; }
+
+    #dsmWinNavBar {
+      position: fixed;
+      top: var(--sat, 0px);
+      left: 0;
+      right: 0;
+      height: var(--v70-top);
+      z-index: 950;
+      background: #020409;
+      border-bottom: 1px solid #1E293B;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      align-items: stretch;
+      padding: 0 var(--sar, 0px) 0 var(--sal, 0px);
+      box-sizing: border-box;
+    }
+    .v70-nav-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-decoration: none;
+      color: #94A3B8;
+      font-size: 9.8px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      border-right: 1px solid #141C2B;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .v70-nav-tab:last-child { border-right: none; }
+    .v70-nav-tab.active {
+      color: #FFFFFF;
+      background: linear-gradient(180deg, rgba(255, 224, 71, 0.14), rgba(0, 255, 170, 0.06));
+      border-bottom-color: #00FFAA;
+    }
+    .v70-nav-tab.active.m-manual { border-bottom-color: #FFE047; color: #FFE047; }
+    .v70-nav-tab.active.m-autobot { border-bottom-color: #00FFAA; color: #00FFAA; }
+    .v70-nav-tab.active.m-replay { border-bottom-color: #38BDF8; color: #7CE8FF; }
+    .v70-nav-tab.active.m-real { border-bottom-color: #FF8C42; color: #FFB36B; }
+    .v70-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #334155;
+      flex-shrink: 0;
+    }
+    .v70-nav-tab.active .v70-dot {
+      background: currentColor;
+      box-shadow: 0 0 7px currentColor;
+    }
+
+    /* Offset chart, left patti, HUD & all uniform side windows cleanly below 28px top bar */
+    #stage {
+      top: calc(var(--v70-top) + var(--sat, 0px)) !important;
+      height: calc(100dvh - var(--v70-top) - var(--sat, 0px)) !important;
+    }
+    #leftPatti {
+      top: calc(var(--v70-top) + var(--sat, 0px)) !important;
+      height: calc(100dvh - var(--v70-top) - var(--sat, 0px) - var(--sab, 0px)) !important;
+    }
+    #chartHud {
+      top: calc(var(--v70-top) + var(--sat, 0px) + 7px) !important;
+    }
+    #brokerPanel:not(.fullscreen),
+    #walletPanel:not(.fullscreen),
+    #autoTradePanel:not(.fullscreen),
+    #optChainPanel:not(.fullscreen),
+    #calcPanel:not(.fullscreen),
+    #newsPanel:not(.fullscreen),
+    #rplBotPanel:not(.fullscreen),
+    #dsmBankDrawer,
+    #dsmV15HubOverlay,
+    #tfPopover,
+    #drawPopover,
+    #multiPopover,
+    #chartTypePopover,
+    #symPopover {
+      top: calc(var(--v70-top) + var(--sat, 0px) + 5px) !important;
+      height: min(630px, calc(100dvh - var(--v70-top) - 10px - var(--sat, 0px) - var(--sab, 0px))) !important;
+      max-height: calc(100dvh - var(--v70-top) - 10px - var(--sat, 0px) - var(--sab, 0px)) !important;
+    }
+
+    /* STRICT PER-WINDOW PATTI ISOLATION: Each HTML Window shows ONLY its own tools (ZERO clutter!) */
+    body.mode-manual #brokerBtn,
+    body.mode-manual #replayBtn,
+    body.mode-manual #autoTradeBtn,
+    body.mode-manual #dsmV15HubBtn { display: none !important; }
+
+    body.mode-autobot #brokerBtn,
+    body.mode-autobot #walletBtn,
+    body.mode-autobot #replayBtn,
+    body.mode-autobot #optChainBtn,
+    body.mode-autobot #calcBtn,
+    body.mode-autobot #newsBtn,
+    body.mode-autobot #dsmV15HubBtn { display: none !important; }
+
+    body.mode-replay #brokerBtn,
+    body.mode-replay #walletBtn,
+    body.mode-replay #optChainBtn,
+    body.mode-replay #autoTradeBtn,
+    body.mode-replay #oiBtn,
+    body.mode-replay #calcBtn,
+    body.mode-replay #newsBtn,
+    body.mode-replay #dsmV15HubBtn { display: none !important; }
+
+    body.mode-real #walletBtn,
+    body.mode-real #replayBtn,
+    body.mode-real #calcBtn,
+    body.mode-real #newsBtn { display: none !important; }
+
+    /* Fix Bug #7: Tax-14 Clean 392px Fit (Zero horizontal scroll!) */
+    #dsmV15HubOverlay * { box-sizing: border-box; max-width: 100%; }
+    #dsmV15HubOverlay .v15-top { flex-wrap: wrap; padding: 7px 9px !important; }
+    #dsmV15HubOverlay .v15-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    #dsmV15HubOverlay .v15-grid,
+    #dsmV15HubOverlay .v15-cards {
+      display: grid !important;
+      grid-template-columns: 1fr 1fr !important;
+      gap: 6px !important;
+    }
+    #dsmV15HubOverlay table { width: 100% !important; font-size: 9px !important; }
+
+    /* ================= v71 INSTANT SPA 4-PROFILE BUTTONS + LIVE BACKGROUND DOTS ================= */
+    #dsmWinNavBar button.v70-nav-tab {
+      border-top: none;
+      border-left: none;
+      outline: none;
+      cursor: pointer;
+      height: 100%;
+      width: 100%;
+    }
+    .v70-dot.bg-live {
+      background: #00FFAA !important;
+      box-shadow: 0 0 6px #00FFAA !important;
+    }
+    .v70-dot.bg-rpl {
+      background: #38BDF8 !important;
+      box-shadow: 0 0 6px #38BDF8 !important;
+    }
+
+
+/* ================= v74 AUTO-HIDE TOP 4-SECTION BAR (LINKED TO BOTTOM BUY/SELL BAR) ================= */
+body.v74-autohide-top {
+  --v70-top: 0px;
+}
+body.v74-autohide-top #dsmWinNavBar {
+  height: 28px;
+  transform: translateY(-120%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.22s ease, opacity 0.18s ease;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
+}
+body.v74-autohide-top #dsmWinNavBar.v74-nav-open {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.bk-tabs .bk-tab { font-size: 8.6px; padding: 0 2px; }
+.mc-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.mc-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.mc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mc-chip {
+  height: 24px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid #2A354D; background: #070C16; color: #CBD5E1;
+  font-size: 9.5px; font-weight: 800; cursor: pointer;
+}
+.mc-chip.active {
+  border-color: #00FFAA; background: rgba(0,255,170,0.16); color: #00FFAA;
+}
+.mc-inp {
+  width: 100%; height: 29px; padding: 0 8px; border-radius: 7px;
+  border: 1px solid #2A354D; background: #03060D; color: #FFFFFF;
+  font-size: 11px; font-weight: 800; box-sizing: border-box;
+}
+.mc-lbl {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 9.2px; font-weight: 800; color: #94A3B8; margin-bottom: 3px;
+}
+.bk-pos-tap-hdr { cursor: pointer; }
+.bk-pos-tap-hdr:active { opacity: 0.78; }
+
+
+/* ================= v75 SMOOTH FREEHAND PENCIL DRAWING TOOL ================= */
+#freeDrawBtn.active {
+  border-color: #FFE047 !important;
+  color: #FFE047 !important;
+  background: rgba(255, 224, 71, 0.16) !important;
+  box-shadow: 0 0 10px rgba(255, 224, 71, 0.35);
+}
+#freeDrawBtn.erase-active {
+  border-color: #FF2E54 !important;
+  color: #FF2E54 !important;
+  background: rgba(255, 46, 84, 0.18) !important;
+  box-shadow: 0 0 10px rgba(255, 46, 84, 0.38);
+}
+#v75PencilBar {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translate(-50%, 160%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 84;
+  width: min(440px, calc(100vw - 18px));
+  background: rgba(2, 4, 9, 0.96);
+  border: 1.4px solid #FFE047;
+  border-radius: 12px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.85);
+  transition: transform 0.18s ease, opacity 0.16s ease, left 0.18s ease;
+  box-sizing: border-box;
+}
+#v75PencilBar.open {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+#v75PencilBar.shifted {
+  left: calc(50% + 24px);
+  width: min(430px, calc(100vw - 64px));
+}
+.v75-pb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.v75-pb-mode-grp, .v75-pb-act-grp {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.v75-pb-btn {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid #2A354D;
+  background: #080E1A;
+  color: #E2E8F0;
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.v75-pb-btn.active {
+  border-color: #FFE047;
+  background: rgba(255, 224, 71, 0.18);
+  color: #FFE047;
+}
+.v75-pb-btn.erase-on {
+  border-color: #FF2E54;
+  background: rgba(255, 46, 84, 0.22);
+  color: #FF6B85;
+}
+.v75-pb-btn.danger {
+  border-color: rgba(255, 46, 84, 0.55);
+  color: #FF6B85;
+}
+.v75-pb-btn.done {
+  border-color: #00FFAA;
+  background: rgba(0, 255, 170, 0.16);
+  color: #00FFAA;
+}
+.v75-pb-lbl {
+  font-size: 9.2px;
+  font-weight: 800;
+  color: #CBD5E1;
+  white-space: nowrap;
+  min-width: 44px;
+}
+.v75-pb-lbl strong { color: #FFE047; }
+.v75-size-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #FFE047;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(255, 224, 71, 0.5);
+}
+.v75-slider {
+  flex: 1;
+  min-width: 65px;
+  height: 18px;
+  accent-color: #FFE047;
+  cursor: pointer;
+}
+.v75-size-chips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.v75-sz-chip {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid #2A354D;
+  background: #060B15;
+  color: #94A3B8;
+  font-size: 9px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.v75-sz-chip.active {
+  border-color: #00FFAA;
+  background: rgba(0, 255, 170, 0.16);
+  color: #00FFAA;
+}
+.v75-pb-colors {
+  justify-content: space-between;
+}
+.v75-col-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.v75-col-dot.active {
+  border-color: #FFFFFF;
+  transform: scale(1.14);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+}
+.v75-col-pick {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+

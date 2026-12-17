@@ -1,20 +1,46 @@
-const CACHE_NAME = "dsm-prime-pwa-v83";
+const CACHE_NAME = "dsm-prime-pwa-v84";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=83",
-  "./chart_engine.js?v=83",
-  "./wallet_replay.js?v=83",
-  "./option_split.js?v=83",
-  "./dsmautobot_brain.js?v=83",
-  "./tools_news.js?v=83",
-  "./broker_pro.js?v=83",
-  "./dsm_pro_core.js?v=83",
-  "./tax_14tf_vps.js?v=83",
   "./manifest.json",
-  "./icon-192.png?v=83",
-  "./icon-512.png?v=83",
-  "./founder_sign.png?v=83"
+  "./icon-192.png",
+  "./icon-512.png",
+  "./founder_sign.png",
+  "./01_css_base_calc_news.css",
+  "./02_css_toolbar_drawing_orders.css",
+  "./03_css_wallet_replay_options.css",
+  "./04_css_autobot_broker_tax.css",
+  "./05_css_responsive_profiles_pencil.css",
+  "./06_css_speaker_card_map_pipeline.css",
+  "./07_core_state_symbols.js",
+  "./08_orders_delta_math.js",
+  "./09_drawing_geometry_oi.js",
+  "./10_drawing_toolbar_touch.js",
+  "./11_left_toolbar_quicktrade.js",
+  "./12_renko_candles_livefeed.js",
+  "./13_pencil_freehand_tool.js",
+  "./14_wallet_bank_hub.js",
+  "./15_replay_bar_engine.js",
+  "./16_option_chain_greeks.js",
+  "./17_multichart_split_engine.js",
+  "./18_orderbook_patterns_operator.js",
+  "./19_autochart_strategies.js",
+  "./20_autotrade_panel_diary.js",
+  "./21_dsmautosp_demo_bot.js",
+  "./22_window_manager_broker.js",
+  "./23_trendline_draw_clear.js",
+  "./24_supertrend_indicator.js",
+  "./25_pattern_encyclopedia_splash.js",
+  "./26_replay_1y_backtest_engine.js",
+  "./27_profiles_master_control.js",
+  "./28_hindi_speaker_engine.js",
+  "./29_expand_alldevice_card.js",
+  "./30_official_rules_passport.js",
+  "./31_project_map_backtest_ui.js",
+  "./32_replay_intel_vps_updater.js",
+  "./33_pipeline_4mode_history.js",
+  "./34_calc_usa_news.js",
+  "./tax_14tf_vps.js"
 ];
 
 function isValidStaticResp(url, resp) {
@@ -74,27 +100,43 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const isStaticAsset =
-    url.pathname.endsWith(".js") ||
-    url.pathname.endsWith(".css") ||
+  /* v84 Single-File Instant Update Engine: Network-First (650ms) for JS/CSS so uploading ONLY 1 changed file updates immediately! */
+  const isCodeAsset = url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
+  if (isCodeAsset && url.origin === self.location.origin) {
+    const cleanAssetUrl = url.origin + url.pathname;
+    event.respondWith(
+      fetchWithTimeout(new Request(cleanAssetUrl, { cache: "no-cache" }), 650)
+        .then((resp) => {
+          if (isValidStaticResp(url, resp)) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(cleanAssetUrl, clone)).catch(() => {});
+            return resp;
+          }
+          throw new Error("invalid-code-resp");
+        })
+        .catch(() =>
+          caches.match(cleanAssetUrl).then((cached) => {
+            if (cached && isValidStaticResp(url, cached)) return cached;
+            return caches.match(event.request).then((c2) => c2 || fetch(event.request));
+          })
+        )
+    );
+    return;
+  }
+
+  /* Images & External CDN Libraries: Cache-First with background refresh */
+  const isMediaOrCdn =
     url.pathname.endsWith(".png") ||
     url.pathname.endsWith(".svg") ||
     url.hostname.indexOf("jsdelivr.net") !== -1 ||
     url.hostname.indexOf("unpkg.com") !== -1;
 
-  if (isStaticAsset) {
+  if (isMediaOrCdn) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
-        if (cached && isValidStaticResp(url, cached)) {
-          fetch(event.request).then((resp) => {
-            if (isValidStaticResp(url, resp)) {
-              caches.open(CACHE_NAME).then((c) => c.put(event.request, resp.clone())).catch(() => {});
-            }
-          }).catch(() => {});
-          return cached;
-        }
+        if (cached) return cached;
         return fetch(event.request).then((resp) => {
-          if (isValidStaticResp(url, resp)) {
+          if (resp && resp.status === 200) {
             const clone = resp.clone();
             caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
           }
@@ -114,7 +156,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isNavOrManifest) {
     event.respondWith(
-      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 900)
+      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 850)
         .then((resp) => {
           if (resp && resp.status === 200) {
             const clone = resp.clone();

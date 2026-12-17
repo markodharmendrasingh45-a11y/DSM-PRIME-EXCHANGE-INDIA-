@@ -1,0 +1,764 @@
+/* DSM PRIME v84 — 01: आधार रंग, ओआई, सुपरट्रेंड, कैलकुलेटर व अमेरिका न्यूज़ स्टाइल */
+* {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      color: #FFFFFF;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      user-select: none;
+    }
+    button {
+      background: transparent;
+      border: none;
+      color: #FFFFFF;
+      cursor: pointer;
+      touch-action: manipulation;
+      font-family: inherit;
+    }
+    input, textarea, select {
+      background: #08090D;
+      border: 1px solid #5A6785;
+      border-radius: 6px;
+      color: #FFFFFF;
+      font-family: inherit;
+      outline: none;
+      -webkit-user-select: text;
+      user-select: text;
+      touch-action: manipulation;
+    }
+    #walletPanel, #brokerPanel, #autoTradePanel {
+      pointer-events: auto;
+      touch-action: pan-y;
+    }
+    #walletPanel button, #brokerPanel button, #autoTradePanel button {
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+    input:focus { border-color: #FFE047; }
+
+        /* ================= LIVE RIGHT-SIDE OI & CHANGE IN OI BARS (80% COLOR CONTRAST) ================= */
+    .patti-icon-btn.oi-on {
+      border-color: #00FFAA;
+      background: rgba(0, 255, 170, 0.16);
+      color: #00FFAA;
+      box-shadow: 0 0 10px rgba(0, 255, 170, 0.32);
+    }
+    .patti-icon-btn.oi-on .draw-mini-lbl { color: #00FFAA; }
+    .patti-icon-btn.oi-doi {
+      border-color: #FFE047;
+      background: rgba(255, 224, 71, 0.18);
+      color: #FFE047;
+      box-shadow: 0 0 10px rgba(255, 224, 71, 0.34);
+    }
+    .patti-icon-btn.oi-doi .draw-mini-lbl { color: #FFE047; }
+
+    /* Compact Right-Side Quick ON/OFF & Mode Switch Pill right inside Chart Plot Area */
+    #oiQuickPill {
+      position: absolute;
+      top: 8px;
+      right: 84px;
+      z-index: 33;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      background: rgba(0, 0, 0, 0.90);
+      border: 1.3px solid #525E7A;
+      border-radius: 7px;
+      padding: 2px 5px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.88);
+    }
+    #oiQuickPill.open { display: inline-flex; }
+    #oiQuickPill.active-oi  { border-color: #00FFAA; }
+    #oiQuickPill.active-doi { border-color: #FFE047; }
+
+    .oi-qbtn {
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 5px;
+      background: #0B0F1A;
+      border: 1px solid #4A556E;
+      color: #FFFFFF;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.2px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+    .oi-qbtn.on  { background: #00FFAA; border-color: #00FFAA; color: #000000; }
+    .oi-qbtn.doi { background: #FFE047; border-color: #FFE047; color: #000000; }
+    .oi-qbtn.off { border-color: #FF3355; color: #FF4D6A; background: rgba(255, 51, 85, 0.14); }
+
+
+    /* ================= SUPERTREND (100, 1) 100% CONTRAST CONTINUOUS INDICATOR ================= */
+    .patti-icon-btn.st100-up {
+      border-color: #00FF66;
+      background: rgba(0, 255, 102, 0.18);
+      color: #00FF66;
+      box-shadow: 0 0 12px rgba(0, 255, 102, 0.45);
+    }
+    .patti-icon-btn.st100-up .draw-mini-lbl { color: #00FF66; }
+    .patti-icon-btn.st100-dn {
+      border-color: #FF0040;
+      background: rgba(255, 0, 64, 0.20);
+      color: #FF0040;
+      box-shadow: 0 0 12px rgba(255, 0, 64, 0.48);
+    }
+    .patti-icon-btn.st100-dn .draw-mini-lbl { color: #FF3366; }
+
+
+
+    /* ================= DSM COMPOUNDING & DELTA OPTION LOT CALCULATOR PANEL ================= */
+    .patti-icon-btn.calc-on {
+      border-color: #FFE047;
+      background: rgba(255, 224, 71, 0.18);
+      color: #FFE047;
+      box-shadow: 0 0 10px rgba(255, 224, 71, 0.36);
+    }
+    .patti-icon-btn.calc-on .draw-mini-lbl { color: #FFE047; }
+
+    #calcBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 113;
+      background: transparent;
+      backdrop-filter: none;
+      pointer-events: none;
+      display: none;
+    }
+    #calcBackdrop.open { display: block; }
+
+    #calcPanel {
+      position: fixed;
+      top: 8px;
+      left: calc(var(--patti-w) + 6px);
+      width: min(448px, calc(100vw - var(--patti-w) - 14px));
+      height: min(650px, calc(100dvh - 16px));
+      background: #08080a;
+      border: 1.6px solid #D4AF37;
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      pointer-events: auto;
+      box-shadow: 0 16px 46px rgba(0, 0, 0, 0.96), 0 0 0 1px rgba(255, 224, 71, 0.24);
+      transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.2s ease, height 0.2s ease;
+    }
+    #calcPanel.patti-closed {
+      left: 8px;
+      width: min(448px, calc(100vw - 16px));
+    }
+    #calcPanel.fullscreen {
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+      border-radius: 0;
+      border: 1.5px solid #FFE047;
+      z-index: 118;
+    }
+
+    .calc-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      background: #000000;
+      border-bottom: 1.3px solid rgba(212, 175, 55, 0.45);
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .calc-head-l {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .calc-title {
+      font-size: 11.2px;
+      font-weight: 900;
+      color: #F3D57B;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .calc-head-r {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .calc-sync-btn {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 7px;
+      background: rgba(0, 255, 170, 0.14);
+      border: 1px solid #00FFAA;
+      color: #00FFAA;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.5px;
+      font-weight: 900;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .calc-sync-btn:active { background: rgba(0, 255, 170, 0.28); }
+    #dsmCalcFrame {
+      flex: 1 1 auto;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #08080a;
+      display: block;
+    }
+    @media (max-height: 480px) {
+      #calcPanel { top: 6px; height: calc(100dvh - 12px); width: min(440px, calc(100vw - var(--patti-w) - 12px)); }
+      #calcPanel.patti-closed { width: min(440px, calc(100vw - 16px)); }
+    }
+
+    /* ================= USA MACRO NEWS & LIVE BTC/ETH IMPACT HUB ================= */
+    .patti-icon-btn.news-on {
+      border-color: #FF7A18;
+      background: rgba(255, 122, 24, 0.20);
+      color: #FFE047;
+      box-shadow: 0 0 11px rgba(255, 122, 24, 0.42);
+    }
+    .patti-icon-btn.news-on .draw-mini-lbl { color: #FFE047; }
+    .patti-icon-btn.news-alert {
+      border-color: #FF3355;
+      background: rgba(255, 51, 85, 0.22);
+      color: #FF4D6A;
+      animation: newsPulseBorder 1.1s infinite;
+    }
+    @keyframes newsPulseBorder {
+      0%, 100% { box-shadow: 0 0 6px rgba(255, 51, 85, 0.35); }
+      50% { box-shadow: 0 0 16px rgba(255, 51, 85, 0.85); }
+    }
+
+    #newsBackdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 113;
+      background: transparent;
+      backdrop-filter: none;
+      pointer-events: none;
+      display: none;
+    }
+    #newsBackdrop.open { display: block; }
+
+    #newsPanel {
+      position: fixed;
+      top: 8px;
+      left: calc(var(--patti-w) + 6px);
+      width: min(446px, calc(100vw - var(--patti-w) - 14px));
+      height: min(650px, calc(100dvh - 16px));
+      background: rgba(5, 7, 11, 0.97);
+      border: 1.6px solid #FF7A18;
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      pointer-events: auto;
+      box-shadow: 0 16px 46px rgba(0, 0, 0, 0.96), 0 0 0 1px rgba(255, 224, 71, 0.24);
+      transition: left 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.2s ease, height 0.2s ease;
+    }
+    #newsPanel.patti-closed {
+      left: 8px;
+      width: min(446px, calc(100vw - 16px));
+    }
+    #newsPanel.fullscreen {
+      top: 0 !important;
+      left: 0 !important;
+      right: 0 !important;
+      bottom: 0 !important;
+      width: 100vw !important;
+      height: 100dvh !important;
+      border-radius: 0;
+      border: 1.5px solid #FFE047;
+      z-index: 118;
+    }
+
+    .nw-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      background: #000000;
+      border-bottom: 1.3px solid rgba(255, 122, 24, 0.45);
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .nw-head-l {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .nw-title {
+      font-size: 11.2px;
+      font-weight: 900;
+      color: #FFE047;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nw-live-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 8.6px;
+      font-weight: 900;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(0, 255, 170, 0.14);
+      border: 1px solid #00FFAA;
+      color: #00FFAA;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .nw-live-pill.hot {
+      background: rgba(255, 51, 85, 0.22);
+      border-color: #FF3355;
+      color: #FF4D6A;
+    }
+    .nw-head-r {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .nw-spk-btn {
+      height: 28px;
+      padding: 0 7px;
+      border-radius: 7px;
+      background: rgba(255, 224, 71, 0.12);
+      border: 1px solid #FFE047;
+      color: #FFE047;
+      font-size: 10px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+    .nw-spk-btn.speaking {
+      background: #FF3355;
+      border-color: #FF6680;
+      color: #FFFFFF;
+    }
+
+    /* Live 1-Second Countdown + BTC/ETH Reaction Strip */
+    .nw-live-banner {
+      background: linear-gradient(135deg, #0D111C 0%, #070910 100%);
+      border-bottom: 1.3px solid #2C364D;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .nw-lb-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .nw-next-name {
+      font-size: 10.6px;
+      font-weight: 900;
+      color: #FFFFFF;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nw-countdown {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 900;
+      color: #FFE047;
+      background: #000000;
+      border: 1px solid #FF7A18;
+      border-radius: 6px;
+      padding: 2px 7px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .nw-lb-prices {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 5px;
+      align-items: center;
+    }
+    .nw-px-chip {
+      background: #03050A;
+      border: 1px solid #2A354D;
+      border-radius: 6px;
+      padding: 3px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.8px;
+      font-weight: 900;
+    }
+    .nw-px-chip.up { border-color: rgba(0, 255, 170, 0.55); color: #00FFAA; }
+    .nw-px-chip.dn { border-color: rgba(255, 51, 85, 0.55); color: #FF4D6A; }
+    .nw-auto-spk {
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 6px;
+      background: #0C101B;
+      border: 1px solid #4A556E;
+      color: #CBD5E1;
+      font-size: 9px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .nw-auto-spk.on {
+      border-color: #00FFAA;
+      color: #00FFAA;
+      background: rgba(0, 255, 170, 0.14);
+    }
+
+    /* 4 Main Tabs */
+    .nw-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      background: #000000;
+      border-bottom: 1.4px solid #2A3245;
+      flex-shrink: 0;
+    }
+    .nw-tab {
+      position: relative;
+      height: 34px;
+      font-size: 9.6px;
+      font-weight: 800;
+      color: #CBD5E1;
+      white-space: nowrap;
+      padding: 0 3px;
+    }
+    .nw-tab.active { color: #FFFFFF; font-weight: 900; }
+    .nw-tab.active::after {
+      content: '';
+      position: absolute;
+      left: 5px;
+      right: 5px;
+      bottom: 0;
+      height: 2.5px;
+      border-radius: 2px 2px 0 0;
+      background: linear-gradient(90deg, #FF7A18, #FFE047);
+    }
+
+    .nw-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 9px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      scrollbar-width: thin;
+      scrollbar-color: #4A556E #05070B;
+    }
+
+    .nw-card {
+      background: linear-gradient(180deg, #0D111A 0%, #080B12 100%);
+      border: 1.3px solid #354058;
+      border-radius: 10px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .nw-card.high { border-left: 3.5px solid #FF3355; }
+    .nw-card.med  { border-left: 3.5px solid #FFE047; }
+    .nw-card.bull { border-color: rgba(0, 255, 170, 0.55); border-left: 3.5px solid #00FFAA; }
+    .nw-card.bear { border-color: rgba(255, 51, 85, 0.55); border-left: 3.5px solid #FF3355; }
+
+    .nw-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .nw-ev-title {
+      font-size: 11.4px;
+      font-weight: 900;
+      color: #FFFFFF;
+      line-height: 1.25;
+    }
+    .nw-ev-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.2px;
+      font-weight: 800;
+      color: #CBD5E1;
+      margin-top: 2px;
+    }
+    .nw-imp-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 8.5px;
+      font-weight: 900;
+      padding: 2px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .nw-imp-tag.high { background: rgba(255, 51, 85, 0.22); color: #FF4D6A; border: 1px solid #FF3355; }
+    .nw-imp-tag.med  { background: rgba(255, 224, 71, 0.18); color: #FFE047; border: 1px solid #FFE047; }
+    .nw-imp-tag.bull { background: rgba(0, 255, 170, 0.18); color: #00FFAA; border: 1px solid #00FFAA; }
+    .nw-imp-tag.neu  { background: rgba(148, 163, 184, 0.18); color: #E2E8F0; border: 1px solid #64748B; }
+
+    .nw-num-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      background: #03050A;
+      border: 1px solid #263044;
+      border-radius: 7px;
+      padding: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .nw-ng-k { display: block; font-size: 8px; font-weight: 800; color: #94A3B8; text-transform: uppercase; }
+    .nw-ng-v { display: block; font-size: 11px; font-weight: 900; color: #FFFFFF; margin-top: 2px; }
+    .nw-ng-v.gold { color: #FFE047; }
+    .nw-ng-v.up   { color: #00FFAA; }
+    .nw-ng-v.dn   { color: #FF4D6A; }
+
+    .nw-verdict-box {
+      background: #050810;
+      border: 1px solid #2F3B54;
+      border-radius: 7px;
+      padding: 7px 8px;
+      font-size: 10.4px;
+      line-height: 1.48;
+      color: #F8FAFC;
+      font-weight: 700;
+    }
+    .nw-verdict-box.bull { border-color: rgba(0, 255, 170, 0.52); background: rgba(0, 255, 170, 0.07); }
+    .nw-verdict-box.bear { border-color: rgba(255, 51, 85, 0.52); background: rgba(255, 51, 85, 0.08); }
+    .nw-verdict-box.warn { border-color: rgba(255, 224, 71, 0.55); background: rgba(255, 224, 71, 0.07); }
+
+    .nw-prob-bar {
+      display: flex;
+      height: 7px;
+      width: 100%;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #04060A;
+      border: 1px solid #2B354B;
+    }
+    .nw-prob-seg-a { background: #FF3355; height: 100%; }
+    .nw-prob-seg-m { background: #FFE047; height: 100%; }
+    .nw-prob-seg-b { background: #00FFAA; height: 100%; }
+    .nw-prob-lbls {
+      display: flex;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 8.8px;
+      font-weight: 900;
+    }
+
+    .nw-act-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .nw-btn {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: #101624;
+      border: 1px solid #525E7A;
+      color: #FFFFFF;
+      font-size: 9.8px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .nw-btn:active { background: #1B2438; }
+    .nw-btn.gold  { border-color: #FFE047; color: #FFE047; background: rgba(255, 224, 71, 0.12); }
+    .nw-btn.green { border-color: #00FFAA; color: #00FFAA; background: rgba(0, 255, 170, 0.14); }
+    .nw-btn.red   { border-color: #FF3355; color: #FF4D6A; background: rgba(255, 51, 85, 0.14); }
+
+    .nw-sim-row {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr auto;
+      gap: 5px;
+      align-items: center;
+    }
+    .nw-sel, .nw-inp {
+      width: 100%;
+      height: 30px;
+      padding: 0 7px;
+      background: #000000;
+      border: 1.3px solid #5A6785;
+      border-radius: 6px;
+      color: #FFFFFF;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.6px;
+      font-weight: 900;
+      outline: none;
+    }
+    .nw-inp:focus, .nw-sel:focus { border-color: #FFE047; }
+
+    /* 12-Month History Table & Spark Bars */
+    .nw-hist-wrap {
+      overflow-x: auto;
+      border: 1px solid #2A354D;
+      border-radius: 8px;
+      background: #04060B;
+    }
+    .nw-hist-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 9.4px;
+      min-width: 390px;
+    }
+    .nw-hist-tbl th {
+      padding: 6px 5px;
+      background: #0A0F1A;
+      color: #FFE047;
+      font-size: 8.6px;
+      font-weight: 900;
+      border-bottom: 1px solid #354058;
+      text-align: center;
+      position: sticky;
+      top: 0;
+    }
+    .nw-hist-tbl td {
+      padding: 5px 5px;
+      border-bottom: 1px solid #1B2335;
+      text-align: center;
+      font-weight: 800;
+      color: #FFFFFF;
+    }
+    .nw-hist-tbl tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+    .nw-hist-tbl tr:first-child td { background: rgba(255, 122, 24, 0.12); color: #FFE047; font-weight: 900; }
+
+    .nw-spark-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 68px;
+      padding: 8px 6px 4px;
+      background: #030509;
+      border: 1px solid #2A344A;
+      border-radius: 8px;
+    }
+    .nw-sb-col {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 2px;
+    }
+    .nw-sb-bar {
+      width: 100%;
+      max-width: 22px;
+      border-radius: 3px 3px 0 0;
+      min-height: 4px;
+      background: linear-gradient(180deg, #FFE047, #FF7A18);
+    }
+    .nw-sb-bar.up { background: linear-gradient(180deg, #00FFAA, #00A870); }
+    .nw-sb-bar.dn { background: linear-gradient(180deg, #FF4D6A, #B81432); }
+    .nw-sb-lbl { font-size: 7.5px; color: #CBD5E1; font-family: ui-monospace, monospace; font-weight: 800; }
+
+    /* Deep Guide Section Pills */
+    .nw-guide-sec {
+      background: #04070D;
+      border: 1px solid #28334A;
+      border-radius: 7px;
+      padding: 7px 8px;
+      font-size: 10.4px;
+      line-height: 1.5;
+      color: #F1F5F9;
+    }
+    .nw-guide-sec strong { color: #FFE047; }
+    .nw-flow-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .nw-flow-box {
+      border-radius: 7px;
+      padding: 7px;
+      font-size: 9.8px;
+      line-height: 1.45;
+      font-weight: 700;
+    }
+    .nw-flow-box.riskon {
+      background: rgba(0, 255, 170, 0.08);
+      border: 1px solid rgba(0, 255, 170, 0.48);
+      color: #E2FFF5;
+    }
+    .nw-flow-box.riskoff {
+      background: rgba(255, 51, 85, 0.09);
+      border: 1px solid rgba(255, 51, 85, 0.48);
+      color: #FFE4E9;
+    }
+    .nw-chip-filter {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .nw-chip-filter::-webkit-scrollbar { display: none; }
+    .nw-fchip {
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #0B0F1A;
+      border: 1px solid #4A556E;
+      color: #E2E8F0;
+      font-size: 9.4px;
+      font-weight: 900;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .nw-fchip.active {
+      background: #FFE047;
+      border-color: #FFE047;
+      color: #000000;
+    }
+    @media (max-height: 480px) {
+      #newsPanel { top: 6px; height: calc(100dvh - 12px); width: min(440px, calc(100vw - var(--patti-w) - 12px)); }
+      #newsPanel.patti-closed { width: min(440px, calc(100vw - 16px)); }
+    }
+
+#stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: #000000;
+      overflow: hidden;
+    }
+    #lwChart, #fallbackCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #fallbackCanvas { display: none; }
+    #lwChart a[href*="tradingview"] { display: none !important; }
+

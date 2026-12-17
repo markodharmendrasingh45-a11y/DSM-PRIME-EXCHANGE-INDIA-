@@ -1,0 +1,215 @@
+/* DSM PRIME v84 — 28: सर्वव्यापी हिंदी स्पीकर इंजन (सभी 10 विंडो + एंड्रॉयड 70ms वाचन) */
+/* DSM PRIME EXCHANGE INDIA v84 — MODULAR MODULE: dsm_pro_core.js */
+/* Loaded immediately at startup: Universal Hindi Speaker, All-10-Window Expand, All-Device Layout,
+   Royal Founder/Officer/Tax/Signature/GPMUF Card, AI Memory Passport, Project Map, Live Replay Intel Arena,
+   4-Stage Pipeline & 4-Mode Separate History Center — ZERO features removed! */
+(function() {
+    /* 3. UNIVERSAL HINDI SPEAKER ENGINE (v83 — 100% WORKING ON ALL 10 WINDOWS & ANDROID CHROME PWA!) */
+    var v76ActiveSpkBtn = null;
+    var v83SpeechTimer = null;
+    var v83SpeechQueue = [];
+    var v83VoicesReady = [];
+
+    function v83RefreshVoices() {
+      try {
+        if ("speechSynthesis" in window && window.speechSynthesis.getVoices) {
+          v83VoicesReady = window.speechSynthesis.getVoices() || [];
+        }
+      } catch (e) {}
+    }
+    v83RefreshVoices();
+    try {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.onvoiceschanged = v83RefreshVoices;
+      }
+    } catch (e) {}
+
+    function v76CleanSpeechText(raw) {
+      return String(raw || "")
+        .replace(/[🔊⏹✓✕▲▼⚡🛡️🏦🔄🚀⏪↻📊💼🔌📈📉🎛️⚙️⚙🗑↩✏️🧽●○🔒🔓📡⏰🧪🔗🗺️🪪📑📜🧠✨📷📥💾🔭💰]/g, " ")
+        .replace(/₹/g, " रुपये ")
+        .replace(/\$/g, " डॉलर ")
+        .replace(/%/g, " प्रतिशत ")
+        .replace(/ETHUSD/gi, " एथेरियम फ्यूचर्स ")
+        .replace(/BTCUSD/gi, " बिटकॉइन फ्यूचर्स ")
+        .replace(/XAUTUSD/gi, " सोना कॉन्ट्रैक्ट ")
+        .replace(/DSMAUTOSP/gi, " डी एस एम ऑटो एस पी ")
+        .replace(/GPMUF/gi, " जी पी एम यू एफ ")
+        .replace(/VPS/gi, " वी पी एस ")
+        .replace(/GST/gi, " जी एस टी ")
+        .replace(/ITR-3/gi, " आई टी आर तीन ")
+        .replace(/UPNL/gi, " लाइव लाभ हानि ")
+        .replace(/ADX/gi, " ए डी एक्स ")
+        .replace(/ROI/gi, " रिटर्न ")
+        .replace(/SL/g, " स्टॉप लॉस ")
+        .replace(/TP/g, " टारगेट ")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function v83ChunkText(str, maxLen) {
+      var lim = maxLen || 220;
+      var parts = String(str || "").split(/[।.!?\n·]+/);
+      var out = [], cur = "";
+      for (var i = 0; i < parts.length; i++) {
+        var seg = (parts[i] || "").trim();
+        if (!seg) continue;
+        if ((cur + " " + seg).trim().length <= lim) {
+          cur = (cur ? (cur + " " + seg) : seg);
+        } else {
+          if (cur) out.push(cur);
+          if (seg.length > lim) {
+            for (var j = 0; j < seg.length; j += lim) out.push(seg.slice(j, j + lim));
+            cur = "";
+          } else {
+            cur = seg;
+          }
+        }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
+    window.dsmStopSpeech = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (v83SpeechTimer) { clearTimeout(v83SpeechTimer); v83SpeechTimer = null; }
+      v83SpeechQueue = [];
+      try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
+      if (v76ActiveSpkBtn) {
+        v76ActiveSpkBtn.classList.remove("speaking");
+        v76ActiveSpkBtn.textContent = "🔊";
+        v76ActiveSpkBtn = null;
+      }
+      var pill = document.getElementById("v76SpeechPill");
+      if (pill) pill.classList.remove("open");
+    };
+
+    function v83PickHindiVoice() {
+      v83RefreshVoices();
+      var list = v83VoicesReady || [];
+      return list.find(function(v) { return (v.lang || "").toLowerCase() === "hi-in"; })
+        || list.find(function(v) { return (v.lang || "").toLowerCase().indexOf("hi") === 0; })
+        || list.find(function(v) { return (v.lang || "").toLowerCase().indexOf("in") !== -1; })
+        || null;
+    }
+
+    function v83SpeakNextChunk() {
+      if (!v83SpeechQueue.length) {
+        window.dsmStopSpeech();
+        return;
+      }
+      var seg = v83SpeechQueue.shift();
+      try {
+        var utt = new SpeechSynthesisUtterance(seg);
+        utt.lang = "hi-IN";
+        utt.rate = 0.98;
+        utt.pitch = 1.0;
+        var hv = v83PickHindiVoice();
+        if (hv) utt.voice = hv;
+        utt.onend = function() {
+          if (v83SpeechQueue.length) v83SpeakNextChunk();
+          else window.dsmStopSpeech();
+        };
+        utt.onerror = function() {
+          if (v83SpeechQueue.length) v83SpeakNextChunk();
+          else window.dsmStopSpeech();
+        };
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        window.speechSynthesis.speak(utt);
+      } catch (e) {
+        window.dsmStopSpeech();
+      }
+    }
+
+    window.dsmSpeakText = function(text, btnEl) {
+      if (!("speechSynthesis" in window)) {
+        if (typeof window.showSmartToast === "function") window.showSmartToast("इस ब्राउज़र में आवाज़ सुविधा उपलब्ध नहीं है");
+        return;
+      }
+      var wasSame = (btnEl && v76ActiveSpkBtn === btnEl);
+      window.dsmStopSpeech();
+      if (wasSame) return;
+
+      var clean = v76CleanSpeechText(text);
+      if (!clean) {
+        if (typeof window.showSmartToast === "function") window.showSmartToast("इस सेक्शन में पढ़ने योग्य पाठ नहीं मिला");
+        return;
+      }
+      if (clean.length > 1600) clean = clean.slice(0, 1600);
+
+      v83SpeechQueue = v83ChunkText(clean, 220);
+      if (btnEl) {
+        v76ActiveSpkBtn = btnEl;
+        btnEl.classList.add("speaking");
+        btnEl.textContent = "⏹";
+      }
+      var pill = document.getElementById("v76SpeechPill");
+      if (pill) pill.classList.add("open");
+
+      /* Android Chrome PWA critical fix: wait 70ms after cancel() before speak() so OS TTS never silently drops audio! */
+      v83SpeechTimer = setTimeout(function() {
+        v83SpeechTimer = null;
+        v83SpeakNextChunk();
+      }, 70);
+    };
+
+    window.dsmSpeakCard = function(btnEl, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (!btnEl) return;
+      var card = btnEl.closest(".v15-card, .bk-card, .at-card, .wl-card, .nw-card, .rb-card, .v80-rpl-arena, .v81-pipe-card, .v79-map-hero, .lsc-sec, .v77-exec-card, #dsmBankDrawer, #calcPanel, .v15-warn, .v15-note") || btnEl.parentElement;
+      if (!card) return;
+      /* Use textContent on detached clone (innerText returns empty on detached DOM in Chrome!) */
+      var clone = card.cloneNode(true);
+      var rm = clone.querySelectorAll("button, input, select, textarea, script, style, svg");
+      for (var i = 0; i < rm.length; i++) rm[i].remove();
+      var txt = (clone.textContent || "").trim();
+      if (!txt) txt = (card.innerText || card.textContent || "").trim();
+      window.dsmSpeakText(txt, btnEl);
+    };
+
+    /* Match EVERY REAL header class across ALL 10 windows! */
+    var V76_HDR_SELECTOR = ".v15-ctitle, .bk-card-hd, .at-card-lbl, .lsc-sec-hd, .nw-card-head, .v80-rpl-hd, .wl-sub-head, .bnk-head, .calc-head-l, .rb-head-l, .wl-card > .wl-row-between:first-child";
+    window.v76AttachAllSpeakers = function(rootEl) {
+      var scope = rootEl || document;
+      var hdrs = scope.querySelectorAll(V76_HDR_SELECTOR);
+      for (var i = 0; i < hdrs.length; i++) {
+        var h = hdrs[i];
+        if (!h || h.querySelector(".v76-spk-btn")) continue;
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "v76-spk-btn";
+        b.title = "इस सेक्शन को हिंदी में सुनें";
+        b.setAttribute("aria-label", "सुनें");
+        b.textContent = "🔊";
+        b.onclick = function(ev) { window.dsmSpeakCard(this, ev); };
+        h.appendChild(b);
+      }
+    };
+
+    var _v76ObsTimer = null;
+    function v76ScheduleSpeakerAttach() {
+      if (_v76ObsTimer) return;
+      _v76ObsTimer = setTimeout(function() {
+        _v76ObsTimer = null;
+        window.v76AttachAllSpeakers(document);
+      }, 140);
+    }
+
+    setTimeout(function() {
+      if (typeof window.v76ShowSpecTab === "function") window.v76ShowSpecTab("eth");
+      window.v76AttachAllSpeakers(document);
+      try {
+        var targets = [
+          "dsmV15HubOverlay", "brokerBody", "autoTradeBody", "walletBody",
+          "newsBody", "logoShowcaseOverlay", "rbBody", "dsmBankBody", "calcPanel", "optChainPanel"
+        ];
+        var mo = new MutationObserver(v76ScheduleSpeakerAttach);
+        targets.forEach(function(id) {
+          var el = document.getElementById(id);
+          if (el) mo.observe(el, { childList: true, subtree: true });
+        });
+      } catch (e) {}
+    }, 350);
+  })();
+
+
