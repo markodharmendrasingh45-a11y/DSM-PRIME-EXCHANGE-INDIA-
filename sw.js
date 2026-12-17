@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v88";
+const CACHE_NAME = "dsm-prime-pwa-v89";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -40,6 +40,7 @@ const STATIC_ASSETS = [
   "./32_replay_intel_vps_updater.js",
   "./33_pipeline_4mode_history.js",
   "./34_calc_usa_news.js",
+  "./35_pro_notifications.js",
   "./tax_14tf_vps.js"
 ];
 
@@ -179,4 +180,41 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(caches.match(event.request).then((r) => r || fetch(event.request)));
+});
+
+
+/* ================= v89 LOCK-SCREEN BACKGROUND WEB PUSH & CLICK HANDLER ================= */
+self.addEventListener("push", (event) => {
+  const data = Object.assign({ title: "⚡ डीएसएम प्राइम अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") data = Object.assign(data, parsed);
+    }
+  } catch (e) {
+    try { if (event.data) data.body = event.data.text(); } catch (e2) {}
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "डीएसएम प्राइम", {
+      body: data.body || "",
+      icon: "./icon-192.png",
+      badge: "./icon-192.png",
+      tag: data.tag || "dsm_live_alert",
+      renotify: true,
+      vibrate: [180, 80, 180, 80, 260],
+      data: data
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (let i = 0; i < list.length; i++) {
+        if ("focus" in list[i]) return list[i].focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow("./");
+    })
+  );
 });

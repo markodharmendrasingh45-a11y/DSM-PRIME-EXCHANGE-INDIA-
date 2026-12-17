@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 88
+DSM_VPS_VERSION = 89
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -230,6 +230,26 @@ def init_db():
         CREATE TABLE IF NOT EXISTS sync_state (
             key TEXT PRIMARY KEY,
             value TEXT
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS trade_alerts (
+            id TEXT PRIMARY KEY,
+            ts INTEGER NOT NULL,
+            ist_time TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            symbol TEXT,
+            side TEXT,
+            lots INTEGER,
+            entry_price REAL,
+            exit_price REAL,
+            pnl_usd REAL,
+            pnl_inr REAL,
+            tf TEXT,
+            exec_ms INTEGER,
+            meta_json TEXT
         )
     """)
     conn.commit()
@@ -1759,6 +1779,8 @@ def delta_live_get_state():
         "orders": ord_rows,
         "order_history": hist_rows,
         "pending_bank_alerts": DSMAUTOSP_VPS_STATE.get("pending_bank_alerts", []),
+        "recent_alerts": _dsm_get_recent_alerts(20),
+        "push_status": _dsm_get_push_status(),
         "dsmautosp_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
         "vps_updater": dict(DSM_VPS_UPDATER_STATE),
         "st_telemetry": {
@@ -1864,7 +1886,12 @@ def delta_live_close_position(symbol, verify_closed=True):
                 "order_type": "market_order",
                 "reduce_only": True,
             })
-            closed.append(r.get("result"))
+            ord_res = r.get("result") or {}
+            ord_res["_prev_side"] = "long" if sz > 0 else "short"
+            ord_res["_prev_size"] = abs(sz)
+            ord_res["_prev_entry"] = float(p.get("entry_price") or 0)
+            ord_res["_prev_sym"] = psym
+            closed.append(ord_res)
             target_syms.add(psym)
     if verify_closed and target_syms:
         for _ in range(3):
@@ -1916,7 +1943,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v88 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v89 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2005,6 +2032,201 @@ def _dsm_apply_v86_default_10m_once():
         set_state("v86_default_10m_applied", True)
     except Exception:
         pass
+
+
+
+# ================= v89 PROFESSIONAL PHONE NOTIFICATION & LOCK-SCREEN WEB PUSH ENGINE =================
+_DSM_PUSH_LIB_READY = False
+try:
+    from pywebpush import webpush as _dsm_webpush, WebPushException as _DSMWebPushErr
+    _DSM_PUSH_LIB_READY = True
+except Exception:
+    _dsm_webpush = None
+    _DSMWebPushErr = Exception
+
+
+def _dsm_ist_hms_str(epoch_s=None):
+    """Returns exact IST time string with HH:MM:SS and Hindi date."""
+    ts_i = int(epoch_s if epoch_s is not None else time.time())
+    dt_ist = datetime.fromtimestamp(ts_i + 19800, tz=timezone.utc)
+    mos = ["जन", "फ़र", "मार्च", "अप्रै", "मई", "जून", "जुला", "अग", "सितं", "अक्टू", "नवं", "दिसं"]
+    return f"{dt_ist.strftime('%H:%M:%S')} IST · {dt_ist.day} {mos[dt_ist.month - 1]}"
+
+
+def _dsm_b64u(raw_bytes):
+    return base64.urlsafe_b64encode(raw_bytes).rstrip(b"=").decode("ascii")
+
+
+def _dsm_ensure_vapid_keys():
+    """Generates & persists EC P-256 VAPID keys once using cryptography without crashing if absent."""
+    saved = get_state("v89_vapid_keys", None)
+    if isinstance(saved, dict) and saved.get("public_key") and saved.get("private_pem"):
+        return saved
+    try:
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+        priv = ec.generate_private_key(ec.SECP256R1())
+        pub_nums = priv.public_key().public_numbers()
+        raw_pub = b"\x04" + pub_nums.x.to_bytes(32, "big") + pub_nums.y.to_bytes(32, "big")
+        priv_pem = priv.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        keys = {"public_key": _dsm_b64u(raw_pub), "private_pem": priv_pem}
+        set_state("v89_vapid_keys", keys)
+        return keys
+    except Exception:
+        return {"public_key": "", "private_pem": ""}
+
+
+def _dsm_get_push_subs():
+    subs = get_state("v89_push_subs", [])
+    return subs if isinstance(subs, list) else []
+
+
+def _dsm_save_push_sub(sub_obj):
+    if not isinstance(sub_obj, dict) or not sub_obj.get("endpoint"):
+        raise ValueError("अमान्य पुश सब्सक्रिप्शन डेटा")
+    ep = str(sub_obj.get("endpoint"))
+    subs = [s for s in _dsm_get_push_subs() if isinstance(s, dict) and s.get("endpoint") != ep]
+    subs.insert(0, sub_obj)
+    subs = subs[:10]
+    set_state("v89_push_subs", subs)
+    return len(subs)
+
+
+def _dsm_remove_push_sub(endpoint):
+    ep = str(endpoint or "").strip()
+    subs = [s for s in _dsm_get_push_subs() if isinstance(s, dict) and s.get("endpoint") != ep]
+    set_state("v89_push_subs", subs)
+    return len(subs)
+
+
+def _dsm_get_push_status():
+    vk = _dsm_ensure_vapid_keys()
+    subs = _dsm_get_push_subs()
+    return {
+        "push_ready": bool(_DSM_PUSH_LIB_READY and vk.get("public_key")),
+        "lib_installed": bool(_DSM_PUSH_LIB_READY),
+        "vapid_ready": bool(vk.get("public_key")),
+        "public_key": vk.get("public_key", ""),
+        "sub_count": len(subs),
+    }
+
+
+def _dsm_get_recent_alerts(limit=100):
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        rows = conn.execute(
+            """SELECT id, ts, ist_time, kind, title, body, symbol, side, lots,
+                      entry_price, exit_price, pnl_usd, pnl_inr, tf, exec_ms, meta_json
+               FROM trade_alerts ORDER BY ts DESC, rowid DESC LIMIT ?""",
+            (max(1, min(200, int(limit))),),
+        ).fetchall()
+        conn.close()
+        out = []
+        for r in rows:
+            out.append({
+                "id": r[0], "ts": r[1], "ist_time": r[2], "kind": r[3],
+                "title": r[4], "body": r[5], "symbol": r[6] or "",
+                "side": r[7] or "", "lots": int(r[8] or 0),
+                "entry_price": float(r[9] or 0), "exit_price": float(r[10] or 0),
+                "pnl_usd": float(r[11] or 0), "pnl_inr": float(r[12] or 0),
+                "tf": r[13] or "", "exec_ms": int(r[14] or 0),
+            })
+        return out
+    except Exception:
+        return []
+
+
+def _dsm_send_webpush_bg(alert_obj):
+    """Dispatches lock-screen Web Push in an isolated daemon thread — 0ms impact on trade execution!"""
+    if not _DSM_PUSH_LIB_READY or _dsm_webpush is None:
+        return
+    vk = _dsm_ensure_vapid_keys()
+    priv_pem = vk.get("private_pem") or ""
+    if not priv_pem:
+        return
+    subs = _dsm_get_push_subs()
+    if not subs:
+        return
+
+    def _run():
+        payload_s = json.dumps({
+            "id": alert_obj.get("id"),
+            "kind": alert_obj.get("kind"),
+            "title": alert_obj.get("title"),
+            "body": alert_obj.get("body"),
+            "ist_time": alert_obj.get("ist_time"),
+            "tag": "dsm_" + str(alert_obj.get("id") or int(time.time())),
+        }, ensure_ascii=False)
+        dead_eps = []
+        for sub in list(subs):
+            try:
+                _dsm_webpush(
+                    subscription_info=sub,
+                    data=payload_s,
+                    vapid_private_key=priv_pem,
+                    vapid_claims={"sub": "mailto:alerts@dsmprime.local"},
+                    ttl=180,
+                    timeout=8,
+                )
+            except _DSMWebPushErr as wpe:
+                resp = getattr(wpe, "response", None)
+                code = getattr(resp, "status_code", 0) if resp is not None else 0
+                if code in (404, 410):
+                    dead_eps.append(sub.get("endpoint"))
+            except Exception:
+                pass
+        if dead_eps:
+            for dep in dead_eps:
+                _dsm_remove_push_sub(dep)
+
+    _dsm_threading.Thread(target=_run, daemon=True).start()
+
+
+def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
+                               entry_price=0.0, exit_price=0.0, pnl_usd=0.0,
+                               pnl_inr=0.0, tf="", exec_ms=0, meta=None):
+    """Persists alert to SQLite trade_alerts (keeps latest 150) & dispatches async Web Push."""
+    now_s = int(time.time())
+    ist_str = _dsm_ist_hms_str(now_s)
+    aid = f"ALT_{now_s}_{secrets.token_hex(3)}"
+    alert_obj = {
+        "id": aid, "ts": now_s, "ist_time": ist_str, "kind": str(kind),
+        "title": str(title), "body": str(body), "symbol": str(symbol or ""),
+        "side": str(side or ""), "lots": int(lots or 0),
+        "entry_price": round(float(entry_price or 0), 4),
+        "exit_price": round(float(exit_price or 0), 4),
+        "pnl_usd": round(float(pnl_usd or 0), 4),
+        "pnl_inr": round(float(pnl_inr or 0), 2),
+        "tf": str(tf or ""), "exec_ms": int(exec_ms or 0),
+    }
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            """INSERT OR REPLACE INTO trade_alerts
+               (id, ts, ist_time, kind, title, body, symbol, side, lots,
+                entry_price, exit_price, pnl_usd, pnl_inr, tf, exec_ms, meta_json)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                aid, now_s, ist_str, alert_obj["kind"], alert_obj["title"], alert_obj["body"],
+                alert_obj["symbol"], alert_obj["side"], alert_obj["lots"],
+                alert_obj["entry_price"], alert_obj["exit_price"],
+                alert_obj["pnl_usd"], alert_obj["pnl_inr"],
+                alert_obj["tf"], alert_obj["exec_ms"], json.dumps(meta or {}, ensure_ascii=False),
+            ),
+        )
+        conn.execute(
+            "DELETE FROM trade_alerts WHERE id NOT IN (SELECT id FROM trade_alerts ORDER BY ts DESC, rowid DESC LIMIT 150)"
+        )
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    _dsm_send_webpush_bg(alert_obj)
+    return alert_obj
 
 
 class DSMDeltaWebSocket:
@@ -2492,6 +2714,14 @@ def dsmautosp_vps_worker_loop():
                 continue
             DSMAUTOSP_VPS_STATE["last_sig_key"] = sig_key
             _dsm_save_worker_runtime_state()
+            _sig_lbl = "BUY (तेज़ी)" if sig["side"] == "long" else "SELL (मंदी)"
+            _dsm_record_and_push_alert(
+                kind="signal",
+                title=f"⚡ डीएसएम प्राइम · {tf} कैंडल बंद · {_sig_lbl} सिग्नल",
+                body=f"{fut_sym} · सुपरट्रेंड ({DSMAUTOSP_VPS_STATE['st_period']}, {DSMAUTOSP_VPS_STATE['st_mult']}) क्लोज़ ${sig['close']:.2f} · समय {_dsm_ist_hms_str()}",
+                symbol=fut_sym, side=sig["side"], exit_price=float(sig["close"]),
+                tf=tf, exec_ms=max(1, int((time.time() - t_exec0) * 1000)),
+            )
 
             # STEP 1 (STRICT EXIT BEFORE ENTRY): Inspect live open Delta positions first!
             live_pos = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
@@ -2514,9 +2744,34 @@ def dsmautosp_vps_worker_loop():
             # Cut opposite position FIRST and verify closure BEFORE opening new side!
             for csym in syms_to_close:
                 try:
-                    delta_live_close_position(csym, verify_closed=True)
+                    c_res = delta_live_close_position(csym, verify_closed=True)
                     DSMAUTOSP_VPS_STATE["owned_syms"].discard(csym)
                     DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None)
+                    c_list = (c_res or {}).get("closed") or []
+                    c_ord = c_list[0] if c_list and isinstance(c_list[0], dict) else {}
+                    p_side = str(c_ord.get("_prev_side") or ("short" if sig["side"] == "long" else "long"))
+                    p_lots = int(c_ord.get("_prev_size") or DSMAUTOSP_VPS_STATE.get("fixed_lots") or 1)
+                    p_ent = float(c_ord.get("_prev_entry") or 0)
+                    p_ex = float(c_ord.get("average_fill_price") or c_ord.get("limit_price") or sig["close"] or 0)
+                    if p_ex <= 0:
+                        p_ex = _dsm_fetch_ticker_mark(csym) or float(sig["close"] or 0)
+                    cval_x = 0.01 if "ETH" in csym else 0.001
+                    usd_r_x = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+                    gross_u = ((p_ex - p_ent) if p_side == "long" else (p_ent - p_ex)) * p_lots * cval_x if p_ent > 0 else 0.0
+                    fee_u = ((p_ent + p_ex) * p_lots * cval_x * 0.0005 * (1.0 + GST_RATE)) if p_ent > 0 else 0.0
+                    net_u = gross_u - fee_u
+                    net_i = net_u * usd_r_x
+                    ex_ms = max(1, int((time.time() - t_exec0) * 1000))
+                    pnl_sign = "+" if net_i >= 0 else "-"
+                    side_hi = "LONG" if p_side == "long" else "SHORT"
+                    _dsm_record_and_push_alert(
+                        kind="exit",
+                        title=f"{'✅' if net_i >= 0 else '🔻'} DSMAUTOSP · ट्रेड एग्ज़िट ({pnl_sign}₹{abs(net_i):.1f})",
+                        body=f"{csym} {side_hi} ({p_lots}L) बंद · एंट्री ${p_ent:.2f} → एग्ज़िट ${p_ex:.2f} · शुद्ध {pnl_sign}${abs(net_u):.2f} ({pnl_sign}₹{abs(net_i):.1f}) · समय {_dsm_ist_hms_str()} ({ex_ms}ms)",
+                        symbol=csym, side=p_side, lots=p_lots,
+                        entry_price=p_ent, exit_price=p_ex,
+                        pnl_usd=net_u, pnl_inr=net_i, tf=tf, exec_ms=ex_ms,
+                    )
                 except Exception:
                     pass
 
@@ -2596,16 +2851,27 @@ def dsmautosp_vps_worker_loop():
                             sl_px = round(sig["close"] * (1.0 - allowed_pct) if sig["side"] == "long" else sig["close"] * (1.0 + allowed_pct), 2)
                             order_req["stop_loss_price"] = sl_px
                             sl_txt = f"SL {sl_px}"
-                        delta_live_place_order(order_req)
+                        ord_f_res = delta_live_place_order(order_req)
+                        ord_f_obj = (ord_f_res or {}).get("order") or {}
+                        fill_ent = float(ord_f_obj.get("average_fill_price") or ord_f_obj.get("limit_price") or sig["close"] or 0)
+                        if fill_ent <= 0:
+                            fill_ent = float(sig["close"] or 0)
                         DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
                         DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
-                            "side": sig["side"], "entry": float(sig["close"]), "lev": lev,
+                            "side": sig["side"], "entry": fill_ent, "lev": lev,
                             "size": lots_f, "peak_roi": 0.0, "last_sl_px": None,
                         }
                         exec_ms = max(1, int((time.time() - t_exec0) * 1000))
                         DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
                         src_tag = "WS⚡" if ws_fresh else "REST"
                         notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{DSMAUTOSP_VPS_STATE['st_mult']}·{sl_txt})")
+                        _dsm_record_and_push_alert(
+                            kind="entry",
+                            title=f"🚀 DSMAUTOSP · नया {sig['side'].upper()} ट्रेड ({lots_f}L)",
+                            body=f"{fut_sym} · एंट्री ${fill_ent:.2f} · {lev}x · {tf} ST ({DSMAUTOSP_VPS_STATE['st_period']}, {DSMAUTOSP_VPS_STATE['st_mult']}) · समय {_dsm_ist_hms_str()} ({exec_ms}ms)",
+                            symbol=fut_sym, side=sig["side"], lots=lots_f,
+                            entry_price=fill_ent, tf=tf, exec_ms=exec_ms,
+                        )
             if notes:
                 DSMAUTOSP_VPS_STATE["last_note"] = " | ".join(notes)
                 _dsm_save_worker_runtime_state()
@@ -2630,7 +2896,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/88", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/89", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -2924,12 +3190,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v88",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v89",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 88),
+                "app_version": ver.get("version", 89),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -2996,7 +3262,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v88",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v89",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3045,6 +3311,21 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/history":
             self.send_json(get_history_payload())
+            return
+
+        if parsed.path == "/api/push/public-key":
+            st = _dsm_get_push_status()
+            st["ok"] = True
+            self.send_json(st)
+            return
+
+        if parsed.path == "/api/alerts":
+            lim = int(qs.get("limit", ["100"])[0] or 100)
+            self.send_json({
+                "ok": True,
+                "alerts": _dsm_get_recent_alerts(lim),
+                "push_status": _dsm_get_push_status(),
+            })
             return
 
         self.send_json({"error": "अमान्य रास्ता"}, 404)
@@ -3209,7 +3490,28 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/delta/close_position":
             try:
-                self.send_json(delta_live_close_position(payload.get("symbol", "")))
+                cres = delta_live_close_position(payload.get("symbol", ""))
+                for co in ((cres or {}).get("closed") or []):
+                    if isinstance(co, dict):
+                        psym_m = str(co.get("_prev_sym") or payload.get("symbol", "")).upper()
+                        pside_m = str(co.get("_prev_side") or "long")
+                        plots_m = int(co.get("_prev_size") or 1)
+                        pent_m = float(co.get("_prev_entry") or 0)
+                        pex_m = float(co.get("average_fill_price") or co.get("limit_price") or _dsm_fetch_ticker_mark(psym_m) or pent_m)
+                        cval_m = 0.01 if "ETH" in psym_m else 0.001
+                        usd_m = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+                        net_um = (((pex_m - pent_m) if pside_m == "long" else (pent_m - pex_m)) * plots_m * cval_m) - ((pent_m + pex_m) * plots_m * cval_m * 0.0005 * (1.0 + GST_RATE)) if pent_m > 0 else 0.0
+                        net_im = net_um * usd_m
+                        sg_m = "+" if net_im >= 0 else "-"
+                        _dsm_record_and_push_alert(
+                            kind="exit",
+                            title=f"{'✅' if net_im >= 0 else '🔻'} मैनुअल ट्रेड एग्ज़िट ({sg_m}₹{abs(net_im):.1f})",
+                            body=f"{psym_m} {pside_m.upper()} ({plots_m}L) बंद · एंट्री ${pent_m:.2f} → एग्ज़िट ${pex_m:.2f} · शुद्ध {sg_m}${abs(net_um):.2f} ({sg_m}₹{abs(net_im):.1f}) · समय {_dsm_ist_hms_str()}",
+                            symbol=psym_m, side=pside_m, lots=plots_m,
+                            entry_price=pent_m, exit_price=pex_m, pnl_usd=net_um, pnl_inr=net_im,
+                            tf=str(DSMAUTOSP_VPS_STATE.get("tf") or "10m"),
+                        )
+                self.send_json(cres)
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
@@ -3238,6 +3540,63 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
+        if parsed.path == "/api/push/subscribe":
+            try:
+                sub_obj = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else payload
+                cnt = _dsm_save_push_sub(sub_obj)
+                self.send_json({"ok": True, "sub_count": cnt, "push_status": _dsm_get_push_status(), "message": "फोन लॉक-स्क्रीन पुश सुरक्षित जुड़ गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 400)
+            return
+
+        if parsed.path == "/api/push/unsubscribe":
+            try:
+                cnt = _dsm_remove_push_sub(payload.get("endpoint", ""))
+                self.send_json({"ok": True, "sub_count": cnt, "push_status": _dsm_get_push_status()})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 400)
+            return
+
+        if parsed.path == "/api/alerts/test":
+            try:
+                delay_s = max(0, min(15, int(payload.get("delay_sec") or 0)))
+                tf_now = str(DSMAUTOSP_VPS_STATE.get("tf") or "10m")
+                coin_now = "ETHUSD" if DSMAUTOSP_VPS_STATE.get("coin", "ETH") == "ETH" else "BTCUSD"
+                def _fire_test():
+                    if delay_s > 0:
+                        time.sleep(delay_s)
+                    _dsm_record_and_push_alert(
+                        kind="test",
+                        title=f"🔔 डीएसएम प्राइम · परीक्षण अलर्ट ({tf_now} ST 1,1)",
+                        body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
+                        symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
+                    )
+                if delay_s > 0:
+                    _dsm_threading.Thread(target=_fire_test, daemon=True).start()
+                    self.send_json({"ok": True, "scheduled_sec": delay_s, "message": f"{delay_s} सेकंड बाद लॉक-स्क्रीन परीक्षण अलर्ट बजेगा — अब फोन लॉक कर दें", "push_status": _dsm_get_push_status()})
+                else:
+                    al = _dsm_record_and_push_alert(
+                        kind="test",
+                        title=f"🔔 डीएसएम प्राइम · परीक्षण अलर्ट ({tf_now} ST 1,1)",
+                        body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
+                        symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
+                    )
+                    self.send_json({"ok": True, "alert": al, "push_status": _dsm_get_push_status()})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/alerts/clear":
+            try:
+                conn = sqlite3.connect(DB_PATH)
+                conn.execute("DELETE FROM trade_alerts")
+                conn.commit()
+                conn.close()
+                self.send_json({"ok": True, "message": "नोटिफिकेशन इतिहास साफ़ हो गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if parsed.path == "/api/backup":
             bname = create_db_backup()
             self.send_json({"ok": True, "backup": bname})
@@ -3256,7 +3615,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v88 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v89 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
