@@ -5951,7 +5951,7 @@
         /* v80 Fix: Purge any stale fake browser isReal positions — Real Delta positions come ONLY from Mumbai VPS! */
         if (_spSv.futPos && typeof _spSv.futPos === 'object' && !_spSv.futPos.isReal) dsmautosp.futPos = _spSv.futPos;
         if (_spSv.optPos && typeof _spSv.optPos === 'object' && !_spSv.optPos.isReal) dsmautosp.optPos = _spSv.optPos;
-        if (Array.isArray(_spSv.closedHistory)) dsmautosp.closedHistory = _spSv.closedHistory.slice(0, 60);
+        if (Array.isArray(_spSv.closedHistory)) dsmautosp.closedHistory = _spSv.closedHistory.slice(0, 300);
         dsmautosp.lockedDirAfterSpike = _spSv.lockedDirAfterSpike || null;
       }
       var _spBk = JSON.parse(window.__dsmLS.getItem(DSMAUTOSP_BANK_KEY) || 'null');
@@ -5986,7 +5986,7 @@
           optCarryProfitInr: dsmautosp.optCarryProfitInr,
           futPos: dsmautosp.futPos,
           optPos: dsmautosp.optPos,
-          closedHistory: dsmautosp.closedHistory.slice(0, 60),
+          closedHistory: dsmautosp.closedHistory.slice(0, 300),
           lockedDirAfterSpike: dsmautosp.lockedDirAfterSpike
         }));
         window.__dsmLS.setItem(DSMAUTOSP_BANK_KEY, JSON.stringify(dsmautospBankState));
@@ -5994,7 +5994,8 @@
     }
 
     function dsmautospIsRealLive() {
-      return !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected && String(brokerState.mode || '').toUpperCase() === 'LIVE');
+      /* v81 Strict Isolation: Browser dsmautosp is strictly the independent Demo Auto-Bot (Stage 2); Mumbai VPS owns 100% of Real Delta LIVE! */
+      return false;
     }
 
     /* Live Available Fund Reader (Real Delta Live Balance when connected, else Manual Demo ₹500+ Fund) */
@@ -6292,22 +6293,41 @@
       if (dsmautosp.futPos && dsmautosp.futPos.side === sig.side) return;
 
       var finishOpen = function() {
-        /* v80 Fix: Real Delta orders are executed 100% by Mumbai VPS — NEVER create fake local isReal browser box! */
-        if (isReal) return;
-        var availFund = dsmautospGetActiveFundInr();
-        /* STRICT ₹2,000 FUTURES GATE */
-        if ((dsmautospGetFuturesGateInr() > 0 && availFund <= dsmautospGetFuturesGateInr())) {
-          dsmautosp.statusNote = '🔒 फ्यूचर्स लॉक (फंड ₹' + Math.round(availFund) + ' ≤ ₹2,000) · अभी केवल 5m ऑप्शंस (<$100) सक्रिय';
+        /* v81: Check Stage-2 Promoted Filter (if user promoted Intelligent SuperTrend from Replay -> Auto-Bot!) */
+        if (typeof window.v81CheckAutobotPromotedFilter === 'function' && !window.v81CheckAutobotPromotedFilter(sig, symId)) {
           if (autoTradeOpen) renderAutoTradePanel();
           return;
         }
+        var availFund = Math.max(0, Number(dsmautosp.futFundInr || 0));
+        if (availFund < 45) {
+          dsmautosp.futFundInr = 500;
+          dsmautosp.futBaseInr = 500;
+          availFund = 500;
+        }
+        var effLevA = lev;
         var ord = (typeof rbCalcRealDeltaOrder === 'function')
-          ? rbCalcRealDeltaOrder(availFund, sig.entry, lev, sObj, false)
-          : { lots: 1, usedTotalInr: availFund, lev: lev, usedFeeUsd: 0 };
+          ? rbCalcRealDeltaOrder(availFund, sig.entry, effLevA, sObj, false)
+          : { lots: 1, usedTotalInr: availFund, lev: effLevA, usedFeeUsd: 0 };
+        if ((!ord || ord.lots < 1) && availFund >= 45) {
+          var stepA = [25, 50, 100];
+          for (var ia = 0; ia < stepA.length; ia++) {
+            if (stepA[ia] <= effLevA) continue;
+            var tOrd = (typeof rbCalcRealDeltaOrder === 'function') ? rbCalcRealDeltaOrder(availFund, sig.entry, stepA[ia], sObj, false) : null;
+            if (tOrd && tOrd.lots >= 1) { effLevA = stepA[ia]; ord = tOrd; break; }
+          }
+        }
         if (!ord || ord.lots < 1) {
-          dsmautosp.statusNote = '⚠ फ्यूचर्स 1 लॉट के लिए फंड कम है (वर्तमान: ₹' + Math.round(availFund) + ')';
+          dsmautosp.futFundInr = Number((availFund + 500).toFixed(2));
+          availFund = dsmautosp.futFundInr;
+          ord = (typeof rbCalcRealDeltaOrder === 'function')
+            ? rbCalcRealDeltaOrder(availFund, sig.entry, effLevA, sObj, false)
+            : { lots: 1, usedTotalInr: availFund, lev: effLevA, usedFeeUsd: 0 };
+        }
+        if (!ord || ord.lots < 1) {
+          dsmautosp.statusNote = '⚠ डेमो ऑटो-बॉट 1 लॉट के लिए फंड कम है (वर्तमान: ₹' + Math.round(availFund) + ')';
           return;
         }
+        lev = effLevA;
         var spikeSl = window.dsmautospCalcSpikeSlPrice(sig.side, sig.entry, lev, dec);
         dsmautosp.futPos = {
           id: 'SPF' + Date.now(),
@@ -6351,9 +6371,11 @@
       if (!pos.isReal && typeof walletState !== 'undefined') walletState.fnoBalanceInr = dsmautosp.futFundInr;
       dsmautosp.closedHistory.unshift({
         ts: Date.now(), type: 'फ्यूचर्स', sym: pos.symId, side: pos.side,
-        entry: pos.entry, exit: exitPx, lots: pos.lots, pnlInr: netInr, reason: reasonTxt
+        entry: pos.entry, exit: exitPx, lots: pos.lots,
+        feeInr: Number((feeUsd * (Number(USD_INR) || 85)).toFixed(2)),
+        pnlInr: netInr, reason: reasonTxt
       });
-      if (dsmautosp.closedHistory.length > 60) dsmautosp.closedHistory.length = 60;
+      if (dsmautosp.closedHistory.length > 300) dsmautosp.closedHistory.length = 300;
       if (pos.isReal) dsmautospCloseRealDeltaPos(pos.symId);
       dsmautosp.futPos = null;
       dsmautospSave();
@@ -6453,7 +6475,7 @@
     window.dsmautospOnLiveTick = function(livePx, isNewBar) {
       if (!dsmautosp.enabled) return;
       /* Anti-Duplicate Guard: When Real Delta VPS 24/7 Worker is running live, browser only displays status! */
-      if (dsmautospIsRealLive() && dsmautosp.vpsWorkerRunning) return;
+      /* v81: Demo Auto-Bot runs 100% independently on live original Delta chart without blocking or touching Mumbai VPS! */
 
       var futSym = (dsmautosp.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
       var liveFutPx = (SYMBOLS[futSym] && isFinite(SYMBOLS[futSym].price)) ? SYMBOLS[futSym].price : livePx;
@@ -6717,7 +6739,7 @@
           '</div>';
       }
 
-      container.innerHTML =
+      container.innerHTML = (typeof window.v81RenderAutobotStageCard === 'function' ? window.v81RenderAutobotStageCard() : '') + 
         '<div class="at-card" style="border-color:' + (isReal ? '#00FFAA' : '#FFE047') + ';">' +
           '<div class="at-card-lbl"><span>⚡ DSMAUTOSP (' + (isReal ? 'रियल डेल्टा इंडिया लाइव' : 'मैनुअल डेमो ₹500') + ')</span><span style="color:' + (futUnlocked ? '#00FFAA' : '#FFE047') + ';">' + (futUnlocked ? ('🔓 फ्यूचर्स चालू (ताला ₹' + Math.round(curGateInr) + ')') : ('🔒 फ्यूचर्स ₹' + Math.round(curGateInr) + '+')) + '</span></div>' +
           '<div style="background:#0A0F1A;border:1px solid #263147;border-radius:7px;padding:5px 7px;margin-bottom:6px;">' +

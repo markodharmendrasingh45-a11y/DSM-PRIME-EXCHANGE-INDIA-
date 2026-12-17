@@ -1544,11 +1544,22 @@
         var nowT = candles.length ? candles[candles.length - 1].time : Math.floor(Date.now() / 1000);
 
         /* STRICT DELTA EXCHANGE INDIA WALLET MARGIN CHECK (NO LOTS IF AVAILABLE FUNDS < 1 LOT!) */
-        var snapChk = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 999999 };
-        var availInr = Math.max(0, Number(snapChk.availInr) || 0);
+        var isRealProfSq = ((window.__DSM_APP_MODE || 'manual') === 'real') && !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected);
+        var snapChk = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 500 };
+        var availInr = isRealProfSq
+          ? Math.max(0, Number((brokerState.wallet && brokerState.wallet.available_usd || 0) * (Number(USD_INR) || 85)))
+          : Math.max(0, Number(snapChk.availInr) || 0);
         var effMargin = Math.min(loState.marginInr, availInr);
         var realCalc = calcLotsFor(entryPx, effMargin, s.isOpt ? 1 : loState.leverage, currentSym);
-        if (realCalc.lots < 1 && typeof checkDemoWalletAutoReload === 'function' && checkDemoWalletAutoReload('ऑर्डर के समय लॉट कम पड़ने पर', currentSym, loState.leverage, 'manual')) {
+        if (!isRealProfSq && !s.isOpt && realCalc.lots < 1 && availInr >= 40) {
+          var stepL2 = [25, 50, 100, 150, 200];
+          for (var l2 = 0; l2 < stepL2.length; l2++) {
+            if (stepL2[l2] <= (Number(loState.leverage) || 10)) continue;
+            var tc2 = calcLotsFor(entryPx, availInr, stepL2[l2], currentSym);
+            if (tc2.lots >= 1) { loState.leverage = stepL2[l2]; effMargin = availInr; realCalc = tc2; loState.lots = Math.max(1, tc2.lots); break; }
+          }
+        }
+        if (!isRealProfSq && realCalc.lots < 1 && typeof checkDemoWalletAutoReload === 'function' && checkDemoWalletAutoReload('ऑर्डर के समय लॉट कम पड़ने पर', currentSym, loState.leverage, 'manual')) {
           snapChk = getPortfolioSnapshot();
           availInr = Math.max(0, Number(snapChk.availInr) || 0);
           effMargin = Math.min(loState.marginInr || 500, availInr);
@@ -3165,10 +3176,21 @@
       var entryT = tapPt.t;
 
       /* STRICT DELTA EXCHANGE INDIA WALLET MARGIN CHECK */
-      var snapP = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 999999 };
-      var availInr = Math.max(0, Number(snapP.availInr) || 0);
+      var isRealProfP = ((window.__DSM_APP_MODE || 'manual') === 'real') && !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected);
+      var snapP = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 500 };
+      var availInr = isRealProfP
+        ? Math.max(0, Number((brokerState.wallet && brokerState.wallet.available_usd || 0) * (Number(USD_INR) || 85)))
+        : Math.max(0, Number(snapP.availInr) || 0);
       var reqInr = Math.min(Math.max(0, Number(posCfg.marginInr) || 500), availInr);
       var calc = calcLotsFor(entryPx, reqInr, posCfg.leverage, currentSym);
+      if (!isRealProfP && !s.isOpt && calc.lots < 1 && availInr >= 40) {
+        var stepL3 = [25, 50, 100, 150, 200];
+        for (var l3 = 0; l3 < stepL3.length; l3++) {
+          if (stepL3[l3] <= (Number(posCfg.leverage) || 10)) continue;
+          var tc3 = calcLotsFor(entryPx, availInr, stepL3[l3], currentSym);
+          if (tc3.lots >= 1) { posCfg.leverage = stepL3[l3]; reqInr = availInr; calc = tc3; break; }
+        }
+      }
       if (calc.lots < 1 && typeof checkDemoWalletAutoReload === 'function' && checkDemoWalletAutoReload('पोजीशन के समय लॉट कम पड़ने पर', currentSym, posCfg.leverage, 'manual')) {
         snapP = getPortfolioSnapshot();
         availInr = Math.max(0, Number(snapP.availInr) || 0);
@@ -6591,12 +6613,24 @@
         var nowT = candles.length ? candles[candles.length - 1].time : Math.floor(Date.now() / 1000);
         var effLev = s.isOpt ? 1 : Math.max(1, Math.min(25, Number(posCfg.leverage) || 10));
 
-        var snapChk = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 999999 };
-        var availInr = Math.max(0, Number(snapChk.availInr) || 0);
+        var isRealProf = ((window.__DSM_APP_MODE || 'manual') === 'real') && !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected);
+        var snapChk = (typeof getPortfolioSnapshot === 'function') ? getPortfolioSnapshot() : { availInr: 500 };
+        var availInr = isRealProf
+          ? Math.max(0, Number((brokerState.wallet && brokerState.wallet.available_usd || 0) * (Number(USD_INR) || 85)))
+          : Math.max(0, Number(snapChk.availInr) || 0);
         var reqMarginTarget = Math.max(50, Number(posCfg.marginInr) || 500);
         var effMargin = Math.min(reqMarginTarget, availInr);
         var realCalc = calcLotsFor(entryPx, effMargin, effLev, currentSym);
-        if (realCalc.lots < 1 && typeof checkDemoWalletAutoReload === 'function' && checkDemoWalletAutoReload('क्विक ऑर्डर में लॉट कम पड़ने पर', currentSym, effLev, 'manual')) {
+        /* v81 Unlock Manual: if ₹500 wallet is healthy but default 10x leverage can't fit 1 lot (e.g. BTC), cleanly step up leverage up to 200x! */
+        if (!isRealProf && !s.isOpt && realCalc.lots < 1 && availInr >= 40) {
+          var stepLevs = [25, 50, 100, 150, 200];
+          for (var li = 0; li < stepLevs.length; li++) {
+            if (stepLevs[li] <= effLev) continue;
+            var tryC = calcLotsFor(entryPx, availInr, stepLevs[li], currentSym);
+            if (tryC.lots >= 1) { effLev = stepLevs[li]; effMargin = availInr; realCalc = tryC; break; }
+          }
+        }
+        if (!isRealProf && realCalc.lots < 1 && typeof checkDemoWalletAutoReload === 'function' && checkDemoWalletAutoReload('क्विक ऑर्डर में लॉट कम पड़ने पर', currentSym, effLev, 'manual')) {
           snapChk = getPortfolioSnapshot();
           availInr = Math.max(0, Number(snapChk.availInr) || 0);
           effMargin = Math.min(reqMarginTarget, availInr);

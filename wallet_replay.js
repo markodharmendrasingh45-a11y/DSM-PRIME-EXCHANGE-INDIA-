@@ -1255,6 +1255,10 @@
 
       /* ---------- SUB-VIEW: TRANSACTION & TRADE HISTORY ---------- */
       if (walletSubView === 'history') {
+        if (typeof window.v81Render4ModeHistoryCenter === 'function') {
+          window.v81Render4ModeHistoryCenter(elWalletBody);
+          return;
+        }
         var histHtml = walletState.history.length
           ? walletState.history.map(function(h) {
               var isPosAmt = h.amountInr >= 0;

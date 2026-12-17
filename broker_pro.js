@@ -620,6 +620,8 @@
 
     /* 2-Way Hooks called by Manual Chart Order Ticket & Close Position */
     function brokerRouteManualOrder(payload) {
+      /* v81 Strict Isolation: ONLY route to Real Delta India when active profile is 'real' — Manual demo NEVER touches Real Delta! */
+      if ((window.__DSM_APP_MODE || 'manual') !== 'real') return;
       if (!brokerState.connected || !brokerState.routeManual) return;
       brokerFetch('/api/delta/order', 'POST', payload).then(function(j) {
         if (j && j.ok) {
@@ -632,6 +634,8 @@
     }
 
     function brokerRouteCloseSymbol(sym) {
+      /* v81 Strict Isolation: ONLY close on Real Delta India when active profile is 'real'! */
+      if ((window.__DSM_APP_MODE || 'manual') !== 'real') return;
       if (!brokerState.connected || !brokerState.routeManual) return;
       var hasLive = false;
       for (var i = 0; i < brokerState.positions.length; i++) {
@@ -7052,10 +7056,13 @@
       }
 
       dsmautospRpl.trades.unshift({
-        type: 'फ्यूचर्स', side: p.side, entry: p.entry, exit: exitPx, entryTime: p.entryTime, exitTime: exitTime,
-        lots: p.lots, pnlInr: netInr, bankTake: bankTake, reason: reasonTxt
+        ts: Date.now(), sym: currentSym || 'ETHUSD', type: 'फ्यूचर्स', side: p.side,
+        entry: p.entry, exit: exitPx, entryTime: p.entryTime, exitTime: exitTime,
+        lots: p.lots, feeInr: Number((feeUsd * (Number(USD_INR) || 85)).toFixed(2)),
+        pnlInr: netInr, bankTake: bankTake, reason: reasonTxt
       });
-      if (dsmautospRpl.trades.length > 80) dsmautospRpl.trades.length = 80;
+      if (dsmautospRpl.trades.length > 300) dsmautospRpl.trades.length = 300;
+      if (typeof window.v81SaveReplayHistory === 'function') window.v81SaveReplayHistory();
       dsmautospRpl.pos = null;
     }
 
@@ -8462,7 +8469,7 @@
       var tfs = ['1m','3m','5m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 80</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 81</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')
@@ -8550,7 +8557,7 @@
         + '  <button class="bk-tog ' + (c.github_sync_enabled ? 'on' : '') + '" onclick="v74McSet(\'github_sync_enabled\',' + (!c.github_sync_enabled) + ',event)">' + (c.github_sync_enabled ? 'ON' : 'OFF') + '</button></div>'
         + '<div style="margin-top:4px;"><div class="mc-lbl"><span>गिटहब टोकन (केवल 1 बार — वीपीएस वॉल्ट में लॉक)</span></div>'
         + '  <input id="mcGhTokInp" class="mc-inp" type="password" autocomplete="off" placeholder="' + (brokerState.ghTokenSaved ? 'पहले से सुरक्षित सेव (बदलने हेतु नया डालें)' : 'ghp_... (वैकल्पिक)') + '" /></div>'
-        + (typeof window.v79RenderIntelligentStCard === 'function' ? window.v79RenderIntelligentStCard(c) : '')
+        + (typeof window.v81RenderMasterCleanWsAndPipeline === 'function' ? window.v81RenderMasterCleanWsAndPipeline(c) : '')
         + (typeof window.v80RenderVpsAutoUpdaterCard === 'function' ? window.v80RenderVpsAutoUpdaterCard() : '')
         + '<div class="mc-grid-2" style="margin-top:7px;">'
         + '  <button class="bk-btn green" style="height:34px;font-size:10px;" onclick="v74SaveMasterConfigAll(event)">💾 सभी जगह सेव करें</button>'
