@@ -1843,3 +1843,31 @@ body.v75-pencil-on #aimBar {
   background: rgba(0, 255, 170, 0.20) !important;
   color: #00FFAA !important;
 }
+
+
+/* ================= v87 ZERO TOP-BAR CLIPPING FOR ALL WINDOWS (ZERO CHART JOLT!) ================= */
+body.v74-autohide-top.v87-nav-showing #brokerPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #walletPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #autoTradePanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #optChainPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #calcPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #newsPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #rplBotPanel:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #dsmBankDrawer:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #dsmV15HubOverlay:not(.fullscreen),
+body.v74-autohide-top.v87-nav-showing #tfPopover,
+body.v74-autohide-top.v87-nav-showing #drawPopover,
+body.v74-autohide-top.v87-nav-showing #multiPopover,
+body.v74-autohide-top.v87-nav-showing #chartTypePopover,
+body.v74-autohide-top.v87-nav-showing #symPopover {
+  top: calc(32px + var(--sat, 0px)) !important;
+  height: min(620px, calc(100dvh - 38px - var(--sat, 0px) - var(--sab, 0px))) !important;
+  max-height: calc(100dvh - 38px - var(--sat, 0px) - var(--sab, 0px)) !important;
+}
+body.v74-autohide-top.v87-nav-showing #chartHud {
+  top: calc(34px + var(--sat, 0px)) !important;
+}
+body.v74-autohide-top.v87-nav-showing #leftPatti {
+  top: calc(28px + var(--sat, 0px)) !important;
+  height: calc(100dvh - 28px - var(--sat, 0px) - var(--sab, 0px)) !important;
+}

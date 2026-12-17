@@ -265,8 +265,12 @@
         if (typeof sBk.routeAuto === 'boolean') brokerState.routeAuto = sBk.routeAuto;
         if (typeof sBk.syncWallet === 'boolean') brokerState.syncWallet = sBk.syncWallet;
         if (typeof sBk.connected === 'boolean') brokerState.connected = sBk.connected;
+        if (sBk.lastWallet && typeof sBk.lastWallet === 'object') brokerState.wallet = sBk.lastWallet;
+        if (sBk.lastPublicIp && String(sBk.lastPublicIp) !== '--') brokerState.publicIp = String(sBk.lastPublicIp);
+        if (isFinite(Number(sBk.lastSyncTs)) && Number(sBk.lastSyncTs) > 0) brokerState.lastSyncTs = Number(sBk.lastSyncTs);
       }
     } catch (e) {}
+    brokerState.failCount = 0;
 
     var brokerOpen = false;
     var brokerFull = false;
@@ -302,7 +306,10 @@
           routeManual: brokerState.routeManual,
           routeAuto: brokerState.routeAuto,
           syncWallet: brokerState.syncWallet,
-          connected: brokerState.connected
+          connected: brokerState.connected,
+          lastWallet: brokerState.wallet,
+          lastPublicIp: brokerState.publicIp,
+          lastSyncTs: brokerState.lastSyncTs
         }));
       } catch (e) {}
     }
@@ -344,27 +351,65 @@
       }
     }
 
-    function brokerFetch(path, method, bodyObj) {
+    function v87DiagnoseBridgeError(baseUrl, errMsg) {
+      var u = String(baseUrl || '').trim();
+      var em = String(errMsg || '');
+      try {
+        if (location && location.protocol === 'https:' && u.indexOf('http://') === 0) {
+          return 'असुरक्षित लिंक ब्राउज़र ने रोका — सेटिंग/VPS टैब में सुरक्षित HTTPS लिंक या स्थायी डोमेन डालें';
+        }
+      } catch (e) {}
+      if (u.indexOf('trycloudflare.com') !== -1) {
+        return 'अस्थायी क्लाउडफ्लेयर टनल लिंक बंद या बदल गया है — सेटिंग/VPS टैब में नया लिंक डालें';
+      }
+      if (em && em.indexOf('HTTP ') === 0) {
+        return 'मुंबई वीपीएस सर्वर जवाब त्रुटि (' + em + ') — 5 सेकंड में पुनः प्रयास जारी';
+      }
+      return 'मुंबई वीपीएस से संपर्क टूटा (संभवतः सर्वर रीस्टार्ट या नेटवर्क बाधा) — स्वतः पुनः जुड़ाव जारी';
+    }
+
+    function brokerFetch(path, method, bodyObj, retryLeft) {
       var base = cleanBridgeBase(brokerState.url);
       if (!base) return Promise.reject(new Error('ब्रिज सर्वर लिंक खाली है'));
       var hdrs = { 'Content-Type': 'application/json' };
       if (brokerState.token) hdrs['X-Bridge-Token'] = brokerState.token;
-      var opts = { method: method || 'GET', headers: hdrs, cache: 'no-store' };
-      if (bodyObj !== undefined && bodyObj !== null) opts.body = JSON.stringify(bodyObj);
-      return fetch(base + path, opts).then(function(r) {
-        return r.json().catch(function() { return { ok: false, error: 'HTTP ' + r.status }; }).then(function(j) {
-          if (!r.ok && j && j.ok !== false) j.ok = false;
-          if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
-          return j;
+      var mth = String(method || 'GET').toUpperCase();
+      var retries = (typeof retryLeft === 'number') ? retryLeft : (mth === 'GET' ? 1 : 0);
+
+      function doTry(rem) {
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var tid = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 7500) : null;
+        var opts = { method: mth, headers: hdrs, cache: 'no-store' };
+        if (ctrl) opts.signal = ctrl.signal;
+        if (bodyObj !== undefined && bodyObj !== null) opts.body = JSON.stringify(bodyObj);
+        return fetch(base + path, opts).then(function(r) {
+          if (tid) clearTimeout(tid);
+          return r.json().catch(function() { return { ok: false, error: 'HTTP ' + r.status }; }).then(function(j) {
+            if (!r.ok && j && j.ok !== false) j.ok = false;
+            if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
+            return j;
+          });
+        }).catch(function(err) {
+          if (tid) clearTimeout(tid);
+          if (rem > 0) {
+            return new Promise(function(res) { setTimeout(res, 900); }).then(function() { return doTry(rem - 1); });
+          }
+          throw err;
         });
-      });
+      }
+      return doTry(retries);
     }
 
     function startBrokerPolling() {
       stopBrokerPolling();
-      if (!brokerState.connected || !brokerState.autoSync) return;
+      if (!brokerState.autoSync || !cleanBridgeBase(brokerState.url)) return;
+      var pollStep = 0;
       brokerPollTimer = setInterval(function() {
-        if (brokerState.connected && brokerState.autoSync) syncBrokerNow(false);
+        pollStep++;
+        if (!brokerState.autoSync || !cleanBridgeBase(brokerState.url)) return;
+        /* When temporarily disconnected, auto-retry every 5.6s so app reconnects instantly when VPS returns! */
+        if (!brokerState.connected && (pollStep % 2 !== 0)) return;
+        syncBrokerNow(false);
       }, 2800);
     }
 
@@ -391,13 +436,18 @@
       brokerState.url = base;
       brokerFetch('/api/delta/state', 'GET').then(function(j) {
         if (!j || !j.ok) {
-          brokerState.lastError = (j && j.error) ? String(j.error) : 'Delta एक्सचेंज से डेटा नहीं मिला';
-          if (j && j.public_ip) brokerState.publicIp = j.public_ip;
+          brokerState.failCount = (brokerState.failCount || 0) + 1;
+          var rawErr = (j && j.error) ? String(j.error) : 'Delta एक्सचेंज से डेटा नहीं मिला';
+          if (rawErr === 'ऑफलाइन स्थिति') rawErr = v87DiagnoseBridgeError(base, '');
+          brokerState.lastError = rawErr;
+          if (showMsg || brokerState.failCount >= 2) brokerState.connected = false;
+          if (j && j.public_ip && String(j.public_ip) !== '--') brokerState.publicIp = j.public_ip;
           syncBrokerChrome();
           if (brokerOpen) renderBrokerPanel();
           if (showMsg) showSmartToast('⚠ ' + brokerState.lastError);
           return;
         }
+        brokerState.failCount = 0;
         brokerState.connected = true;
         brokerState.connecting = false;
         if (j && Array.isArray(j.pending_bank_alerts) && j.pending_bank_alerts.length && typeof window.dsmautospShowBankNotification === 'function') {
@@ -414,6 +464,10 @@
         brokerState.orders = Array.isArray(j.orders) ? j.orders : [];
         brokerState.orderHistory = Array.isArray(j.order_history) ? j.order_history : [];
         brokerState.lastSyncTs = Date.now();
+        if (!window.__v87LastBkSaveTs || (brokerState.lastSyncTs - window.__v87LastBkSaveTs) > 15000) {
+          window.__v87LastBkSaveTs = brokerState.lastSyncTs;
+          saveBrokerState();
+        }
         if (j.public_ip && String(j.public_ip) !== '--') brokerState.publicIp = String(j.public_ip);
         else if (!brokerState.publicIp || brokerState.publicIp === '--') {
           var mIp = String(brokerState.url || '').match(/(\d+\.\d+\.\d+\.\d+)/);
@@ -448,12 +502,14 @@
           if (typeof renderDrawings === 'function') renderDrawings();
         }
         if (showMsg) showSmartToast('✅ Delta India सिंक पूरा (' + brokerState.mode + ')');
-      }).catch(function() {
+      }).catch(function(err) {
+        brokerState.failCount = (brokerState.failCount || 0) + 1;
         brokerState.connecting = false;
-        brokerState.lastError = 'वीपीएस / ब्रिज सर्वर से संपर्क नहीं हुआ — लिंक और सर्वर स्थिति जांचें';
+        if (showMsg || brokerState.failCount >= 2) brokerState.connected = false;
+        brokerState.lastError = v87DiagnoseBridgeError(base, err && err.message ? err.message : '');
         syncBrokerChrome();
         if (brokerOpen) renderBrokerPanel();
-        if (showMsg) showSmartToast('⚠ ब्रिज सर्वर ऑफ़लाइन है');
+        if (showMsg) showSmartToast('⚠ ' + brokerState.lastError);
       });
     };
 
@@ -924,7 +980,15 @@
             + '</div>';
         }
         html += '<div class="bk-card live-card">'
-          + '<div class="bk-card-hd"><span>💼 ' + (isLive ? 'असली Delta India वॉलेट' : (brokerState.connected ? 'टेस्ट मोड मिरर वॉलेट' : 'रियल Delta वॉलेट (असंबद्ध)')) + '</span><span style="color:#CBD5E1;font-family:monospace;font-size:9px;">IP: ' + bkEsc(brokerState.publicIp) + '</span></div>'
+          + (function() {
+            var syncTag = '';
+            if (!brokerState.connected && brokerState.lastSyncTs > 0) {
+              var dtS = new Date(brokerState.lastSyncTs);
+              syncTag = ' · आखिरी सिंक ' + String(dtS.getHours()).padStart(2, '0') + ':' + String(dtS.getMinutes()).padStart(2, '0');
+            }
+            var wTit = isLive ? 'असली Delta India वॉलेट' : (brokerState.connected ? 'टेस्ट मोड मिरर वॉलेट' : ('असली Delta वॉलेट (संपर्क टूटा' + syncTag + ')'));
+            return '<div class="bk-card-hd"><span>💼 ' + wTit + '</span><span style="color:#CBD5E1;font-family:monospace;font-size:9px;">IP: ' + bkEsc(brokerState.publicIp) + '</span></div>';
+          })()
           + '<div class="bk-grid-2">'
           + '  <div class="bk-stat-box"><span class="bk-sk">कुल बैलेंस</span><span class="bk-sv">$' + balUsd.toFixed(2) + '</span><span class="bk-sk" style="color:#FFE047;">' + fmtInr(balUsd * USD_INR) + '</span></div>'
           + '  <div class="bk-stat-box"><span class="bk-sk">उपलब्ध मार्जिन</span><span class="bk-sv up">$' + availUsd.toFixed(2) + '</span><span class="bk-sk">' + fmtInr(availUsd * USD_INR) + '</span></div>'

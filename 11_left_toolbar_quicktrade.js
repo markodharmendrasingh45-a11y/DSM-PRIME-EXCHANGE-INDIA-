@@ -225,6 +225,7 @@
       }
       var elNav = document.getElementById('dsmWinNavBar');
       if (elNav) elNav.classList.toggle('v74-nav-open', topQuickState.open);
+      if (document.body) document.body.classList.toggle('v87-nav-showing', !!topQuickState.open);
     }
 
     function handleTopQuickBarEmptyTap() {

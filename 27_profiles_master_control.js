@@ -538,8 +538,9 @@
         document.body.classList.toggle('v74-autohide-top', !!c.auto_hide_top_bar);
         var elNav = document.getElementById('dsmWinNavBar');
         if (elNav) {
-          if (!c.auto_hide_top_bar) elNav.classList.add('v74-nav-open');
-          else elNav.classList.toggle('v74-nav-open', !!(typeof topQuickState !== 'undefined' && topQuickState.open));
+          var _navShow = !c.auto_hide_top_bar || !!(typeof topQuickState !== 'undefined' && topQuickState.open);
+          elNav.classList.toggle('v74-nav-open', _navShow);
+          document.body.classList.toggle('v87-nav-showing', _navShow);
         }
         if (wasHidden !== !!c.auto_hide_top_bar && typeof resize === 'function') {
           setTimeout(function() { try { resize(); } catch (e) {} }, 60);
@@ -653,7 +654,7 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 86</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 87</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')

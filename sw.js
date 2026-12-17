@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v86";
+const CACHE_NAME = "dsm-prime-pwa-v87";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -89,14 +89,14 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
 
-  if (url.pathname.indexOf("/api/") !== -1 || url.hostname.indexOf("delta") !== -1 || url.hostname.indexOf("binance") !== -1) {
-    event.respondWith(
-      fetch(event.request, { cache: "no-store" }).catch(() =>
-        new Response(JSON.stringify({ ok: false, error: "ऑफलाइन स्थिति" }), {
-          headers: { "Content-Type": "application/json; charset=utf-8" }
-        })
-      )
-    );
+  /* v87 Fix: NEVER intercept VPS bridge, /api/, Delta, or Binance calls in Service Worker (eliminates fake 'ऑफलाइन स्थिति'!) */
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.indexOf("/api/") !== -1 ||
+    url.hostname.indexOf("delta") !== -1 ||
+    url.hostname.indexOf("binance") !== -1 ||
+    url.hostname.indexOf("trycloudflare") !== -1
+  ) {
     return;
   }
 

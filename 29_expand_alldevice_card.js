@@ -106,7 +106,7 @@
       } catch (e) {}
       var logoEl = document.getElementById("logoShowcaseImg");
       if (logoEl && logoEl.src) return logoEl.src;
-      return "./icon-192.png?v=86";
+      return "./icon-192.png?v=87";
     }
 
     function v77PaintExecCard(rep) {
@@ -231,7 +231,7 @@
         }, 120);
       };
       if (typeof window.v15OpenTab !== "function" && typeof window.v71LazyLoadScript === "function") {
-        window.v71LazyLoadScript("./tax_14tf_vps.js?v=86").then(goTax).catch(goTax);
+        window.v71LazyLoadScript("./tax_14tf_vps.js?v=87").then(goTax).catch(goTax);
       } else {
         goTax();
       }
@@ -438,7 +438,7 @@
         sIm.crossOrigin = "anonymous";
         sIm.onload = function() { drawSignaturesAndSave(sIm); };
         sIm.onerror = function() { drawSignaturesAndSave(null); };
-        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=86";
+        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=87";
       }
 
       var im = new Image();
