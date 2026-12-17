@@ -27,14 +27,5 @@
   "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
   "github_branch": "main",
   "updated_at": "16-12-2026 21:40:00",
-  "st_ws_enabled": true,
-  "st_adx_filter": false,
-  "st_adx_min": 20.0,
-  "st_mtf_tf": "off",
-  "st_adaptive": false,
-  "st_vol_filter": false,
-  "st_vol_mult": 1.1,
-  "st_be_roi_pct": 0.0,
-  "st_trail_roi_pct": 0.0,
-  "st_loss_cooldown_bars": 0
+  "st_ws_enabled": true
 }

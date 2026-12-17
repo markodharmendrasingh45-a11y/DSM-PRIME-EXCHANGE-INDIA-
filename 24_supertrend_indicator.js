@@ -285,19 +285,9 @@
         closedOnlySignals: (st100State.closedOnlySignals !== false)
       };
       var useCache = (!activeCtxPaneUid && !periodOverride && !multOverride);
-      var useAdaptiveSt = false;
-      try {
-        var curProfSt = window.__DSM_APP_MODE || 'manual';
-        if ((curProfSt === 'replay' || (typeof replayState !== 'undefined' && replayState && replayState.active)) && window.v80RplIntel && window.v80RplIntel.enabled && window.v80RplIntel.adaptive) {
-          useAdaptiveSt = true;
-        } else if (curProfSt === 'autobot' && window.v81Pipeline && window.v81Pipeline.autobotPromoted && window.v81Pipeline.autobotCfg && window.v81Pipeline.autobotCfg.useIntel && window.v81Pipeline.autobotCfg.adaptive) {
-          useAdaptiveSt = true;
-        }
-      } catch (e) {}
       var stTag = (isRnkBars ? 'R' : 'C') + period + '_' + mult + '_' + srcKind + '_' + atrMeth
         + '_' + (opts.useAdvEngulf ? 'E' : 'S') + '_' + opts.engulfFilter
-        + '_' + (opts.bodyOnlyRenko ? '1' : '0') + (opts.strictColorLock ? '1' : '0') + (opts.closedOnlySignals ? '1' : '0')
-        + (useAdaptiveSt ? '_ADP1' : '_ADP0');
+        + '_' + (opts.bodyOnlyRenko ? '1' : '0') + (opts.strictColorLock ? '1' : '0') + (opts.closedOnlySignals ? '1' : '0');
       var key = (symId || currentSym) + '|' + (currentTf || '5m') + '|' + stTag + '|' + n + '|' + lastB.time + '|' + lastB.high + '|' + lastB.low + '|' + lastB.close + '|' + (lastB.isLiveForming ? 'G' : 'F');
       if (useCache && st100State.cacheKey === key && st100State.cacheArr.length === n) {
         return st100State.cacheArr;
@@ -305,7 +295,7 @@
 
       /* O(1) Incremental Fast Path for Wilder RMA on live tick! */
       var basePrefix = (symId || currentSym) + '|' + (currentTf || '5m') + '|' + stTag + '|' + n + '|' + lastB.time;
-      if (useCache && !useAdaptiveSt && atrMeth === 'rma' && st100State.fastBaseKey === basePrefix && st100State.cacheArr.length === n && st100State.fastPrev) {
+      if (useCache && atrMeth === 'rma' && st100State.fastBaseKey === basePrefix && st100State.cacheArr.length === n && st100State.fastPrev) {
         var fp = st100State.fastPrev;
         var k = n - 1;
         var prevBarL = bars[k - 1];
@@ -348,16 +338,6 @@
           else atr[i] = ((atr[i - 1] * (period - 1)) + trVal) / period;
         }
 
-        var effMultI = mult;
-        if (useAdaptiveSt && mult > 0 && i >= 20) {
-          var aSum20 = 0;
-          for (var ai = i - 20; ai < i; ai++) aSum20 += atr[ai];
-          var avgAtr20 = aSum20 / 20;
-          if (avgAtr20 > 0) {
-            var vrAtr = Math.max(0.70, Math.min(1.45, atr[i] / avgAtr20));
-            effMultI = Number((mult * (0.85 + 0.15 * vrAtr)).toFixed(4));
-          }
-        }
         var prevOut = (i > 0) ? out[i - 1] : null;
         out[i] = dsmEvalAdvStStep(
           c, (i > 0 ? bars[i - 1] : null), i,
@@ -366,7 +346,7 @@
           prevOut ? prevOut.fLo : 0,
           prevOut ? prevOut.consecG : 0,
           prevOut ? prevOut.consecR : 0,
-          atr[i], effMultI, srcKind, opts
+          atr[i], mult, srcKind, opts
         );
       }
 

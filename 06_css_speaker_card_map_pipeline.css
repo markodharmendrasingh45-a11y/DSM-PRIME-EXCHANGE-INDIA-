@@ -667,52 +667,7 @@ body.dev-tv .logo-show-card { width: min(740px, 84vw) !important; }
 .v79-bt-tbl td:first-child { text-align: left; color: #CBD5E1; font-weight: 700; }
 
 
-/* ================= v80 LIVE REPLAY INTELLIGENT SUPERTREND ARENA + ZERO-TERMIUS VPS UPDATER ================= */
-#rplIntelBtn.on {
-  border-color: #00E5FF !important;
-  background: rgba(0, 229, 255, 0.20) !important;
-  color: #7CE8FF !important;
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
-}
-.v80-rpl-arena {
-  background: radial-gradient(circle at 12% 10%, rgba(0, 229, 255, 0.13), rgba(3, 6, 14, 0.98) 65%);
-  border: 1.4px solid #00E5FF;
-  border-radius: 10px;
-  padding: 7px 8px;
-  margin-bottom: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.v80-rpl-hd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 10px;
-  font-weight: 900;
-  color: #00E5FF;
-}
-.v80-rpl-score {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-}
-.v80-rs-box {
-  background: #030712;
-  border: 1px solid #1E293B;
-  border-radius: 6px;
-  padding: 4px 3px;
-  text-align: center;
-}
-.v80-rs-box span { display: block; font-size: 7.4px; color: #94A3B8; font-weight: 700; }
-.v80-rs-box strong { font-size: 9.8px; color: #FFFFFF; font-weight: 900; }
-.v80-rpl-verdict {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  margin-top: 2px;
-}
+/* ================= v88 CLEAN PIPELINE BUTTONS ================= */
 .v80-btn-pass {
   height: 29px;
   border-radius: 7px;

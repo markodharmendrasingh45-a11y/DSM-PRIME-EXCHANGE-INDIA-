@@ -439,15 +439,6 @@
       st_source: 'hl2',
       st_atr_method: 'rma',
       st_ws_enabled: true,
-      st_adx_filter: false,
-      st_adx_min: 20,
-      st_mtf_tf: 'off',
-      st_adaptive: false,
-      st_vol_filter: false,
-      st_vol_mult: 1.1,
-      st_be_roi_pct: 0,
-      st_trail_roi_pct: 0,
-      st_loss_cooldown_bars: 0,
       auto_hide_top_bar: true,
       github_sync_enabled: false,
       github_repo: 'markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-',
@@ -485,15 +476,6 @@
       if (['hl2','close','hlc3','ohlc4'].indexOf(c.st_source) === -1) c.st_source = 'hl2';
       c.st_atr_method = (c.st_atr_method === 'sma') ? 'sma' : 'rma';
       c.st_ws_enabled = (c.st_ws_enabled !== false);
-      c.st_adx_filter = !!c.st_adx_filter;
-      c.st_adx_min = isFinite(Number(c.st_adx_min)) ? Math.max(5, Math.min(60, Number(c.st_adx_min))) : 20;
-      if (['off','15m','30m','1h','2h','4h','1d'].indexOf(String(c.st_mtf_tf || 'off')) === -1) c.st_mtf_tf = 'off';
-      c.st_adaptive = !!c.st_adaptive;
-      c.st_vol_filter = !!c.st_vol_filter;
-      c.st_vol_mult = isFinite(Number(c.st_vol_mult)) ? Math.max(0.5, Math.min(5, Number(c.st_vol_mult))) : 1.1;
-      c.st_be_roi_pct = isFinite(Number(c.st_be_roi_pct)) ? Math.max(0, Math.min(500, Number(c.st_be_roi_pct))) : 0;
-      c.st_trail_roi_pct = isFinite(Number(c.st_trail_roi_pct)) ? Math.max(0, Math.min(500, Number(c.st_trail_roi_pct))) : 0;
-      c.st_loss_cooldown_bars = isFinite(Number(c.st_loss_cooldown_bars)) ? Math.max(0, Math.min(20, Math.round(Number(c.st_loss_cooldown_bars)))) : 0;
       c.auto_hide_top_bar = (c.auto_hide_top_bar !== false);
       c.github_sync_enabled = !!c.github_sync_enabled;
       c.github_repo = String(c.github_repo || V74_MC_DEFAULT.github_repo).trim();
@@ -654,7 +636,7 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 87</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 88</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')

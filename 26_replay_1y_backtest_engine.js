@@ -1,4 +1,4 @@
-/* DSM PRIME v84 — 26: 1-साल रीप्ले 5-स्तरीय बुद्धिमान बैकटेस्ट सिम्युलेटर व लाइव स्ट्रीमर */
+/* DSM PRIME v84 — 26: 1-साल रीप्ले शुद्ध सुपरट्रेंड बैकटेस्ट सिम्युलेटर व लाइव स्ट्रीमर */
     /* ================= v65 UNIFIED DSMAUTOSP BANK + 2-SECTION REPLAY WINDOW (1-TAP 1Y BACKTEST 5-10s + MANUAL 1x-5000x · ONLY FUTURES FROM ₹500 · ALL 17 TFs · 5 RELOAD ROUNDS) ================= */
     var V65_UNIFIED_BANK_KEY = 'dsm_dsmautosp_unified_bank_v65';
     var V65_MAX_RELOAD_ROUNDS = 5; /* शुरुआती ₹500 के बाद अधिकतम 5 अतिरिक्त रीलोड राउंड (6वाँ बंद) */
@@ -379,103 +379,30 @@
         pos = null;
       }
 
-      /* v83: Wire FULL 5-Layer Intelligent SuperTrend into 1-Tap 1-Year Backtest when enabled! */
-      var v83UseIntelSim = !!(window.v80RplIntel && window.v80RplIntel.enabled);
-      var v83SimCfg = v83UseIntelSim ? Object.assign({}, window.v80RplIntel) : null;
-      var v83SimBlocked = 0, v83SimSavedFee = 0, v83SimSmartExits = 0, v83SimConsecLoss = 0, v83SimCoolLeft = 0;
-      var v83SimAdx = (v83UseIntelSim && v83SimCfg.adxOn && typeof window.v83BuildAdxSeries === 'function')
-        ? window.v83BuildAdxSeries(bars, 14) : null;
-      var v83SimMtfMap = (v83UseIntelSim && v83SimCfg.mtfTf && v83SimCfg.mtfTf !== 'off' && typeof window.v83BuildMtfDirMap === 'function')
-        ? window.v83BuildMtfDirMap(bars, v83SimCfg.mtfTf, _pS, _mS) : null;
-      var v83FeeRtPctSim = 0.0005 * 2 * 1.18 * lev * 100;
-
       for (var i = startIdx; i < bars.length; i++) {
         var b = bars[i];
         var cSt = stArr[i], pSt = stArr[i - 1];
         if (!cSt || !pSt) continue;
 
-        /* 1A. Layer 5 Smart Profit Guardian (Break-Even + Trailing SL) Intra-Candle Check */
-        if (v83UseIntelSim && pos && b.time > pos.entryTime && (Number(v83SimCfg.beRoi) > 0 || Number(v83SimCfg.trailRoi) > 0)) {
-          var isLSim = (pos.side === 'long');
-          var favPxS = isLSim ? b.high : b.low;
-          var advPxS = isLSim ? b.low : b.high;
-          var favRoiS = (isLSim ? ((favPxS - pos.entry) / pos.entry) : ((pos.entry - favPxS) / pos.entry)) * lev * 100;
-          var advRoiS = (isLSim ? ((advPxS - pos.entry) / pos.entry) : ((pos.entry - advPxS) / pos.entry)) * lev * 100;
-          pos.peakRoi = Math.max(Number(pos.peakRoi || 0), favRoiS);
-          var flR = (typeof pos.smartFloorRoi === 'number') ? pos.smartFloorRoi : null;
-          if (Number(v83SimCfg.beRoi) > 0 && pos.peakRoi >= Number(v83SimCfg.beRoi)) {
-            var beF = v83FeeRtPctSim + 1.0;
-            flR = (flR === null) ? beF : Math.max(flR, beF);
-          }
-          if (Number(v83SimCfg.trailRoi) > 0 && pos.peakRoi >= Math.max(Number(v83SimCfg.beRoi), Number(v83SimCfg.trailRoi)) + 5) {
-            var trF = pos.peakRoi - Number(v83SimCfg.trailRoi);
-            flR = (flR === null) ? trF : Math.max(flR, trF);
-          }
-          if (flR !== null) {
-            pos.smartFloorRoi = flR;
-            if (advRoiS <= flR) {
-              var slMv = flR / (lev * 100);
-              var exSmart = Number((isLSim ? pos.entry * (1 + slMv) : pos.entry * (1 - slMv)).toFixed(dec));
-              var prevWinsS = wins;
-              closePosSim(exSmart, b.time, flR > v83FeeRtPctSim + 2 ? 'ट्रेलिंग SL' : 'ब्रेक-ईवन SL');
-              v83SimSmartExits++;
-              if (wins > prevWinsS) v83SimConsecLoss = 0; else { v83SimConsecLoss++; if (Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars)); }
-            }
-          }
-        }
-
-        /* 1B. 25% Spike SL Intra-Candle Check */
+        /* 1. 25% Spike SL Intra-Candle Check */
         if (pos && b.time > pos.entryTime) {
           var hitSpk = (pos.side === 'long') ? (b.low <= pos.spikeSl) : (b.high >= pos.spikeSl);
           if (hitSpk) {
             lockedDir = pos.side;
             closePosSim(pos.spikeSl, b.time, 'SPIKE');
-            v83SimConsecLoss++;
-            if (v83UseIntelSim && Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars));
           }
         }
 
-        if (v83SimCoolLeft > 0) v83SimCoolLeft--;
-
-        /* 2. Strict SuperTrend Close Crossover Flip */
+        /* 2. Strict Pure SuperTrend Close Crossover Flip */
         var flip = null;
         if (pSt.dir === -1 && cSt.dir === 1) flip = 'long';
         else if (pSt.dir === 1 && cSt.dir === -1) flip = 'short';
 
         if (flip) {
           if (lockedDir && lockedDir !== flip) lockedDir = null;
-          if (pos && pos.side !== flip) {
-            var prevWFlip = wins;
-            closePosSim(b.close, b.time, 'FLIP');
-            if (wins > prevWFlip) v83SimConsecLoss = 0;
-            else {
-              v83SimConsecLoss++;
-              if (v83UseIntelSim && Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars));
-            }
-          }
+          if (pos && pos.side !== flip) closePosSim(b.close, b.time, 'FLIP');
 
-          /* 2B. Layers 2-4 + Cooldown Intelligent Entry Filter in 1-Tap Backtest */
-          var allowSimEntry = true;
-          if (v83UseIntelSim && !pos && lockedDir !== flip && !stoppedOut) {
-            if (v83SimCoolLeft > 0) allowSimEntry = false;
-            if (allowSimEntry && v83SimAdx && v83SimAdx[i] < Number(v83SimCfg.adxMin || 20)) allowSimEntry = false;
-            if (allowSimEntry && v83SimMtfMap && typeof window.v83GetMtfFromMap === 'function') {
-              var mDirS = window.v83GetMtfFromMap(v83SimMtfMap, b.time, v83SimCfg.mtfTf);
-              var wantDS = (flip === 'long') ? 1 : -1;
-              if (mDirS !== 0 && mDirS !== wantDS) allowSimEntry = false;
-            }
-            if (allowSimEntry && v83SimCfg.volOn && i >= 20) {
-              var vSm = 0; for (var vj = i - 20; vj < i; vj++) vSm += Number(bars[vj].volume || 0);
-              var vAv = vSm / 20;
-              if (vAv > 0 && (Number(b.volume || 0) / vAv) < Number(v83SimCfg.volMult || 1.1)) allowSimEntry = false;
-            }
-            if (!allowSimEntry) {
-              v83SimBlocked++;
-              v83SimSavedFee += fund * lev * 0.0005 * 2 * 1.18;
-            }
-          }
-
-          if (allowSimEntry && !pos && lockedDir !== flip && !stoppedOut) {
+          if (!pos && lockedDir !== flip && !stoppedOut) {
             var ord = rbCalcRealDeltaOrder(fund, b.close, lev, symObj, false);
             if (!ord || ord.lots < 1) {
               /* v70: 1-Tap Backtest strictly respects BOTH Panel Switches (reloadOnZero + reloadBankFirst) & Max 5 Rounds! */
@@ -506,12 +433,7 @@
         };
       }
       if (pos) closePosSim(bars[bars.length - 1].close, bars[bars.length - 1].time, 'END');
-      if (v83UseIntelSim && window.v80RplIntel) {
-        window.v80RplIntel.blockedCount = v83SimBlocked;
-        window.v80RplIntel.savedFeeInr = Number(v83SimSavedFee.toFixed(1));
-        window.v80RplIntel.smartSlExits = v83SimSmartExits;
-        window.v80RplIntel.lastReason = '✅ 1-साल बैकटेस्ट पूरा: ' + v83SimBlocked + ' झूठे फ्लिप रोके · ₹' + Math.round(v83SimSavedFee) + ' फीस-जीएसटी बची · ' + v83SimSmartExits + ' स्मार्ट SL एग्जिट';
-      }
+
 
       var finalWorth = fund + bank;
       var netTotalPnl = finalWorth - pocket;
@@ -723,7 +645,6 @@
       }
       dsmautospRpl.fundInr = Math.max(0, Number((dsmautospRpl.fundInr + netInr).toFixed(2)));
       if (netInr >= 0) dsmautospRpl.wins++; else dsmautospRpl.losses++;
-      if (typeof window.v80OnReplayTradeClosed === 'function') window.v80OnReplayTradeClosed(netInr, exitTime, reasonTxt);
 
       /* 100% Net Profit -> 50% Unified DSMAUTOSP BANK + 50% Compounding */
       var bankTake = 0;
@@ -756,19 +677,10 @@
 
       if (dsmautospRpl.pos && curBar.time > dsmautospRpl.pos.entryTime) {
         var rp = dsmautospRpl.pos;
-        /* v80 Live Replay Layer 5: Smart Break-Even & Trailing SL intrabar check */
-        if (typeof window.v80CheckReplaySmartSl === 'function') {
-          var smartHit = window.v80CheckReplaySmartSl(rp, curBar, lev, dec);
-          if (smartHit) {
-            dsmautospCloseReplayPos(smartHit.exitPx, curBar.time, smartHit.reason);
-          }
-        }
-        if (dsmautospRpl.pos) {
-          var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
-          if (hitSpike) {
-            dsmautospRpl.lockedDirAfterSpike = rp.side;
-            dsmautospCloseReplayPos(rp.spikeSl, curBar.time, '25% स्पाइक SL');
-          }
+        var hitSpike = (rp.side === 'long') ? (curBar.low <= rp.spikeSl) : (curBar.high >= rp.spikeSl);
+        if (hitSpike) {
+          dsmautospRpl.lockedDirAfterSpike = rp.side;
+          dsmautospCloseReplayPos(rp.spikeSl, curBar.time, '25% स्पाइक SL');
         }
       }
 
@@ -796,13 +708,8 @@
         if (dsmautospRpl.pos && dsmautospRpl.pos.side !== flipSide) {
           dsmautospCloseReplayPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
         }
-        /* v80 Live Replay Layers 2-4 + Cooldown: Check Intelligent SuperTrend Shield BEFORE opening new entry! */
-        var v80AllowEntry = true;
-        if (!dsmautospRpl.pos && typeof window.v80EvalReplayIntelFilter === 'function') {
-          v80AllowEntry = window.v80EvalReplayIntelFilter(candles, closedIdx, flipSide, entryPx, lev, sObj);
-        }
         /* REPLAY: ONLY FUTURES EVEN ON ₹500! Auto-reload ₹500 up to STRICT 5 ADDITIONAL ROUNDS if 1 lot doesn't fit */
-        if (v80AllowEntry && !dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
+        if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
           var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
           if ((!ord || ord.lots < 1) && dsmautospRpl.reloadOnZero && dsmautospRpl.reloadsUsed < V65_MAX_RELOAD_ROUNDS) {
             dsmautospRpl.reloadsUsed++;
@@ -900,9 +807,6 @@
           ctx.fillStyle = oPnl >= 0 ? '#000000' : '#FFFFFF';
           ctx.fillText(oTag, otx + 6, oeY + 3);
         }
-      }
-      if (isRpl && typeof window.v80DrawReplayIntelOverlay === 'function') {
-        window.v80DrawReplayIntelOverlay(ctx, b, activePos);
       }
       ctx.restore();
     };
@@ -1082,7 +986,6 @@
       }
 
       container.innerHTML =
-        (typeof window.v80RenderReplayIntelCard === 'function' ? window.v80RenderReplayIntelCard() : '') +
         '<div class="v69-top-row-2">' +
           '<button class="v69-btn-green" onclick="toggleReplayAutoBotRun(event)">⚡ ST क्लोज़ BUY ↔ SELL फ्लिप</button>' +
           '<button class="v69-btn-dark" onclick="toggleDsmBankDrawer(event)">🏦 DSMAUTOSP बैंक खोलें</button>' +
@@ -1349,13 +1252,14 @@
           var bpSz = Number(bp0.size || 0);
           if (bpSym === symId && bpSz !== 0) {
             var bpEnt = Number(bp0.entry_price || livePx);
-            var bpUpnlUsd = Number(bp0.unrealized_pnl || 0);
+            var bpIsLong = bp0.side ? (String(bp0.side).toLowerCase() === 'long') : (bp0.signed_size != null ? Number(bp0.signed_size) > 0 : (bpSz > 0));
+            var bpUpnlUsd = Number(bp0.unrealized_pnl_usd != null ? bp0.unrealized_pnl_usd : (bp0.unrealized_pnl || 0));
             var bpUpnlInr = Number((bpUpnlUsd * usdRate).toFixed(1));
             var bpMarginUsd = Math.max(0.01, Number(bp0.margin || 1));
             return {
               symId: symId,
-              isLong: bpSz > 0,
-              sideLabel: '🔗 REAL ' + (bpSz > 0 ? 'LONG' : 'SHORT'),
+              isLong: bpIsLong,
+              sideLabel: '🔗 REAL ' + (bpIsLong ? 'LONG' : 'SHORT'),
               entry: bpEnt,
               pnlUsd: Number(bpUpnlUsd.toFixed(2)),
               pnlInr: bpUpnlInr,

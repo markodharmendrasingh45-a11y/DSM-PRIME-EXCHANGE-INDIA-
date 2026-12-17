@@ -55,57 +55,20 @@
       } catch (e) {}
     };
 
-    /* Sync Floating Replay Strip UI whenever Replay Intel mode toggles */
-    window.v81SyncReplayFloatingStrip = function() {
-      var on = !!(window.v80RplIntel && window.v80RplIntel.enabled);
-      var tag = document.getElementById("v81RisModeTag");
-      var btn = document.getElementById("v81RisTogBtn");
-      if (tag) {
-        tag.className = "v81-ris-tag" + (on ? " intel-on" : "");
-        tag.textContent = on ? "🧠 रीप्ले: बुद्धिमान (5 कवच)" : "⚡ रीप्ले: सादा ST";
-      }
-      if (btn) {
-        btn.classList.toggle("on", on);
-        btn.textContent = on ? "🧠 कवच: चालू" : "🧠 बुद्धिमान कवच";
-      }
-    };
-    var _origV80Tog = window.v80ToggleReplayIntelQuick;
-    window.v80ToggleReplayIntelQuick = function(ev) {
-      if (typeof _origV80Tog === "function") _origV80Tog(ev);
-      window.v81SyncReplayFloatingStrip();
-    };
-    var _origV80Disq = window.v80DisqualifyReplayIntel;
-    window.v80DisqualifyReplayIntel = function(ev) {
-      if (typeof _origV80Disq === "function") _origV80Disq(ev);
-      window.v81SyncReplayFloatingStrip();
-    };
-
-    /* STAGE 1 -> STAGE 2: Promote Tested Replay Strategy to Demo Auto-Bot */
+    /* STAGE 1 -> STAGE 2: Promote Pure SuperTrend Period/Mult from Replay to Demo Auto-Bot */
     window.v81PromoteReplayToAutobot = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var r = window.v80RplIntel || {};
       var snap = {
-        useIntel: !!r.enabled,
-        adxOn: !!r.adxOn,
-        adxMin: Number(r.adxMin || 20),
-        mtfTf: String(r.mtfTf || "off"),
-        adaptive: !!r.adaptive,
-        volOn: !!r.volOn,
-        volMult: Number(r.volMult || 1.1),
-        beRoi: Number(r.beRoi || 0),
-        trailRoi: Number(r.trailRoi || 0),
-        cooldownBars: Number(r.cooldownBars || 0),
-        stPeriod: (typeof st100State !== "undefined" && st100State.period) ? Number(st100State.period) : 10,
-        stMult: (typeof st100State !== "undefined" && isFinite(Number(st100State.multiplier))) ? Number(st100State.multiplier) : 2.1
+        stPeriod: (typeof st100State !== "undefined" && st100State.period) ? Number(st100State.period) : 1,
+        stMult: (typeof st100State !== "undefined" && isFinite(Number(st100State.multiplier))) ? Number(st100State.multiplier) : 1.0
       };
       window.v81Pipeline.autobotPromoted = true;
       window.v81Pipeline.autobotCfg = snap;
       window.v81Pipeline.lastPromotedAt = new Date().toLocaleTimeString("hi-IN");
       v81SavePipe();
-      if (window.v80RplIntel) window.v80RplIntel.verdictStatus = "✅ चरण 2 (ऑटो बॉट) में भेजा गया";
       if (typeof renderReplayBotPanel === "function") renderReplayBotPanel();
       if (typeof window.showSmartToast === "function") {
-        window.showSmartToast("✅ चरण 1 → 2: सेटअप डेमो ऑटो-बॉट में भेज दिया गया (लाइव डेल्टा अछूता)");
+        window.showSmartToast("✅ चरण 1 → 2: शुद्ध सुपरट्रेंड (" + snap.stPeriod + "," + snap.stMult + ") डेमो ऑटो-बॉट में भेजा गया");
       }
     };
 
@@ -113,10 +76,8 @@
     window.v81PromoteAutobotToManualFinal = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var cfg = window.v81Pipeline.autobotCfg || {
-        useIntel: false, adxOn: false, adxMin: 20, mtfTf: "off", adaptive: false, volOn: false, volMult: 1.1,
-        beRoi: 0, trailRoi: 0, cooldownBars: 0,
-        stPeriod: (typeof st100State !== "undefined" && st100State.period) ? Number(st100State.period) : 10,
-        stMult: (typeof st100State !== "undefined" && isFinite(Number(st100State.multiplier))) ? Number(st100State.multiplier) : 2.1
+        stPeriod: (typeof st100State !== "undefined" && st100State.period) ? Number(st100State.period) : 1,
+        stMult: (typeof st100State !== "undefined" && isFinite(Number(st100State.multiplier))) ? Number(st100State.multiplier) : 1.0
       };
       window.v81Pipeline.manualFinalQueued = true;
       window.v81Pipeline.manualFinalCfg = cfg;
@@ -124,11 +85,11 @@
       v81SavePipe();
       if (typeof renderAutoTradePanel === "function") renderAutoTradePanel();
       if (typeof window.showSmartToast === "function") {
-        window.showSmartToast("✅ चरण 2 → 3: सेटअप मैनुअल फाइनल स्वीकृति के लिए तैयार है");
+        window.showSmartToast("✅ चरण 2 → 3: शुद्ध सुपरट्रेंड सेटअप मैनुअल फाइनल स्वीकृति के लिए तैयार है");
       }
     };
 
-    /* STAGE 3 -> STAGE 4: Finalize Directly to Delta Exchange India LIVE Mumbai VPS (Tested or Direct!) */
+    /* STAGE 3 -> STAGE 4: Finalize Pure SuperTrend Flip Directly to Delta Exchange India LIVE Mumbai VPS */
     window.v81FinalizeToDeltaLive = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (typeof window.dsmMasterCfg !== "object") return;
@@ -137,22 +98,13 @@
         window.dsmMasterCfg.st_period = Number(src.stPeriod || window.dsmMasterCfg.st_period || 1);
         window.dsmMasterCfg.st_mult = Number(src.stMult !== undefined ? src.stMult : (window.dsmMasterCfg.st_mult || 1.0));
         window.dsmMasterCfg.st_ws_enabled = true;
-        window.dsmMasterCfg.st_adx_filter = !!(src.useIntel && src.adxOn);
-        window.dsmMasterCfg.st_adx_min = Number(src.adxMin || 20);
-        window.dsmMasterCfg.st_mtf_tf = (src.useIntel && src.mtfTf) ? String(src.mtfTf) : "off";
-        window.dsmMasterCfg.st_adaptive = !!(src.useIntel && src.adaptive);
-        window.dsmMasterCfg.st_vol_filter = !!(src.useIntel && src.volOn);
-        window.dsmMasterCfg.st_vol_mult = Number(src.volMult || 1.1);
-        window.dsmMasterCfg.st_be_roi_pct = src.useIntel ? Number(src.beRoi || 0) : 0;
-        window.dsmMasterCfg.st_trail_roi_pct = src.useIntel ? Number(src.trailRoi || 0) : 0;
-        window.dsmMasterCfg.st_loss_cooldown_bars = src.useIntel ? Math.round(Number(src.cooldownBars || 0)) : 0;
       }
       window.v81Pipeline.manualFinalQueued = false;
       v81SavePipe();
       if (typeof window.v74SaveMasterConfigAll === "function") window.v74SaveMasterConfigAll(ev);
       if (typeof renderBrokerPanel === "function") renderBrokerPanel();
       if (typeof window.showSmartToast === "function") {
-        window.showSmartToast("🚀 फाइनल स्वीकृति पूरी — डेल्टा एक्सचेंज इंडिया 24x7 लाइव वीपीएस पर लागू!");
+        window.showSmartToast("🚀 फाइनल स्वीकृति पूरी — शुद्ध सुपरट्रेंड फ्लिप लाइव वीपीएस पर लागू!");
       }
     };
 
@@ -162,139 +114,13 @@
       window.v81Pipeline.autobotCfg = null;
       v81SavePipe();
       if (typeof renderAutoTradePanel === "function") renderAutoTradePanel();
-      if (typeof window.showSmartToast === "function") window.showSmartToast("⚡ डेमो ऑटो-बॉट वापस सादे सुपरट्रेंड फ्लिप पर");
-    };
-
-    /* v83 Shared 5-Layer Mathematical Helpers (Used identically by Replay 1Y Backtest, Live Replay & Stage 2 Demo Auto-Bot!) */
-    window.v83BuildAdxSeries = function(bars, period) {
-      var n = (bars && bars.length) || 0;
-      var out = new Array(n);
-      for (var z = 0; z < n; z++) out[z] = 0;
-      if (n < 3) return out;
-      var p = Math.max(2, Number(period) || 14);
-      var atrS = 0, pS = 0, mS = 0, adx = 0, dxSum = 0;
-      for (var i = 1; i < n; i++) {
-        var h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
-        var ph = bars[i - 1].high, pl = bars[i - 1].low;
-        var tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
-        var up = h - ph, dn = pl - l;
-        var pdm = (up > dn && up > 0) ? up : 0;
-        var mdm = (dn > up && dn > 0) ? dn : 0;
-        if (i <= p) { atrS += tr; pS += pdm; mS += mdm; }
-        else { atrS = atrS - (atrS / p) + tr; pS = pS - (pS / p) + pdm; mS = mS - (mS / p) + mdm; }
-        var dx = 0;
-        if (atrS > 0) {
-          var pdi = 100 * (pS / atrS), mdi = 100 * (mS / atrS);
-          if (pdi + mdi > 0) dx = 100 * Math.abs(pdi - mdi) / (pdi + mdi);
-        }
-        if (i < p * 2) { dxSum += dx; adx = dx; }
-        else if (i === p * 2) { adx = dxSum / p; }
-        else { adx = (adx * (p - 1) + dx) / p; }
-        out[i] = Number(adx.toFixed(1));
-      }
-      return out;
-    };
-
-    window.v83BuildMtfDirMap = function(bars, mtfTf, period, mult) {
-      var tfMap = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
-      var mSec = tfMap[mtfTf] || 0;
-      if (!mSec || !bars || bars.length < 30 || typeof computeSupertrend100_1 !== "function") return null;
-      var agg = {}, keys = [];
-      for (var i = 0; i < bars.length; i++) {
-        var b = bars[i], bk = Math.floor(b.time / mSec) * mSec;
-        if (!agg[bk]) { agg[bk] = { time: bk, open: b.open, high: b.high, low: b.low, close: b.close }; keys.push(bk); }
-        else {
-          var a = agg[bk];
-          if (b.high > a.high) a.high = b.high;
-          if (b.low < a.low) a.low = b.low;
-          a.close = b.close;
-        }
-      }
-      if (keys.length < 10) return null;
-      keys.sort(function(x, y) { return x - y; });
-      var mBars = keys.map(function(k) { return agg[k]; });
-      var stM = computeSupertrend100_1(mBars, "MTF", period || 10, mult !== undefined ? mult : 2.1);
-      if (!stM || stM.length !== mBars.length) return null;
-      var dirMap = {};
-      for (var j = 0; j < mBars.length; j++) dirMap[mBars[j].time + mSec] = stM[j].dir || 0;
-      return dirMap;
-    };
-
-    window.v83GetMtfFromMap = function(dirMap, barTime, mtfTf) {
-      var tfMap = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
-      var mSec = tfMap[mtfTf] || 0;
-      if (!dirMap || !mSec) return 0;
-      var bk = Math.floor(barTime / mSec) * mSec;
-      return dirMap[bk] || 0;
-    };
-
-    /* Stage 2 Full 5-Layer Runtime Filter Check for Demo Auto-Bot (ADX + MTF + Volume + Cooldown) */
-    window.v81CheckAutobotPromotedFilter = function(sig, symId) {
-      var p = window.v81Pipeline;
-      if (!p || !p.autobotPromoted || !p.autobotCfg || !p.autobotCfg.useIntel) return true;
-      var c = p.autobotCfg;
-      if (typeof candles === "undefined" || !candles || candles.length < 30) return true;
-      var idx = candles.length - 2;
-      var bar = candles[idx];
-      if (!bar) return true;
-      if (c.adxOn) {
-        var adxArr = window.v83BuildAdxSeries(candles.slice(Math.max(0, idx - 80), idx + 1), 14);
-        var curAdx = adxArr.length ? adxArr[adxArr.length - 1] : 25;
-        if (curAdx < Number(c.adxMin || 20)) {
-          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: साइडवेज़ बाज़ार (ADX " + curAdx + " < " + c.adxMin + ") पर एंट्री रोकी";
-          return false;
-        }
-      }
-      if (c.mtfTf && c.mtfTf !== "off") {
-        var mMap = window.v83BuildMtfDirMap(candles, c.mtfTf, c.stPeriod || 10, c.stMult !== undefined ? c.stMult : 2.1);
-        var mDir = window.v83GetMtfFromMap(mMap, bar.time, c.mtfTf);
-        var wantD = (sig && sig.side === "long") ? 1 : -1;
-        if (mDir !== 0 && mDir !== wantD) {
-          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: बड़ा टाइमफ्रेम (" + c.mtfTf + ") विपरीत दिशा में";
-          return false;
-        }
-      }
-      if (c.volOn && idx >= 20) {
-        var vs = 0; for (var i = idx - 20; i < idx; i++) vs += Number(candles[i].volume || 0);
-        var av = vs / 20;
-        if (av > 0 && (Number(bar.volume || 0) / av) < Number(c.volMult || 1.1)) {
-          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: कम वॉल्यूम पर झूठी एंट्री रोकी गई";
-          return false;
-        }
-      }
-      return true;
-    };
-
-    /* Stage 2 Intrabar Smart Profit Guardian (Break-Even + Trailing SL) for Demo Auto-Bot */
-    window.v83CheckAutobotSmartSl = function(fp, livePx) {
-      var p = window.v81Pipeline;
-      if (!p || !p.autobotPromoted || !p.autobotCfg || !p.autobotCfg.useIntel || !fp || !livePx) return null;
-      var c = p.autobotCfg;
-      if (Number(c.beRoi || 0) <= 0 && Number(c.trailRoi || 0) <= 0) return null;
-      var entry = Number(fp.entry || 0);
-      var lev = Math.max(1, Number(fp.leverage || 25));
-      if (entry <= 0) return null;
-      var isLong = (fp.side === "long");
-      var curRoi = (isLong ? ((livePx - entry) / entry) : ((entry - livePx) / entry)) * lev * 100;
-      fp.peakRoi = Math.max(Number(fp.peakRoi || 0), curRoi);
-      var feeBuf = 0.0005 * 2 * 1.18 * lev * 100 + 1.0;
-      var fl = (typeof fp.smartFloorRoi === "number") ? fp.smartFloorRoi : null;
-      if (Number(c.beRoi) > 0 && fp.peakRoi >= Number(c.beRoi)) fl = (fl === null) ? feeBuf : Math.max(fl, feeBuf);
-      if (Number(c.trailRoi) > 0 && fp.peakRoi >= Math.max(Number(c.beRoi), Number(c.trailRoi)) + 5) {
-        fl = (fl === null) ? (fp.peakRoi - Number(c.trailRoi)) : Math.max(fl, fp.peakRoi - Number(c.trailRoi));
-      }
-      if (fl === null) return null;
-      fp.smartFloorRoi = fl;
-      if (curRoi <= fl) {
-        return { exitPx: livePx, reason: fl > feeBuf + 2 ? "🛡️ ऑटो स्मार्ट ट्रेलिंग SL" : "🛡️ ऑटो ब्रेक-ईवन SL" };
-      }
-      return null;
+      if (typeof window.showSmartToast === "function") window.showSmartToast("⚡ डेमो ऑटो-बॉट शुद्ध सुपरट्रेंड फ्लिप पर रीसेट");
     };
 
     /* Stage 2 Card inside Left Auto-Bot Panel (Shows BOTH Real Mumbai VPS Live Strip + Independent ₹500 Demo Auto-Bot!) */
     window.v81RenderAutobotStageCard = function() {
       var p = window.v81Pipeline;
-      var hasProm = !!(p.autobotPromoted && p.autobotCfg && p.autobotCfg.useIntel);
+      var hasProm = !!(p.autobotPromoted && p.autobotCfg);
       var cntAb = (typeof dsmautosp !== "undefined" && dsmautosp && Array.isArray(dsmautosp.closedHistory)) ? dsmautosp.closedHistory.length : 0;
       var vpsConn = !!(typeof brokerState !== "undefined" && brokerState && brokerState.connected);
       var vpsCoin = (window.dsmMasterCfg && window.dsmMasterCfg.coin) || "ETH";
@@ -307,7 +133,7 @@
         + '</div>'
         + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:9.6px;font-weight:900;color:#00FFAA;">'
         + '  <span>⚡ चरण 2: स्वतंत्र डेमो ऑटो-बॉट (₹500 अभ्यास)</span>'
-        + '  <span style="color:#FFE047;font-size:8.4px;">' + (hasProm ? '🧠 रीप्ले पास 5-कवच' : 'सादा ST फ्लिप') + '</span>'
+        + '  <span style="color:#FFE047;font-size:8.4px;">' + (hasProm ? '⚡ शुद्ध ST फ्लिप' : 'सादा ST फ्लिप') + '</span>'
         + '</div>'
         + '<div class="v81-pipe-steps">'
         + '  <div class="v81-pstep done">1. रीप्ले लैब</div>'
@@ -333,7 +159,7 @@
       var hasQueued = !!(p && p.manualFinalQueued && p.manualFinalCfg);
 
       return '<div class="bk-card" style="border-color:#00E5FF;margin-top:6px;">'
-        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ अल्ट्रा-फास्ट वेबसॉकेट गति व 4-चरण स्वीकृति (v84)</span><span style="font-size:8.4px;color:#00FFAA;">24x7 शुद्ध फ्लिप</span></div>'
+        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ अल्ट्रा-फास्ट वेबसॉकेट गति व 4-चरण स्वीकृति (v88)</span><span style="font-size:8.4px;color:#00FFAA;">24x7 शुद्ध फ्लिप</span></div>'
         + '<div class="v79-tel-strip">'
         + '  <div class="v79-tel-cell"><span>वेबसॉकेट गति</span><strong style="color:' + (wsOn ? '#00FFAA' : '#FFE047') + ';">' + wsTxt + '</strong></div>'
         + '  <div class="v79-tel-cell"><span>ऑर्डर रफ़्तार</span><strong>' + execTxt + '</strong></div>'
@@ -351,7 +177,7 @@
         + '</div>'
         + (hasQueued
             ? '<div style="font-size:8.8px;color:#FFE047;background:#040812;border:1px solid rgba(255,224,71,0.45);border-radius:6px;padding:5px 7px;margin-bottom:5px;">✅ चरण 3 (मैनुअल) से एक सेटअप लाइव स्वीकृति के लिए तैयार है।<br><button type="button" class="v80-btn-pass" style="width:100%;margin-top:5px;" onclick="v81FinalizeToDeltaLive(event)">🚀 डेल्टा एक्सचेंज इंडिया लाइव पर फाइनल करें</button></div>'
-            : '<div style="font-size:8.5px;color:#94A3B8;margin-bottom:5px;">बुद्धिमान सुपरट्रेंड व नई रणनीतियाँ पहले केवल <strong>रीप्ले चार्ट</strong> में परखी जाएँगी — आपका 24x7 लाइव अफसर शुद्ध सुपरट्रेंड फ्लिप पर सुरक्षित चल रहा है।</div>'
+            : '<div style="font-size:8.5px;color:#94A3B8;margin-bottom:5px;">आपका 24x7 लाइव अफसर <strong>100% शुद्ध सुपरट्रेंड (1,1) क्लोज़ फ्लिप (एंट्री व एग्ज़िट)</strong> पर बिना किसी अतिरिक्त फ़िल्टर के चल रहा है।</div>'
           )
         + '<div class="mc-grid-2">'
         + '  <button type="button" class="bk-btn" style="height:28px;font-size:9px;" onclick="closeBrokerPanel();dsmSwitchProfile(\'replay\',event);">🔬 रीप्ले प्रयोगशाला खोलें</button>'
@@ -519,12 +345,12 @@
           + v81RenderTradeList(abRows, "अभी डेमो ऑटो-बॉट में कोई बंद ट्रेड नहीं है — लाइव डेल्टा चार्ट पर अगला सुपरट्रेंड फ्लिप होते ही यहाँ दर्ज होगा।");
       } else if (v81HistTab === "replay") {
         var sr = calcStats(rplRows);
-        var blk = (window.v80RplIntel && window.v80RplIntel.blockedCount) || 0;
+        var rBal = (typeof dsmautospRpl !== 'undefined' && dsmautospRpl) ? Math.round(dsmautospRpl.fundInr || 500) : 500;
         bodyHtml =
           '<div class="v81-hkpi-row">'
           + '  <div class="v81-hkpi"><span>रीप्ले ट्रेड</span><strong>' + sr.cnt + '</strong></div>'
           + '  <div class="v81-hkpi"><span>जीत प्रतिशत</span><strong style="color:#00E5FF;">' + sr.winPct + '%</strong></div>'
-          + '  <div class="v81-hkpi"><span>रोके झूठे फ्लिप</span><strong style="color:#FFE047;">' + blk + '</strong></div>'
+          + '  <div class="v81-hkpi"><span>रीप्ले फंड</span><strong style="color:#FFE047;">₹' + rBal + '</strong></div>'
           + '  <div class="v81-hkpi"><span>शुद्ध P&amp;L</span><strong style="color:' + (sr.net >= 0 ? '#00FFAA' : '#FF4D6A') + ';">' + (sr.net >= 0 ? '+' : '') + v81Inr(sr.net) + '</strong></div>'
           + '</div>'
           + v81RenderTradeList(rplRows, "अभी रीप्ले मोड में कोई बंद ट्रेड नहीं है — रीप्ले 1Y चलाते ही हर ट्रेड यहाँ स्थायी रूप से सेव होगा।");
@@ -572,6 +398,5 @@
 
     setTimeout(function() {
       window.v81LoadReplayHistory();
-      window.v81SyncReplayFloatingStrip();
     }, 400);
   })();

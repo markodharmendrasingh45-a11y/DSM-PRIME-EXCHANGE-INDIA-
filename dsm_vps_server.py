@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 86
+DSM_VPS_VERSION = 88
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1418,15 +1418,6 @@ MASTER_CONFIG_DEFAULT = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "st_adx_filter": False,
-    "st_adx_min": 20.0,
-    "st_mtf_tf": "off",
-    "st_adaptive": False,
-    "st_vol_filter": False,
-    "st_vol_mult": 1.1,
-    "st_be_roi_pct": 0.0,
-    "st_trail_roi_pct": 0.0,
-    "st_loss_cooldown_bars": 0,
     "auto_hide_top_bar": True,
     "github_sync_enabled": False,
     "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
@@ -1511,31 +1502,6 @@ def sanitize_master_config(raw):
     am = str(cfg.get("st_atr_method", "rma")).lower()
     cfg["st_atr_method"] = "sma" if am == "sma" else "rma"
     cfg["st_ws_enabled"] = bool(cfg.get("st_ws_enabled", True))
-    cfg["st_adx_filter"] = bool(cfg.get("st_adx_filter", False))
-    try:
-        cfg["st_adx_min"] = round(max(5.0, min(60.0, float(cfg.get("st_adx_min", 20.0)))), 1)
-    except Exception:
-        cfg["st_adx_min"] = 20.0
-    mtf = str(cfg.get("st_mtf_tf", "off")).strip()
-    cfg["st_mtf_tf"] = mtf if mtf in ("off", "15m", "30m", "1h", "2h", "4h", "1d") else "off"
-    cfg["st_adaptive"] = bool(cfg.get("st_adaptive", False))
-    cfg["st_vol_filter"] = bool(cfg.get("st_vol_filter", False))
-    try:
-        cfg["st_vol_mult"] = round(max(0.5, min(5.0, float(cfg.get("st_vol_mult", 1.1)))), 2)
-    except Exception:
-        cfg["st_vol_mult"] = 1.1
-    try:
-        cfg["st_be_roi_pct"] = round(max(0.0, min(500.0, float(cfg.get("st_be_roi_pct", 0.0)))), 1)
-    except Exception:
-        cfg["st_be_roi_pct"] = 0.0
-    try:
-        cfg["st_trail_roi_pct"] = round(max(0.0, min(500.0, float(cfg.get("st_trail_roi_pct", 0.0)))), 1)
-    except Exception:
-        cfg["st_trail_roi_pct"] = 0.0
-    try:
-        cfg["st_loss_cooldown_bars"] = max(0, min(20, int(round(float(cfg.get("st_loss_cooldown_bars", 0))))))
-    except Exception:
-        cfg["st_loss_cooldown_bars"] = 0
     cfg["auto_hide_top_bar"] = bool(cfg.get("auto_hide_top_bar", True))
     cfg["github_sync_enabled"] = bool(cfg.get("github_sync_enabled", False))
     cfg["github_repo"] = str(cfg.get("github_repo") or MASTER_CONFIG_DEFAULT["github_repo"]).strip()
@@ -1594,15 +1560,6 @@ def apply_master_config_to_runtime(cfg):
     DSMAUTOSP_VPS_STATE["st_source"] = cfg["st_source"]
     DSMAUTOSP_VPS_STATE["st_atr_method"] = cfg["st_atr_method"]
     DSMAUTOSP_VPS_STATE["st_ws_enabled"] = cfg["st_ws_enabled"]
-    DSMAUTOSP_VPS_STATE["st_adx_filter"] = cfg["st_adx_filter"]
-    DSMAUTOSP_VPS_STATE["st_adx_min"] = cfg["st_adx_min"]
-    DSMAUTOSP_VPS_STATE["st_mtf_tf"] = cfg["st_mtf_tf"]
-    DSMAUTOSP_VPS_STATE["st_adaptive"] = cfg["st_adaptive"]
-    DSMAUTOSP_VPS_STATE["st_vol_filter"] = cfg["st_vol_filter"]
-    DSMAUTOSP_VPS_STATE["st_vol_mult"] = cfg["st_vol_mult"]
-    DSMAUTOSP_VPS_STATE["st_be_roi_pct"] = cfg["st_be_roi_pct"]
-    DSMAUTOSP_VPS_STATE["st_trail_roi_pct"] = cfg["st_trail_roi_pct"]
-    DSMAUTOSP_VPS_STATE["st_loss_cooldown_bars"] = cfg["st_loss_cooldown_bars"]
     DSMAUTOSP_VPS_STATE["config"] = cfg
 
 
@@ -1808,18 +1765,12 @@ def delta_live_get_state():
             "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
             "ws_latency_ms": int(DSMAUTOSP_VPS_STATE.get("ws_latency_ms") or 0),
             "last_exec_ms": int(DSMAUTOSP_VPS_STATE.get("last_exec_ms") or 0),
-            "last_adx": float(DSMAUTOSP_VPS_STATE.get("last_adx") or 0.0),
-            "last_vol_ratio": float(DSMAUTOSP_VPS_STATE.get("last_vol_ratio") or 1.0),
-            "last_mtf_dir": int(DSMAUTOSP_VPS_STATE.get("last_mtf_dir") or 0),
-            "last_filter_status": DSMAUTOSP_VPS_STATE.get("last_filter_status", "तैयार"),
         },
         "master_config": cfg,
         "gh_token_saved": bool(sec.get("github_token")),
-                "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
-                "ws_latency_ms": int(DSMAUTOSP_VPS_STATE.get("ws_latency_ms") or 0),
-                "last_exec_ms": int(DSMAUTOSP_VPS_STATE.get("last_exec_ms") or 0),
-                "last_adx": float(DSMAUTOSP_VPS_STATE.get("last_adx") or 0.0),
-                "last_filter_status": DSMAUTOSP_VPS_STATE.get("last_filter_status", ""),
+        "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
+        "ws_latency_ms": int(DSMAUTOSP_VPS_STATE.get("ws_latency_ms") or 0),
+        "last_exec_ms": int(DSMAUTOSP_VPS_STATE.get("last_exec_ms") or 0),
     }
 
 
@@ -1959,22 +1910,13 @@ DSMAUTOSP_VPS_STATE = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "st_adx_filter": False,
-    "st_adx_min": 20.0,
-    "st_mtf_tf": "off",
-    "st_adaptive": False,
-    "st_vol_filter": False,
-    "st_vol_mult": 1.1,
-    "st_be_roi_pct": 0.0,
-    "st_trail_roi_pct": 0.0,
-    "st_loss_cooldown_bars": 0,
     "config": dict(MASTER_CONFIG_DEFAULT),
     "last_sig_key": "",
     "owned_syms": set(),
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v86 अल्ट्रा-फास्ट बुद्धिमान इंजन तैयार",
+    "last_note": "DSMAUTOSP v88 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -1984,20 +1926,12 @@ DSMAUTOSP_VPS_STATE = {
     "ws_tf": "10m",
     "ws_live_price": 0.0,
     "last_exec_ms": 0,
-    "last_adx": 0.0,
-    "last_vol_ratio": 1.0,
-    "last_mtf_dir": 0,
-    "last_eff_mult": 2.1,
-    "last_filter_status": "तैयार",
-    "consec_losses": 0,
-    "cooldown_until_bar_ts": 0,
-    "active_trade_meta": {},  # {sym: {side, entry, peak_px, be_done, last_sl_px}}
+    "active_trade_meta": {},
 }
 
 _DSM_WS_WAKE_EVENT = _dsm_threading.Event()
 _DSM_WS_BARS_LOCK = _dsm_threading.Lock()
 _DSM_WS_BARS_CACHE = {"key": "", "bars": []}
-_DSM_MTF_CACHE = {"key": "", "dir": 0, "ts": 0}
 
 
 def _dsm_aggregate_bars_tf(raw_bars, tf_sec):
@@ -2345,51 +2279,8 @@ def _dsm_bar_src_val(b, src_kind="hl2"):
     return (b["high"] + b["low"]) * 0.5
 
 
-def _dsm_calc_adx_series(bars, period=14):
-    n = len(bars)
-    if n < 3:
-        return [0.0] * n
-    p = max(2, int(period))
-    tr = [0.0] * n
-    pdm = [0.0] * n
-    mdm = [0.0] * n
-    for i in range(1, n):
-        h, l, pc = bars[i]["high"], bars[i]["low"], bars[i - 1]["close"]
-        ph, pl = bars[i - 1]["high"], bars[i - 1]["low"]
-        tr[i] = max(h - l, abs(h - pc), abs(l - pc))
-        up = h - ph
-        dn = pl - l
-        pdm[i] = up if (up > dn and up > 0) else 0.0
-        mdm[i] = dn if (dn > up and dn > 0) else 0.0
-    atr_s = [0.0] * n
-    p_s = [0.0] * n
-    m_s = [0.0] * n
-    dx = [0.0] * n
-    adx = [0.0] * n
-    for i in range(1, n):
-        if i <= p:
-            atr_s[i] = atr_s[i - 1] + tr[i]
-            p_s[i] = p_s[i - 1] + pdm[i]
-            m_s[i] = m_s[i - 1] + mdm[i]
-        else:
-            atr_s[i] = atr_s[i - 1] - (atr_s[i - 1] / p) + tr[i]
-            p_s[i] = p_s[i - 1] - (p_s[i - 1] / p) + pdm[i]
-            m_s[i] = m_s[i - 1] - (m_s[i - 1] / p) + mdm[i]
-        if atr_s[i] > 0:
-            pdi = 100.0 * (p_s[i] / atr_s[i])
-            mdi = 100.0 * (m_s[i] / atr_s[i])
-            denom = pdi + mdi
-            dx[i] = 100.0 * abs(pdi - mdi) / denom if denom > 0 else 0.0
-        if i == p * 2:
-            adx[i] = sum(dx[p:i + 1]) / float(p)
-        elif i > p * 2:
-            adx[i] = (adx[i - 1] * (p - 1) + dx[i]) / float(p)
-        else:
-            adx[i] = dx[i]
-    return adx
-
-
-def _dsm_compute_st_arrays(closed_bars, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma", adaptive=False):
+def _dsm_compute_st_arrays(closed_bars, period=1, mult=1.0, engine="classic", source="hl2", atr_method="rma"):
+    """100% Pure SuperTrend Calculation (Zero ADX/MTF/Adaptive/Volume filters)."""
     period = max(1, min(500, int(period)))
     mult = max(0.0, min(50.0, float(mult)))
     n = len(closed_bars)
@@ -2417,21 +2308,13 @@ def _dsm_compute_st_arrays(closed_bars, period=10, mult=2.1, engine="classic", s
                 atr = (atr * (period - 1) + trs[i]) / float(period)
                 atrs.append(atr)
 
-    upper, lower, direction, eff_mults = [], [], [], []
+    upper, lower, direction = [], [], []
     use_adv = (engine == "engulfing_adv")
     for i in range(n):
         b = closed_bars[i]
         src_v = _dsm_bar_src_val(b, source)
-        cur_m = mult
-        if adaptive and mult > 0 and i >= 20:
-            avg_atr = sum(atrs[i - 20:i]) / 20.0
-            if avg_atr > 0:
-                vol_ratio = max(0.70, min(1.45, atrs[i] / avg_atr))
-                # High volatility expands band slightly to avoid fake stopouts; calm market tightens slightly
-                cur_m = round(mult * (0.85 + 0.15 * vol_ratio), 4)
-        eff_mults.append(cur_m)
-        bu = src_v + cur_m * atrs[i]
-        bl = src_v - cur_m * atrs[i]
+        bu = src_v + mult * atrs[i]
+        bl = src_v - mult * atrs[i]
         if i == 0:
             fu, fl, d = bu, bl, 1
         else:
@@ -2461,298 +2344,29 @@ def _dsm_compute_st_arrays(closed_bars, period=10, mult=2.1, engine="classic", s
         upper.append(fu)
         lower.append(fl)
         direction.append(d)
-    return {"upper": upper, "lower": lower, "direction": direction, "atrs": atrs, "eff_mults": eff_mults}
+    return {"upper": upper, "lower": lower, "direction": direction}
 
 
-def _dsm_get_mtf_direction(fut_sym, mtf_tf, period, mult, engine, source, atr_method, now_s):
-    if not mtf_tf or mtf_tf == "off" or mtf_tf not in TF_SECONDS_MAP:
-        return 0
-    tf_sec = TF_SECONDS_MAP[mtf_tf]
-    ckey = f"{fut_sym}_{mtf_tf}_{period}_{mult}_{now_s // tf_sec}"
-    if _DSM_MTF_CACHE["key"] == ckey and _DSM_MTF_CACHE["dir"] != 0:
-        return _DSM_MTF_CACHE["dir"]
-    try:
-        lookback = max(90, int(period) + 35)
-        c_url = f"{DELTA_BASE}/v2/history/candles?resolution={mtf_tf}&symbol={fut_sym}&start={now_s - tf_sec * lookback}&end={now_s + tf_sec}"
-        rows = http_get_json(c_url, timeout=8).get("result", []) or []
-        bars = sorted(
-            [{"time": int(x["time"]), "open": float(x["open"]), "high": float(x["high"]), "low": float(x["low"]), "close": float(x["close"])} for x in rows],
-            key=lambda b: b["time"],
-        )
-        closed = [b for b in bars if (int(b["time"]) + tf_sec) <= now_s]
-        st = _dsm_compute_st_arrays(closed, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=False)
-        if st and st["direction"]:
-            d = int(st["direction"][-1])
-            _DSM_MTF_CACHE["key"] = ckey
-            _DSM_MTF_CACHE["dir"] = d
-            _DSM_MTF_CACHE["ts"] = now_s
-            return d
-    except Exception:
-        pass
-    return _DSM_MTF_CACHE["dir"] if _DSM_MTF_CACHE["key"].startswith(f"{fut_sym}_{mtf_tf}_") else 0
-
-
-def _dsm_calc_supertrend_flip(bars, tf_sec=300, now_s=None, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma", adaptive=False):
+def _dsm_calc_supertrend_flip(bars, tf_sec=600, now_s=None, period=1, mult=1.0, engine="classic", source="hl2", atr_method="rma"):
+    """100% Pure SuperTrend Close Flip EN-EX detector (every single flip executes cleanly!)."""
     if not bars:
         return None
     if now_s is not None and tf_sec > 0:
         closed_bars = [b for b in bars if (int(b["time"]) + int(tf_sec)) <= int(now_s)]
     else:
         closed_bars = bars[:-1] if len(bars) > 1 else bars
-    st = _dsm_compute_st_arrays(closed_bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=adaptive)
+    st = _dsm_compute_st_arrays(closed_bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method)
     if not st:
         return None
     direction = st["direction"]
     c_idx = len(closed_bars) - 1
     if c_idx < 1:
         return None
-    adx_arr = _dsm_calc_adx_series(closed_bars, period=14)
-    cur_adx = round(float(adx_arr[c_idx]), 2)
-    vols = [float(b.get("volume") or 0.0) for b in closed_bars[max(0, c_idx - 20):c_idx]]
-    avg_vol = (sum(vols) / float(len(vols))) if vols else 0.0
-    cur_vol = float(closed_bars[c_idx].get("volume") or 0.0)
-    vol_ratio = round(cur_vol / avg_vol, 2) if avg_vol > 0 else 1.0
-
-    DSMAUTOSP_VPS_STATE["last_adx"] = cur_adx
-    DSMAUTOSP_VPS_STATE["last_vol_ratio"] = vol_ratio
-    DSMAUTOSP_VPS_STATE["last_eff_mult"] = st["eff_mults"][c_idx]
-
     if direction[c_idx - 1] == -1 and direction[c_idx] == 1:
-        return {
-            "side": "long", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"],
-            "st_val": st["lower"][c_idx], "adx": cur_adx, "vol_ratio": vol_ratio, "eff_mult": st["eff_mults"][c_idx],
-        }
+        return {"side": "long", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"], "st_val": st["lower"][c_idx]}
     if direction[c_idx - 1] == 1 and direction[c_idx] == -1:
-        return {
-            "side": "short", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"],
-            "st_val": st["upper"][c_idx], "adx": cur_adx, "vol_ratio": vol_ratio, "eff_mult": st["eff_mults"][c_idx],
-        }
+        return {"side": "short", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"], "st_val": st["upper"][c_idx]}
     return None
-
-
-def _dsm_run_st_backtest(symbol="ETHUSD", tf="5m", days=30, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma",
-                         leverage=25, adx_filter=True, adx_min=20.0, mtf_tf="15m", adaptive=True, vol_filter=True, vol_mult=1.1,
-                         be_roi_pct=25.0, trail_roi_pct=15.0, cooldown_bars=2):
-    """Real Delta Exchange India historical candle comparison: Classic SuperTrend vs Intelligent SuperTrend (with exact 0.05%×2×1.18 GST)."""
-    sym = "ETHUSD" if "ETH" in str(symbol or "ETH").upper() else "BTCUSD"
-    tf_s = str(tf or "5m")
-    tf_sec = TF_SECONDS_MAP.get(tf_s, 300)
-    days_i = max(7, min(90, int(days or 30)))
-    lev = max(1, min(100, int(leverage or 25)))
-    now_s = int(time.time())
-    start_s = now_s - days_i * 86400
-
-    # Fetch candles in chunks of 1800 bars max per request (aggregate 5m -> 10m for 10m TF!)
-    api_res = "5m" if tf_s == "10m" else tf_s
-    api_sec = 300 if tf_s == "10m" else tf_sec
-    chunk_sec = api_sec * 1600
-    all_map = {}
-    cur = start_s
-    while cur < now_s:
-        en = min(now_s, cur + chunk_sec)
-        url = f"{DELTA_BASE}/v2/history/candles?resolution={api_res}&symbol={sym}&start={cur}&end={en}"
-        try:
-            rows = http_get_json(url, timeout=12).get("result", []) or []
-            for x in rows:
-                t = int(x["time"])
-                all_map[t] = {
-                    "time": t, "open": float(x["open"]), "high": float(x["high"]),
-                    "low": float(x["low"]), "close": float(x["close"]), "volume": float(x.get("volume") or 0.0),
-                }
-        except Exception:
-            pass
-        cur = en + api_sec
-        time.sleep(0.08)
-
-    raw_bt = [all_map[k] for k in sorted(all_map.keys())]
-    bars = _dsm_aggregate_bars_tf(raw_bt, 600) if tf_s == "10m" else raw_bt
-    if len(bars) < max(35, int(period) + 20):
-        return {"ok": False, "error": "बैकटेस्ट के लिए पर्याप्त ऐतिहासिक कैंडल नहीं मिलीं"}
-
-    # Optional MTF direction map by bar timestamp
-    mtf_dirs = {}
-    if mtf_tf and mtf_tf != "off" and mtf_tf in TF_SECONDS_MAP and TF_SECONDS_MAP[mtf_tf] > tf_sec:
-        m_sec = TF_SECONDS_MAP[mtf_tf]
-        # Aggregate directly from bars -> zero extra API calls & 100% aligned!
-        agg = {}
-        for b in bars:
-            bk = (b["time"] // m_sec) * m_sec
-            if bk not in agg:
-                agg[bk] = {"time": bk, "open": b["open"], "high": b["high"], "low": b["low"], "close": b["close"], "volume": b["volume"]}
-            else:
-                a = agg[bk]
-                if b["high"] > a["high"]: a["high"] = b["high"]
-                if b["low"] < a["low"]: a["low"] = b["low"]
-                a["close"] = b["close"]
-                a["volume"] += b["volume"]
-        m_bars = [agg[k] for k in sorted(agg.keys())]
-        m_st = _dsm_compute_st_arrays(m_bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=False)
-        if m_st:
-            for idx_m, mb in enumerate(m_bars):
-                # Completed higher TF bar direction applies to subsequent lower-TF bars
-                mtf_dirs[mb["time"] + m_sec] = m_st["direction"][idx_m]
-
-    def _get_mtf_at(t_sec):
-        if not mtf_dirs or mtf_tf == "off":
-            return 0
-        m_sec = TF_SECONDS_MAP[mtf_tf]
-        bk = (t_sec // m_sec) * m_sec
-        return mtf_dirs.get(bk, 0)
-
-    def _simulate(is_intelligent):
-        st = _dsm_compute_st_arrays(
-            bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method,
-            adaptive=(adaptive if is_intelligent else False),
-        )
-        dirs = st["direction"]
-        adx_s = _dsm_calc_adx_series(bars, period=14) if is_intelligent else [100.0] * len(bars)
-        fee_rt_pct = 0.0005 * 2.0 * (1.0 + GST_RATE) * lev * 100.0  # Exact round-trip taker fee + 18% GST in ROI %
-
-        pos_side = 0  # 1 long, -1 short, 0 flat
-        entry_px = 0.0
-        peak_roi = 0.0
-        sl_roi = None  # Protected ROI floor from Break-Even / Trailing
-        consec_loss = 0
-        cool_left = 0
-
-        trades = 0
-        wins = 0
-        gross_roi = 0.0
-        fees_roi = 0.0
-        net_roi = 0.0
-        eq = 100.0
-        peak_eq = 100.0
-        max_dd = 0.0
-
-        def _close_pos(exit_px):
-            nonlocal pos_side, entry_px, peak_roi, sl_roi, consec_loss, cool_left, trades, wins, gross_roi, fees_roi, net_roi, eq, peak_eq, max_dd
-            if pos_side == 0 or entry_px <= 0:
-                return
-            raw_move = ((exit_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - exit_px) / entry_px)
-            g_r = max(-100.0, raw_move * lev * 100.0)
-            n_r = g_r - fee_rt_pct
-            trades += 1
-            gross_roi += g_r
-            fees_roi += fee_rt_pct
-            net_roi += n_r
-            if n_r > 0:
-                wins += 1
-                consec_loss = 0
-            else:
-                consec_loss += 1
-                if is_intelligent and cooldown_bars > 0 and consec_loss >= 2:
-                    cool_left = int(cooldown_bars)
-            eq += n_r * 0.1  # Track equity curve at 10% position sizing for realistic drawdown
-            if eq > peak_eq:
-                peak_eq = eq
-            dd = ((peak_eq - eq) / max(1.0, peak_eq)) * 100.0
-            if dd > max_dd:
-                max_dd = dd
-            pos_side = 0
-            entry_px = 0.0
-            peak_roi = 0.0
-            sl_roi = None
-
-        for i in range(21, len(bars)):
-            b = bars[i]
-            # 1. Check Smart Profit Guardian (Break-Even + Trailing SL) intrabar when in position
-            if is_intelligent and pos_side != 0 and entry_px > 0 and (be_roi_pct > 0 or trail_roi_pct > 0):
-                fav_px = b["high"] if pos_side == 1 else b["low"]
-                adv_px = b["low"] if pos_side == 1 else b["high"]
-                fav_roi = (((fav_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - fav_px) / entry_px)) * lev * 100.0
-                adv_roi = (((adv_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - adv_px) / entry_px)) * lev * 100.0
-                if fav_roi > peak_roi:
-                    peak_roi = fav_roi
-                if be_roi_pct > 0 and peak_roi >= be_roi_pct:
-                    be_floor = fee_rt_pct + 1.0  # Pure profit break-even above fee+GST
-                    sl_roi = max(sl_roi, be_floor) if sl_roi is not None else be_floor
-                if trail_roi_pct > 0 and peak_roi >= max(be_roi_pct, trail_roi_pct) + 5.0:
-                    tr_floor = peak_roi - trail_roi_pct
-                    sl_roi = max(sl_roi, tr_floor) if sl_roi is not None else tr_floor
-                if sl_roi is not None and adv_roi <= sl_roi:
-                    # Exit at protected SL level
-                    sl_move = sl_roi / (lev * 100.0)
-                    ex_px = entry_px * (1.0 + sl_move) if pos_side == 1 else entry_px * (1.0 - sl_move)
-                    _close_pos(ex_px)
-                    continue
-
-            if cool_left > 0:
-                cool_left -= 1
-
-            # 2. Check SuperTrend flip on closed candle
-            prev_d, cur_d = dirs[i - 1], dirs[i]
-            if prev_d == cur_d:
-                continue
-
-            # Always exit opposite open trade on flip
-            if pos_side != 0 and pos_side != cur_d:
-                _close_pos(b["close"])
-
-            # Check Intelligent entry filters before opening new trade
-            allow = True
-            if is_intelligent:
-                if cool_left > 0:
-                    allow = False
-                if allow and adx_filter and adx_s[i] < adx_min:
-                    allow = False
-                if allow and mtf_tf != "off":
-                    md = _get_mtf_at(b["time"])
-                    if md != 0 and md != cur_d:
-                        allow = False
-                if allow and vol_filter:
-                    vs = [bars[j]["volume"] for j in range(i - 20, i)]
-                    av = sum(vs) / 20.0 if vs else 0.0
-                    if av > 0 and (b["volume"] / av) < vol_mult:
-                        allow = False
-
-            if allow and pos_side == 0:
-                pos_side = cur_d
-                entry_px = b["close"]
-                peak_roi = 0.0
-                sl_roi = None
-
-        if pos_side != 0:
-            _close_pos(bars[-1]["close"])
-
-        return {
-            "trades": trades,
-            "wins": wins,
-            "win_rate": round((wins / trades * 100.0), 1) if trades else 0.0,
-            "gross_roi_pct": round(gross_roi, 1),
-            "fees_gst_pct": round(fees_roi, 1),
-            "net_roi_pct": round(net_roi, 1),
-            "max_dd_pct": round(max_dd, 1),
-        }
-
-    cls_res = _simulate(False)
-    int_res = _simulate(True)
-    trades_saved = cls_res["trades"] - int_res["trades"]
-    fees_saved = round(cls_res["fees_gst_pct"] - int_res["fees_gst_pct"], 1)
-    net_gain = round(int_res["net_roi_pct"] - cls_res["net_roi_pct"], 1)
-
-    if net_gain > 0:
-        verdict = f"✅ बुद्धिमान सुपरट्रेंड बेहतर रहा (+{net_gain}% अधिक शुद्ध रिटर्न · {trades_saved} झूठे ट्रेड व {fees_saved}% फीस-जीएसटी बची)"
-    elif fees_saved > 0 and abs(net_gain) <= 15:
-        verdict = f"⚖️ लगभग बराबर परिणाम, पर {trades_saved} कम ट्रेड और {fees_saved}% फीस-जीएसटी की सीधी बचत"
-    else:
-        verdict = f"ℹ️ इस अवधि ({days_i} दिन) में सादा सुपरट्रेंड आगे रहा — फ़िल्टर मान थोड़ा हल्का करके फिर जाँचें"
-
-    return {
-        "ok": True,
-        "symbol": sym,
-        "tf": tf_s,
-        "days": days_i,
-        "bars_tested": len(bars),
-        "period": period,
-        "mult": mult,
-        "leverage": lev,
-        "classic": cls_res,
-        "intelligent": int_res,
-        "trades_saved": trades_saved,
-        "fees_saved_pct": fees_saved,
-        "net_diff_pct": net_gain,
-        "verdict": verdict,
-    }
 
 
 def _dsm_vps_get_live_inr(ak, sk):
@@ -2805,64 +2419,6 @@ def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd):
     return best
 
 
-def _dsm_run_profit_guardian(ak, sk, fut_sym):
-    """Layer 5: Smart Profit Guardian — Break-Even Shift & Smooth Trailing SL on Live Futures."""
-    be_roi = float(DSMAUTOSP_VPS_STATE.get("st_be_roi_pct") or 0.0)
-    tr_roi = float(DSMAUTOSP_VPS_STATE.get("st_trail_roi_pct") or 0.0)
-    if be_roi <= 0 and tr_roi <= 0:
-        return
-    live_px = float(DSMAUTOSP_VPS_STATE.get("ws_live_price") or 0.0)
-    meta = DSMAUTOSP_VPS_STATE["active_trade_meta"].get(fut_sym)
-    if not meta or live_px <= 0:
-        return
-    side = meta.get("side")
-    entry = float(meta.get("entry") or 0.0)
-    lev = max(1, int(meta.get("lev") or DSMAUTOSP_VPS_STATE.get("leverage", 25)))
-    sz = max(1, int(meta.get("size") or 1))
-    if entry <= 0:
-        return
-    raw_move = ((live_px - entry) / entry) if side == "long" else ((entry - live_px) / entry)
-    cur_roi = raw_move * lev * 100.0
-    peak_roi = max(float(meta.get("peak_roi") or 0.0), cur_roi)
-    meta["peak_roi"] = peak_roi
-
-    fee_buf_roi = 0.0005 * 2.0 * (1.0 + GST_RATE) * lev * 100.0 + 1.2
-    want_sl_roi = None
-    if be_roi > 0 and peak_roi >= be_roi:
-        want_sl_roi = fee_buf_roi
-    if tr_roi > 0 and peak_roi >= max(be_roi, tr_roi) + 5.0:
-        tr_floor = peak_roi - tr_roi
-        want_sl_roi = max(want_sl_roi, tr_floor) if want_sl_roi is not None else tr_floor
-    if want_sl_roi is None:
-        return
-
-    sl_move = want_sl_roi / (lev * 100.0)
-    new_sl = round(entry * (1.0 + sl_move) if side == "long" else entry * (1.0 - sl_move), 2)
-    prev_sl = meta.get("last_sl_px")
-    # Only update on Delta if SL meaningfully improved by >= 0.15% price
-    improved = (prev_sl is None) or (side == "long" and new_sl > prev_sl * 1.0015) or (side == "short" and new_sl < prev_sl * 0.9985)
-    if not improved:
-        return
-    try:
-        pid = delta_get_product_id(fut_sym)
-        if not pid:
-            return
-        _dsm_cancel_symbol_open_orders(ak, sk, fut_sym)
-        delta_signed_request(ak, sk, "POST", "/v2/orders", {
-            "product_id": pid,
-            "size": sz,
-            "side": "sell" if side == "long" else "buy",
-            "order_type": "market_order",
-            "stop_order_type": "stop_loss_order",
-            "stop_price": str(new_sl),
-            "reduce_only": True,
-        })
-        meta["last_sl_px"] = new_sl
-        DSMAUTOSP_VPS_STATE["last_note"] = f"🛡️ मुनाफा रक्षक सक्रिय: {fut_sym} SL सुरक्षित ₹{new_sl} (शिखर +{round(peak_roi,1)}%)"
-    except Exception:
-        pass
-
-
 def dsmautosp_vps_worker_loop():
     DSMAUTOSP_VPS_STATE["running"] = True
     while True:
@@ -2890,9 +2446,6 @@ def dsmautosp_vps_worker_loop():
             trade_mode = DSMAUTOSP_VPS_STATE["trade_mode"]
             fut_sym = "ETHUSD" if coin == "ETH" else "BTCUSD"
             now_s = int(time.time())
-
-            # Run Layer 5 Smart Profit Guardian on live WS tick!
-            _dsm_run_profit_guardian(ak, sk, fut_sym)
 
             # Optional 5:22-5:32 PM IST Force-Exit for Options
             if DSMAUTOSP_VPS_STATE.get("opt_expiry_guard", True):
@@ -2931,7 +2484,6 @@ def dsmautosp_vps_worker_loop():
                 engine=DSMAUTOSP_VPS_STATE["st_signal_engine"],
                 source=DSMAUTOSP_VPS_STATE["st_source"],
                 atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
-                adaptive=bool(DSMAUTOSP_VPS_STATE.get("st_adaptive", False)),
             )
             if not sig:
                 continue
@@ -2953,17 +2505,7 @@ def dsmautosp_vps_worker_loop():
                 if psym == fut_sym:
                     if (sz > 0 and sig["side"] == "short") or (sz < 0 and sig["side"] == "long"):
                         syms_to_close.add(psym)
-                        # Track consecutive loss for optional cooldown
-                        ep = float(p.get("entry_price") or 0)
-                        if ep > 0:
-                            is_win = (sz > 0 and sig["close"] > ep) or (sz < 0 and sig["close"] < ep)
-                            if is_win:
-                                DSMAUTOSP_VPS_STATE["consec_losses"] = 0
-                            else:
-                                DSMAUTOSP_VPS_STATE["consec_losses"] = int(DSMAUTOSP_VPS_STATE.get("consec_losses") or 0) + 1
-                                cd_bars = int(DSMAUTOSP_VPS_STATE.get("st_loss_cooldown_bars") or 0)
-                                if cd_bars > 0 and DSMAUTOSP_VPS_STATE["consec_losses"] >= 2:
-                                    DSMAUTOSP_VPS_STATE["cooldown_until_bar_ts"] = int(sig["time"]) + cd_bars * tf_sec
+
                     elif (sz > 0 and sig["side"] == "long") or (sz < 0 and sig["side"] == "short"):
                         already_same_fut = True
                 elif psym in DSMAUTOSP_VPS_STATE["owned_syms"]:
@@ -2977,41 +2519,6 @@ def dsmautosp_vps_worker_loop():
                     DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None)
                 except Exception:
                     pass
-
-            # Layers 2, 3, 4 & 5C: Intelligent Entry Filters (Always allow EXIT above; only filter NEW ENTRY!)
-            filter_blocks = []
-            if int(sig["time"]) < int(DSMAUTOSP_VPS_STATE.get("cooldown_until_bar_ts") or 0):
-                filter_blocks.append("लगातार नुकसान कूलडाउन")
-            if DSMAUTOSP_VPS_STATE.get("st_adx_filter", False):
-                min_adx = float(DSMAUTOSP_VPS_STATE.get("st_adx_min") or 20.0)
-                if float(sig.get("adx") or 0.0) < min_adx:
-                    filter_blocks.append(f"साइडवेज़ कवच (ADX {sig.get('adx')} < {min_adx})")
-            mtf_tf = str(DSMAUTOSP_VPS_STATE.get("st_mtf_tf") or "off")
-            if mtf_tf != "off":
-                m_dir = _dsm_get_mtf_direction(
-                    fut_sym, mtf_tf, DSMAUTOSP_VPS_STATE["st_period"], DSMAUTOSP_VPS_STATE["st_mult"],
-                    DSMAUTOSP_VPS_STATE["st_signal_engine"], DSMAUTOSP_VPS_STATE["st_source"],
-                    DSMAUTOSP_VPS_STATE["st_atr_method"], now_s,
-                )
-                DSMAUTOSP_VPS_STATE["last_mtf_dir"] = m_dir
-                want_d = 1 if sig["side"] == "long" else -1
-                if m_dir != 0 and m_dir != want_d:
-                    filter_blocks.append(f"बड़ा टाइमफ्रेम ({mtf_tf}) विपरीत")
-            if DSMAUTOSP_VPS_STATE.get("st_vol_filter", False):
-                min_vr = float(DSMAUTOSP_VPS_STATE.get("st_vol_mult") or 1.1)
-                if float(sig.get("vol_ratio") or 1.0) < min_vr:
-                    filter_blocks.append(f"कम वॉल्यूम ({sig.get('vol_ratio')}x < {min_vr}x)")
-
-            if filter_blocks:
-                msg_blk = "🛡️ बुद्धिमान कवच ने झूठी एंट्री रोकी: " + " · ".join(filter_blocks)
-                DSMAUTOSP_VPS_STATE["last_filter_status"] = msg_blk
-                DSMAUTOSP_VPS_STATE["last_note"] = msg_blk
-                DSMAUTOSP_VPS_STATE["last_exec_ms"] = max(1, int((time.time() - t_exec0) * 1000))
-                if syms_to_close:
-                    _dsm_trigger_fast_history_sync()
-                continue
-
-            DSMAUTOSP_VPS_STATE["last_filter_status"] = f"✅ सभी कवच पास (ADX {sig.get('adx')} · वॉल्यूम {sig.get('vol_ratio')}x)"
 
             bal_inr = _dsm_vps_get_live_inr(ak, sk)
             if DSMAUTOSP_VPS_STATE.get("bank_alert_enabled", True):
@@ -3098,7 +2605,7 @@ def dsmautosp_vps_worker_loop():
                         exec_ms = max(1, int((time.time() - t_exec0) * 1000))
                         DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
                         src_tag = "WS⚡" if ws_fresh else "REST"
-                        notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{sig.get('eff_mult')}·{sl_txt})")
+                        notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{DSMAUTOSP_VPS_STATE['st_mult']}·{sl_txt})")
             if notes:
                 DSMAUTOSP_VPS_STATE["last_note"] = " | ".join(notes)
                 _dsm_save_worker_runtime_state()
@@ -3123,7 +2630,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/86", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/88", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3417,12 +2924,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v86",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v88",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 86),
+                "app_version": ver.get("version", 88),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3489,7 +2996,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v86",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v88",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3510,35 +3017,6 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 "state": dict(DSM_VPS_UPDATER_STATE),
                 "backups": _dsm_list_vps_backups(),
             })
-            return
-
-        if parsed.path == "/api/st-backtest":
-            try:
-                cfg = load_master_config()
-                sym = (qs.get("symbol", ["ETHUSD" if cfg["coin"] == "ETH" else "BTCUSD"])[0] or "ETHUSD").strip()
-                tf_b = (qs.get("tf", [cfg["tf"]])[0] or "5m").strip()
-                days_b = int(qs.get("days", ["30"])[0] or 30)
-                per_b = int(qs.get("period", [str(cfg["st_period"])])[0] or cfg["st_period"])
-                mul_b = float(qs.get("mult", [str(cfg["st_mult"])])[0] or cfg["st_mult"])
-                lev_b = int(qs.get("leverage", [str(cfg["leverage"])])[0] or cfg["leverage"])
-                adx_on = str(qs.get("adx_filter", ["1"])[0]).lower() not in ("0", "false", "off")
-                adx_m = float(qs.get("adx_min", [str(cfg["st_adx_min"])])[0] or 20.0)
-                mtf_b = (qs.get("mtf_tf", [cfg["st_mtf_tf"] if cfg["st_mtf_tf"] != "off" else "15m"])[0] or "15m").strip()
-                adp_on = str(qs.get("adaptive", ["1"])[0]).lower() not in ("0", "false", "off")
-                vol_on = str(qs.get("vol_filter", ["1"])[0]).lower() not in ("0", "false", "off")
-                vol_m = float(qs.get("vol_mult", [str(cfg["st_vol_mult"])])[0] or 1.1)
-                be_r = float(qs.get("be_roi", [str(cfg["st_be_roi_pct"] or 25.0)])[0] or 25.0)
-                tr_r = float(qs.get("trail_roi", [str(cfg["st_trail_roi_pct"] or 15.0)])[0] or 15.0)
-                cd_b = int(qs.get("cooldown", [str(cfg["st_loss_cooldown_bars"] or 2)])[0] or 2)
-                self.send_json(_dsm_run_st_backtest(
-                    symbol=sym, tf=tf_b, days=days_b, period=per_b, mult=mul_b,
-                    engine=cfg["st_signal_engine"], source=cfg["st_source"], atr_method=cfg["st_atr_method"],
-                    leverage=lev_b, adx_filter=adx_on, adx_min=adx_m, mtf_tf=mtf_b,
-                    adaptive=adp_on, vol_filter=vol_on, vol_mult=vol_m,
-                    be_roi_pct=be_r, trail_roi_pct=tr_r, cooldown_bars=cd_b,
-                ))
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
         if parsed.path == "/api/tax-report":
@@ -3778,7 +3256,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v86 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v88 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

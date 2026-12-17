@@ -398,11 +398,6 @@
       if (dsmautosp.futPos && dsmautosp.futPos.side === sig.side) return;
 
       var finishOpen = function() {
-        /* v81: Check Stage-2 Promoted Filter (if user promoted Intelligent SuperTrend from Replay -> Auto-Bot!) */
-        if (typeof window.v81CheckAutobotPromotedFilter === 'function' && !window.v81CheckAutobotPromotedFilter(sig, symId)) {
-          if (autoTradeOpen) renderAutoTradePanel();
-          return;
-        }
         var availFund = Math.max(0, Number(dsmautosp.futFundInr || 0));
         if (availFund < 45) {
           dsmautosp.futFundInr = 500;
@@ -587,24 +582,13 @@
 
       if (dsmautosp.futPos && isFinite(liveFutPx) && liveFutPx > 0) {
         var fp = dsmautosp.futPos;
-        if (typeof window.v83CheckAutobotSmartSl === 'function') {
-          var abSmart = window.v83CheckAutobotSmartSl(fp, liveFutPx);
-          if (abSmart) {
-            dsmautospCloseFuturesPos(abSmart.exitPx, abSmart.reason);
-            dsmautosp.statusNote = abSmart.reason + ' सक्रिय · मुनाफा सुरक्षित';
-            if (autoTradeOpen) renderAutoTradePanel();
-          }
-        }
-        if (dsmautosp.futPos) {
-          fp = dsmautosp.futPos;
-          var hitSpike = (fp.side === 'long') ? (liveFutPx <= fp.spikeSl) : (liveFutPx >= fp.spikeSl);
+        var hitSpike = (fp.side === 'long') ? (liveFutPx <= fp.spikeSl) : (liveFutPx >= fp.spikeSl);
         if (hitSpike) {
           dsmautosp.lockedDirAfterSpike = fp.side;
           dsmautospCloseFuturesPos(fp.spikeSl, '25% स्पाइक SL');
           dsmautosp.statusNote = '🛡️ बड़ा स्पाइक आया — 25% सुरक्षा SL से खाता बचाया गया (उल्टे फ्लिप की प्रतीक्षा)';
           showSmartToast('🛡️ DSMAUTOSP 25% स्पाइक सुरक्षा SL ट्रिगर — खाता सुरक्षित');
           if (autoTradeOpen) renderAutoTradePanel();
-          }
         }
       }
 
