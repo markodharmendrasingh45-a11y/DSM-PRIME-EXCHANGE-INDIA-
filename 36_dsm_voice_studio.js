@@ -13,12 +13,15 @@
   var V92_IDB_STORE = "clips";
 
   var V92_SLOTS = [
-    { id: "signal_buy",   name: "⚡ 10m बाय सिग्नल",           hint: "जैसे: 10 मिनट कैंडल बंद हुई, बाय सिग्नल आ गया है" },
-    { id: "signal_sell",  name: "🔻 10m सेल सिग्नल",           hint: "जैसे: 10 मिनट कैंडल बंद हुई, सेल सिग्नल आ गया है" },
-    { id: "trade_entry",  name: "🚀 नया ट्रेड एंट्री",          hint: "जैसे: डीएसएम ऑटो एस पी ने नया ट्रेड लगा दिया है" },
-    { id: "exit_profit",  name: "✅ मुनाफे में एग्ज़िट",        hint: "जैसे: बधाई हो, ट्रेड मुनाफे में बंद हुआ है" },
-    { id: "exit_loss",    name: "🛡️ नुकसान में एग्ज़िट",       hint: "जैसे: ट्रेड नियम के अनुसार बंद हो गया है" },
-    { id: "sample_clone", name: "🧬 आवाज़ क्लोनिंग नमूना (30-60s)", hint: "साफ़ शांत जगह में 30 से 60 सेकंड हिंदी बोलें" }
+    { id: "signal_buy",   name: "⚡ 10m बाय सिग्नल (₹0 मुफ़्त)",      hint: "जैसे: 10 मिनट कैंडल बंद हुई, बाय सिग्नल आ गया है" },
+    { id: "signal_sell",  name: "🔻 10m सेल सिग्नल (₹0 मुफ़्त)",      hint: "जैसे: 10 मिनट कैंडल बंद हुई, सेल सिग्नल आ गया है" },
+    { id: "trade_entry",  name: "🚀 नया ट्रेड एंट्री (₹0 मुफ़्त)",     hint: "जैसे: डीएसएम ऑटो एस पी ने नया ट्रेड लगा दिया है" },
+    { id: "exit_profit",  name: "✅ मुनाफे में एग्ज़िट (₹0 मुफ़्त)",   hint: "जैसे: बधाई हो, ट्रेड मुनाफे में बंद हुआ है" },
+    { id: "exit_loss",    name: "🛡️ नुकसान में एग्ज़िट (₹0 मुफ़्त)",  hint: "जैसे: ट्रेड नियम के अनुसार बंद हो गया है" },
+    { id: "target_hit",   name: "🏆 100% मुनाफा लक्ष्य (₹0 मुफ़्त)",   hint: "जैसे: शानदार, 100 प्रतिशत लाभ लक्ष्य पूरा हो गया है" },
+    { id: "welcome_app",  name: "👋 ऐप स्वागत संदेश (₹0 मुफ़्त)",     hint: "जैसे: स्वागत है धर्मेंद्र जी, डीएसएम प्राइम तैयार है" },
+    { id: "market_brief", name: "📢 निजी बाज़ार संदेश (₹0 मुफ़्त)",    hint: "कोई भी निजी रिमाइंडर या ट्रेडिंग नियम अपनी आवाज़ में" },
+    { id: "sample_clone", name: "🧬 क्लोनिंग नमूना (30-60s · वैकल्पिक)", hint: "केवल इलेवनलैब्स पेड क्लोनिंग के लिए 30-60 सेकंड हिंदी बोलें" }
   ];
 
   var v92State = {
@@ -32,6 +35,8 @@
     recChunks: [],
     vpsStatus: { edge_tts_ready: false, clone_key_saved: false, clone_voice_id: "", clone_voice_name: "", saved_clips: {}, cache_files: 0, cache_mb: 0 },
     localClips: {},
+    elVoices: [],
+    elLoadErr: "",
     memAudioCache: {},
     memAudioOrder: [],
     audioCtx: null,
@@ -619,6 +624,45 @@
     });
   };
 
+  window.v93LoadElevenVoices = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (typeof showSmartToast === "function") showSmartToast("🔄 इलेवनलैब्स से आवाज़ों की सूची लोड हो रही है...");
+    v92ApiJson("/api/voice/elevenlabs-voices", "GET").then(function(res) {
+      if (res && res.ok && Array.isArray(res.voices)) {
+        v92State.elVoices = res.voices;
+        v92State.elLoadErr = "";
+        v92RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("✅ इलेवनलैब्स की " + res.voices.length + " आवाज़ें लोड हो गईं — 1 टैप में चुनें!");
+      } else {
+        v92State.elLoadErr = (res && res.error) || "सूची लोड नहीं हुई";
+        v92RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("⚠ " + v92State.elLoadErr);
+      }
+    }).catch(function() {
+      v92State.elLoadErr = "मुंबई वीपीएस से संपर्क नहीं हुआ";
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") showSmartToast("⚠ मुंबई वीपीएस से संपर्क नहीं हुआ");
+    });
+  };
+
+  window.v93PickElevenVoice = function(vid, vname, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v92ApiJson("/api/voice/config", "POST", { clone_voice_id: vid, clone_voice_name: vname }).then(function(st) {
+      if (st && st.ok) v92State.vpsStatus = st;
+      v92State.cfg.engine = "clone";
+      v92SaveCfg();
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") showSmartToast("✅ चुनी गई आवाज़: " + vname + " — ऊपर 'सुनकर परखें' दबाएँ");
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ आवाज़ सेव नहीं हो सकी");
+    });
+  };
+
+  window.v93PickElevenVoiceEl = function(btn, ev) {
+    if (!btn) return;
+    window.v93PickElevenVoice(btn.getAttribute("data-vid") || "", btn.getAttribute("data-vname") || "", ev);
+  };
+
   window.v92RefreshStatus = function(notify, ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     v92ApiJson("/api/voice/status", "GET").then(function(st) {
@@ -671,7 +715,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 92</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 93</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -700,7 +744,7 @@
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-eng ' + (c.engine === "ai_male" ? "on" : "") + '" onclick="v92SetEngine(\'ai_male\',event)">👨 प्रीमियम एआई पुरुष<span class="v92-sub">मधुर · 100% मुफ़्त</span></button>'
       + '  <button type="button" class="v92-eng ' + (c.engine === "ai_female" ? "on" : "") + '" onclick="v92SetEngine(\'ai_female\',event)">👩 प्रीमियम एआई महिला<span class="v92-sub">स्वरा · 100% मुफ़्त</span></button>'
-      + '  <button type="button" class="v92-eng ' + (c.engine === "clone" ? "on" : "") + '" onclick="v92SetEngine(\'clone\',event)">🧬 मेरी आवाज़ क्लोन<span class="v92-sub">' + clReadyTxt + '</span></button>'
+      + '  <button type="button" class="v92-eng ' + (c.engine === "clone" ? "on" : "") + '" onclick="v92SetEngine(\'clone\',event)">🎙️ इलेवनलैब्स / क्लोन<span class="v92-sub">' + clReadyTxt + '</span></button>'
       + '  <button type="button" class="v92-eng ' + (c.engine === "local" ? "on" : "") + '" onclick="v92SetEngine(\'local\',event)">📱 फोन स्थानीय आवाज़<span class="v92-sub">बिना इंटरनेट बैकअप</span></button>'
       + '</div>'
       + '<div class="v92-grid2">'
@@ -739,7 +783,7 @@
       + '</div>';
 
     html += '<div class="v92-card">'
-      + '<div class="v92-row"><strong>🎙️ अपनी असली आवाज़ रिकॉर्ड करें (6 स्लॉट)</strong><span style="font-size:8.2px;color:#00FFAA;">0ms लोकल + वीपीएस</span></div>';
+      + '<div class="v92-row"><strong>🎙️ अपनी असली आवाज़ रिकॉर्ड करें (9 स्लॉट · हमेशा ₹0 मुफ़्त)</strong><span style="font-size:8.2px;color:#00FFAA;">0ms लोकल + वीपीएस</span></div>';
     for (var i = 0; i < V92_SLOTS.length; i++) {
       var sl = V92_SLOTS[i];
       var isRec = (v92State.recSlot === sl.id);
@@ -768,9 +812,20 @@
       + '<input id="v92CloneVidInp" class="v92-inp" type="text" value="' + v92Esc(vs.clone_voice_id || "") + '" placeholder="वॉइस आईडी (या नीचे 1-क्लिक क्लोन से अपने-आप बनेगी)"/>'
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-btn gld" onclick="v92SaveCloneConfig(event)">💾 कुंजी सेव करें</button>'
-      + '  <button type="button" class="v92-btn grn" onclick="v92RunInstantClone(event)">🧬 1-क्लिक क्लोन बनाएँ</button>'
+      + '  <button type="button" class="v92-btn cyn" onclick="v93LoadElevenVoices(event)">📋 इलेवनलैब्स आवाज़ें लोड करें</button>'
       + '</div>'
-      + '<span class="v92-sub">कैश उपयोग: ' + (vs.cache_files || 0) + ' फाइलें · ' + (vs.cache_mb || 0) + ' MB / 30 MB सीमा (वीपीएस ट्रेड पर 0% बोझ)</span>'
+      + '<button type="button" class="v92-btn grn" style="width:100%;" onclick="v92RunInstantClone(event)">🧬 1-क्लिक मेरी आवाज़ क्लोन बनाएँ (स्टार्टर प्लान)</button>'
+      + (v92State.elLoadErr ? ('<div style="font-size:8.3px;color:#FF6B85;">⚠ ' + v92Esc(v92State.elLoadErr) + '</div>') : '')
+      + (v92State.elVoices.length ? (function() {
+          var vh = '<div style="display:flex;flex-wrap:wrap;gap:4px;max-height:110px;overflow-y:auto;padding:4px;background:#02050C;border:1px solid #1E293B;border-radius:7px;">';
+          for (var ei = 0; ei < v92State.elVoices.length; ei++) {
+            var evi = v92State.elVoices[ei];
+            var isSel = (vs.clone_voice_id === evi.voice_id);
+            vh += '<button type="button" class="v92-eng ' + (isSel ? 'on' : '') + '" style="padding:4px 7px;font-size:8.4px;" data-vid="' + v92Esc(evi.voice_id) + '" data-vname="' + v92Esc(evi.name) + '" onclick="v93PickElevenVoiceEl(this,event)">' + v92Esc(evi.name) + (evi.accent ? (' · ' + v92Esc(evi.accent)) : '') + '</button>';
+          }
+          return vh + '</div>';
+        })() : '')
+      + '<span class="v92-sub">इलेवनलैब्स मुफ़्त खाते में 10,000 अक्षर/माह (बनी-बनाई आवाज़ें) मिलते हैं; सीमा पूरी होने पर अपने-आप ₹0 मुफ़्त मधुर/स्वरा आवाज़ चालू रहेगी। कैश: ' + (vs.cache_files || 0) + ' फाइलें · ' + (vs.cache_mb || 0) + ' MB / 30 MB</span>'
       + '</div>';
 
     var sc = body.scrollTop || 0;

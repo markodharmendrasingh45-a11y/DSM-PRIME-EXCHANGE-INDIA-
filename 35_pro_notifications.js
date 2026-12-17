@@ -313,8 +313,15 @@
     var vpsCmd = "pip3 install --break-system-packages pywebpush && systemctl restart dsm-prime.service";
 
     var html = "";
+    var dg = ps.diag || {};
+    var diagHtml = "";
+    if (dg.last_err) {
+      diagHtml = '<div style="font-size:8.3px;color:#FF6B85;background:#030712;border:1px solid rgba(255,77,106,0.45);border-radius:7px;padding:4px 7px;">⚠ आखिरी पुश त्रुटि (' + v89Esc(dg.last_err_at || "") + '): ' + v89Esc(dg.last_err) + ' — ऊपर "नोटिफिकेशन चालू करें" दोबारा दबाएँ</div>';
+    } else if (dg.last_ok_at) {
+      diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
+    }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 फोन नोटिफिकेशन व लॉक-स्क्रीन स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 89</span></div>'
+      + '<div class="v89-row"><strong>📱 फोन नोटिफिकेशन व लॉक-स्क्रीन स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 93</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'
@@ -329,7 +336,8 @@
       + '  <button type="button" class="v89-btn grn" onclick="v89EnablePhonePush(event)">🔔 नोटिफिकेशन चालू करें</button>'
       + '  <button type="button" class="v89-btn gld" onclick="v89SendTestAlert(0,event)">🧪 अभी टेस्ट अलर्ट</button>'
       + '</div>'
-      + '<button type="button" class="v89-btn" style="width:100%;border-color:#00E5FF;color:#7CE8FF;" onclick="v89SendTestAlert(5,event)">🔒 5 सेकंड लॉक-स्क्रीन टेस्ट (दबाकर फोन लॉक करें)</button>';
+      + '<button type="button" class="v89-btn" style="width:100%;border-color:#00E5FF;color:#7CE8FF;" onclick="v89SendTestAlert(5,event)">🔒 5 सेकंड बैकग्राउंड/लॉक-स्क्रीन टेस्ट (दबाकर दूसरे ऐप में जाएँ या लॉक करें)</button>'
+      + diagHtml;
 
     if (!ps.lib_installed) {
       html += '<div style="margin-top:2px;font-size:8.4px;color:#FFE047;line-height:1.4;">'
@@ -415,6 +423,12 @@
     });
   };
 
+  function v93Uint8Equal(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
   function v89SubscribePushToVps(notifyUser) {
     v89ApiFetch("/api/push/public-key", "GET").then(function(pk) {
       if (pk && pk.ok) v89State.pushStatus = pk;
@@ -423,13 +437,23 @@
         if (notifyUser && typeof showSmartToast === "function") showSmartToast("✅ लाइव ऐप नोटिफिकेशन चालू हो गया!");
         return;
       }
+      var targetKey = v89UrlB64ToUint8(pk.public_key);
       navigator.serviceWorker.ready.then(function(reg) {
         return reg.pushManager.getSubscription().then(function(exSub) {
+          var needFresh = !!notifyUser;
+          if (exSub && !needFresh) {
+            try {
+              var curKeyBuf = exSub.options && exSub.options.applicationServerKey;
+              if (curKeyBuf && !v93Uint8Equal(new Uint8Array(curKeyBuf), targetKey)) needFresh = true;
+            } catch (e) {}
+          }
+          if (exSub && needFresh) {
+            return exSub.unsubscribe().catch(function() {}).then(function() {
+              return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: targetKey });
+            });
+          }
           if (exSub) return exSub;
-          return reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: v89UrlB64ToUint8(pk.public_key)
-          });
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: targetKey });
         });
       }).then(function(sub) {
         if (!sub) return;
@@ -438,7 +462,7 @@
         if (res && res.push_status) v89State.pushStatus = res.push_status;
         v89RenderPanel();
         if (notifyUser && typeof showSmartToast === "function") {
-          showSmartToast(res && res.ok ? "✅ 24x7 फोन नोटिफिकेशन मुंबई वीपीएस से जुड़ गया!" : "✅ लाइव ऐप नोटिफिकेशन चालू!");
+          showSmartToast(res && res.ok ? "✅ 24x7 हाई-स्पीड बैकग्राउंड पुश ताज़ा जुड़ गया!" : "✅ लाइव ऐप नोटिफिकेशन चालू!");
         }
       }).catch(function() {
         v89RenderPanel();
@@ -464,6 +488,11 @@
         if (v89State.alerts.length > 100) v89State.alerts.length = 100;
         v89SaveAlertsCache();
         v89DispatchLocalAlert(res.alert);
+        if (res.alert.push_result && typeof showSmartToast === "function") {
+          var pr = res.alert.push_result;
+          if (pr.ok) showSmartToast("✅ बैकग्राउंड पुश सफल (कोड " + (pr.code || 201) + ") — ऐप बंद होने पर भी 1-2 सेकंड में बजेगा!");
+          else if (pr.error) showSmartToast("⚠ पुश त्रुटि: " + pr.error);
+        }
         v89RenderPanel();
       } else if (dSec > 0) {
         setTimeout(function() { window.v89RefreshAlerts(false); }, (dSec + 2) * 1000);
@@ -555,7 +584,12 @@
         v89State.unread += newOnes.length;
         v89SyncBadges();
       }
-      v89DispatchLocalAlert(newOnes[0]);
+      var batch = newOnes.slice(0, 3).reverse();
+      for (var bi = 0; bi < batch.length; bi++) {
+        (function(alItem, idxB) {
+          setTimeout(function() { v89DispatchLocalAlert(alItem); }, idxB * 350);
+        })(batch[bi], bi);
+      }
       if (v89State.open) v89RenderPanel();
     }
   };

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v92";
+const CACHE_NAME = "dsm-prime-pwa-v93";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -184,13 +184,13 @@ self.addEventListener("fetch", (event) => {
 });
 
 
-/* ================= v89 LOCK-SCREEN BACKGROUND WEB PUSH & CLICK HANDLER ================= */
+/* ================= v93 INSTANT HIGH-PRIORITY BACKGROUND WEB PUSH & CLICK HANDLER ================= */
 self.addEventListener("push", (event) => {
-  const data = Object.assign({ title: "⚡ डीएसएम प्राइम अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
+  let data = Object.assign({ title: "⚡ डीएसएम प्राइम अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
   try {
     if (event.data) {
       const parsed = event.data.json();
-      if (parsed && typeof parsed === "object") data = Object.assign(data, parsed);
+      if (parsed && typeof parsed === "object") Object.assign(data, parsed);
     }
   } catch (e) {
     try { if (event.data) data.body = event.data.text(); } catch (e2) {}
@@ -200,9 +200,11 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       icon: "./icon-192.png",
       badge: "./icon-192.png",
-      tag: data.tag || "dsm_live_alert",
+      tag: data.tag || ("dsm_" + Date.now()),
       renotify: true,
-      vibrate: [180, 80, 180, 80, 260],
+      silent: false,
+      timestamp: Date.now(),
+      vibrate: [200, 70, 200, 70, 280],
       data: data
     })
   );

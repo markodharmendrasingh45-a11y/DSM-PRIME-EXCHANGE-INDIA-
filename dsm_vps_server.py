@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 92
+DSM_VPS_VERSION = 93
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1943,7 +1943,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v92 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v93 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2057,10 +2057,46 @@ def _dsm_b64u(raw_bytes):
     return base64.urlsafe_b64encode(raw_bytes).rstrip(b"=").decode("ascii")
 
 
+VAPID_PEM_PATH = os.path.join(BASE_DIR, "dsm_vapid_private.pem")
+_DSM_PUSH_DIAG = {
+    "sent_count": 0,
+    "fail_count": 0,
+    "last_ok_at": "",
+    "last_ok_code": 0,
+    "last_err": "",
+    "last_err_at": "",
+}
+
+
+def _dsm_write_vapid_pem_file(priv_pem):
+    if not priv_pem:
+        return ""
+    try:
+        need_write = True
+        if os.path.isfile(VAPID_PEM_PATH):
+            try:
+                cur = open(VAPID_PEM_PATH, "r", encoding="utf-8").read()
+                if cur.strip() == priv_pem.strip():
+                    need_write = False
+            except Exception:
+                pass
+        if need_write:
+            with open(VAPID_PEM_PATH, "w", encoding="utf-8") as f:
+                f.write(priv_pem)
+            try:
+                os.chmod(VAPID_PEM_PATH, 0o600)
+            except Exception:
+                pass
+        return VAPID_PEM_PATH
+    except Exception:
+        return ""
+
+
 def _dsm_ensure_vapid_keys():
-    """Generates & persists EC P-256 VAPID keys once using cryptography without crashing if absent."""
+    """Generates & persists EC P-256 VAPID keys in SQLite + real 0600 PEM file for 100% pywebpush compatibility."""
     saved = get_state("v89_vapid_keys", None)
     if isinstance(saved, dict) and saved.get("public_key") and saved.get("private_pem"):
+        _dsm_write_vapid_pem_file(saved["private_pem"])
         return saved
     try:
         from cryptography.hazmat.primitives.asymmetric import ec
@@ -2075,6 +2111,7 @@ def _dsm_ensure_vapid_keys():
         ).decode("ascii")
         keys = {"public_key": _dsm_b64u(raw_pub), "private_pem": priv_pem}
         set_state("v89_vapid_keys", keys)
+        _dsm_write_vapid_pem_file(priv_pem)
         return keys
     except Exception:
         return {"public_key": "", "private_pem": ""}
@@ -2106,12 +2143,14 @@ def _dsm_remove_push_sub(endpoint):
 def _dsm_get_push_status():
     vk = _dsm_ensure_vapid_keys()
     subs = _dsm_get_push_subs()
+    pem_ok = bool(os.path.isfile(VAPID_PEM_PATH))
     return {
-        "push_ready": bool(_DSM_PUSH_LIB_READY and vk.get("public_key")),
+        "push_ready": bool(_DSM_PUSH_LIB_READY and vk.get("public_key") and pem_ok),
         "lib_installed": bool(_DSM_PUSH_LIB_READY),
-        "vapid_ready": bool(vk.get("public_key")),
+        "vapid_ready": bool(vk.get("public_key") and pem_ok),
         "public_key": vk.get("public_key", ""),
         "sub_count": len(subs),
+        "diag": dict(_DSM_PUSH_DIAG),
     }
 
 
@@ -2140,55 +2179,84 @@ def _dsm_get_recent_alerts(limit=100):
         return []
 
 
-def _dsm_send_webpush_bg(alert_obj):
-    """Dispatches lock-screen Web Push in an isolated daemon thread — 0ms impact on trade execution!"""
+def _dsm_send_webpush_now(alert_obj):
+    """v93 High-Priority Instant Web Push using real PEM file + RFC 8292 origin sub + Urgency: high."""
     if not _DSM_PUSH_LIB_READY or _dsm_webpush is None:
-        return
+        return {"ok": False, "reason": "pywebpush_missing"}
     vk = _dsm_ensure_vapid_keys()
     priv_pem = vk.get("private_pem") or ""
-    if not priv_pem:
-        return
+    pem_path = _dsm_write_vapid_pem_file(priv_pem)
+    if not pem_path:
+        _DSM_PUSH_DIAG["last_err"] = "वीएपीआईडी कुंजी फाइल तैयार नहीं है"
+        _DSM_PUSH_DIAG["last_err_at"] = _dsm_ist_hms_str()
+        return {"ok": False, "reason": "vapid_missing"}
     subs = _dsm_get_push_subs()
     if not subs:
-        return
+        return {"ok": False, "reason": "no_subs"}
 
-    def _run():
-        payload_s = json.dumps({
-            "id": alert_obj.get("id"),
-            "kind": alert_obj.get("kind"),
-            "title": alert_obj.get("title"),
-            "body": alert_obj.get("body"),
-            "ist_time": alert_obj.get("ist_time"),
-            "tag": "dsm_" + str(alert_obj.get("id") or int(time.time())),
-        }, ensure_ascii=False)
-        dead_eps = []
-        for sub in list(subs):
+    payload_s = json.dumps({
+        "id": alert_obj.get("id"),
+        "kind": alert_obj.get("kind"),
+        "title": alert_obj.get("title"),
+        "body": alert_obj.get("body"),
+        "ist_time": alert_obj.get("ist_time"),
+        "tag": "dsm_" + str(alert_obj.get("id") or int(time.time())),
+    }, ensure_ascii=False)
+    dead_eps = []
+    sent_now = 0
+    last_code = 0
+    last_err_msg = ""
+    for sub in list(subs):
+        try:
+            resp = _dsm_webpush(
+                subscription_info=sub,
+                data=payload_s,
+                vapid_private_key=pem_path,
+                vapid_claims={"sub": "https://markodharmendrasingh45-a11y.github.io"},
+                headers={"Urgency": "high"},
+                ttl=300,
+                timeout=10,
+            )
+            code = int(getattr(resp, "status_code", 201) or 201)
+            last_code = code
+            sent_now += 1
+            _DSM_PUSH_DIAG["sent_count"] += 1
+            _DSM_PUSH_DIAG["last_ok_at"] = _dsm_ist_hms_str()
+            _DSM_PUSH_DIAG["last_ok_code"] = code
+            _DSM_PUSH_DIAG["last_err"] = ""
+        except _DSMWebPushErr as wpe:
+            resp = getattr(wpe, "response", None)
+            code = int(getattr(resp, "status_code", 0) or 0) if resp is not None else 0
+            rtxt = ""
             try:
-                _dsm_webpush(
-                    subscription_info=sub,
-                    data=payload_s,
-                    vapid_private_key=priv_pem,
-                    vapid_claims={"sub": "mailto:alerts@dsmprime.local"},
-                    ttl=180,
-                    timeout=8,
-                )
-            except _DSMWebPushErr as wpe:
-                resp = getattr(wpe, "response", None)
-                code = getattr(resp, "status_code", 0) if resp is not None else 0
-                if code in (404, 410):
-                    dead_eps.append(sub.get("endpoint"))
+                rtxt = (getattr(resp, "text", "") or "")[:90]
             except Exception:
                 pass
-        if dead_eps:
-            for dep in dead_eps:
-                _dsm_remove_push_sub(dep)
+            last_err_msg = f"HTTP {code}: {rtxt or str(wpe)[:90]}"
+            _DSM_PUSH_DIAG["fail_count"] += 1
+            _DSM_PUSH_DIAG["last_err"] = last_err_msg
+            _DSM_PUSH_DIAG["last_err_at"] = _dsm_ist_hms_str()
+            if code in (404, 410):
+                dead_eps.append(sub.get("endpoint"))
+        except Exception as e:
+            last_err_msg = str(e)[:120]
+            _DSM_PUSH_DIAG["fail_count"] += 1
+            _DSM_PUSH_DIAG["last_err"] = last_err_msg
+            _DSM_PUSH_DIAG["last_err_at"] = _dsm_ist_hms_str()
+    if dead_eps:
+        for dep in dead_eps:
+            _dsm_remove_push_sub(dep)
+    return {"ok": sent_now > 0, "sent": sent_now, "code": last_code, "error": last_err_msg}
 
-    _dsm_threading.Thread(target=_run, daemon=True).start()
+
+def _dsm_send_webpush_bg(alert_obj):
+    """Dispatches lock-screen Web Push in an isolated daemon thread — 0ms impact on trade execution!"""
+    _dsm_threading.Thread(target=_dsm_send_webpush_now, args=(alert_obj,), daemon=True).start()
 
 
 def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
                                entry_price=0.0, exit_price=0.0, pnl_usd=0.0,
-                               pnl_inr=0.0, tf="", exec_ms=0, meta=None):
+                               pnl_inr=0.0, tf="", exec_ms=0, meta=None, sync_push=False):
     """Persists alert to SQLite trade_alerts (keeps latest 150) & dispatches async Web Push."""
     now_s = int(time.time())
     ist_str = _dsm_ist_hms_str(now_s)
@@ -2225,7 +2293,10 @@ def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
         conn.close()
     except Exception:
         pass
-    _dsm_send_webpush_bg(alert_obj)
+    if sync_push:
+        alert_obj["push_result"] = _dsm_send_webpush_now(alert_obj)
+    else:
+        _dsm_send_webpush_bg(alert_obj)
     return alert_obj
 
 
@@ -2246,7 +2317,8 @@ except Exception:
     _dsm_asyncio = None
 
 _DSM_VALID_VOICE_SLOTS = {
-    "signal_buy", "signal_sell", "trade_entry", "exit_profit", "exit_loss", "sample_clone"
+    "signal_buy", "signal_sell", "trade_entry", "exit_profit", "exit_loss",
+    "target_hit", "welcome_app", "market_brief", "sample_clone"
 }
 
 
@@ -2471,6 +2543,53 @@ def _dsm_voice_clone_sample_to_elevenlabs(voice_name="DSM Founder Voice"):
     vcfg["clone_voice_name"] = voice_name
     _dsm_voice_save_cfg(vcfg)
     return vid
+
+
+
+def _dsm_fetch_elevenlabs_voices():
+    sec = load_secrets()
+    el_key = str(sec.get("elevenlabs_api_key") or "").strip()
+    if not el_key:
+        return {"ok": False, "error": "पहले नीचे इलेवनलैब्स की एपीआई कुंजी डालकर सेव करें", "voices": []}
+    try:
+        req = urllib.request.Request(
+            "https://api.elevenlabs.io/v1/voices",
+            headers={
+                "xi-api-key": el_key,
+                "Accept": "application/json",
+                "User-Agent": "DSM-Prime-Voice/93",
+            },
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        raw_v = data.get("voices") or []
+        out = []
+        for v in raw_v[:60]:
+            lbls = v.get("labels") or {}
+            out.append({
+                "voice_id": str(v.get("voice_id") or ""),
+                "name": str(v.get("name") or ""),
+                "category": str(v.get("category") or "premade"),
+                "accent": str(lbls.get("accent") or ""),
+                "gender": str(lbls.get("gender") or ""),
+            })
+        return {"ok": True, "count": len(out), "voices": out}
+    except urllib.error.HTTPError as he:
+        btxt = ""
+        try:
+            btxt = he.read().decode("utf-8", errors="ignore")[:120]
+        except Exception:
+            pass
+        if he.code == 401:
+            msg = "इलेवनलैब्स एपीआई कुंजी अमान्य है या मुफ़्त खाते पर क्लाउड आईपी रोक है"
+        elif he.code == 429:
+            msg = "इलेवनलैब्स मासिक मुफ़्त सीमा पूरी — मुफ़्त मधुर/स्वरा आवाज़ चालू है"
+        else:
+            msg = f"इलेवनलैब्स त्रुटि {he.code}: {btxt}"
+        return {"ok": False, "error": msg, "voices": []}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:120], "voices": []}
 
 
 class DSMDeltaWebSocket:
@@ -3160,7 +3279,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/92", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/93", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3454,12 +3573,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v92",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v93",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 92),
+                "app_version": ver.get("version", 93),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3526,7 +3645,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v92",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v93",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3594,6 +3713,10 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/voice/status":
             self.send_json(_dsm_voice_status())
+            return
+
+        if parsed.path == "/api/voice/elevenlabs-voices":
+            self.send_json(_dsm_fetch_elevenlabs_voices())
             return
 
         if parsed.path == "/api/voice/clip/get":
@@ -3870,6 +3993,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                         title=f"🔔 डीएसएम प्राइम · परीक्षण अलर्ट ({tf_now} ST 1,1)",
                         body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
                         symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
+                        sync_push=True,
                     )
                     self.send_json({"ok": True, "alert": al, "push_status": _dsm_get_push_status()})
             except Exception as e:
@@ -4013,7 +4137,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v92 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v93 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
