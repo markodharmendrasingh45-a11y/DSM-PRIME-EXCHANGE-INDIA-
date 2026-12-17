@@ -1,20 +1,20 @@
-const CACHE_NAME = "dsm-prime-pwa-v82";
+const CACHE_NAME = "dsm-prime-pwa-v83";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=82",
-  "./chart_engine.js?v=82",
-  "./wallet_replay.js?v=82",
-  "./option_split.js?v=82",
-  "./dsmautobot_brain.js?v=82",
-  "./tools_news.js?v=82",
-  "./broker_pro.js?v=82",
-  "./dsm_pro_core.js?v=82",
-  "./tax_14tf_vps.js?v=82",
+  "./style.css?v=83",
+  "./chart_engine.js?v=83",
+  "./wallet_replay.js?v=83",
+  "./option_split.js?v=83",
+  "./dsmautobot_brain.js?v=83",
+  "./tools_news.js?v=83",
+  "./broker_pro.js?v=83",
+  "./dsm_pro_core.js?v=83",
+  "./tax_14tf_vps.js?v=83",
   "./manifest.json",
-  "./icon-192.png?v=82",
-  "./icon-512.png?v=82",
-  "./founder_sign.png?v=82"
+  "./icon-192.png?v=83",
+  "./icon-512.png?v=83",
+  "./founder_sign.png?v=83"
 ];
 
 function isValidStaticResp(url, resp) {

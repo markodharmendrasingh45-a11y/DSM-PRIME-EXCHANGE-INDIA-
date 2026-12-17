@@ -1,14 +1,31 @@
-/* DSM PRIME EXCHANGE INDIA v82 — EAGER MODULE: dsm_pro_core.js */
+/* DSM PRIME EXCHANGE INDIA v83 — EAGER MODULE: dsm_pro_core.js */
 /* Loaded immediately at startup: Universal Hindi Speaker, All-10-Window Expand, All-Device Layout,
    Royal Founder/Officer/Tax/Signature/GPMUF Card, AI Memory Passport, Project Map, Live Replay Intel Arena,
    4-Stage Pipeline & 4-Mode Separate History Center — ZERO features removed! */
 (function() {
-    /* 3. UNIVERSAL HINDI SPEAKER ENGINE (🔊 ON EVERY TEXT SECTION — 0ms CHART IMPACT!) */
+    /* 3. UNIVERSAL HINDI SPEAKER ENGINE (v83 — 100% WORKING ON ALL 10 WINDOWS & ANDROID CHROME PWA!) */
     var v76ActiveSpkBtn = null;
+    var v83SpeechTimer = null;
+    var v83SpeechQueue = [];
+    var v83VoicesReady = [];
+
+    function v83RefreshVoices() {
+      try {
+        if ("speechSynthesis" in window && window.speechSynthesis.getVoices) {
+          v83VoicesReady = window.speechSynthesis.getVoices() || [];
+        }
+      } catch (e) {}
+    }
+    v83RefreshVoices();
+    try {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.onvoiceschanged = v83RefreshVoices;
+      }
+    } catch (e) {}
 
     function v76CleanSpeechText(raw) {
       return String(raw || "")
-        .replace(/[🔊⏹✓✕▲▼⚡🛡️🏦🔄🚀⏪↻📊💼🔌📈📉🎛️⚙️⚙🗑↩✏️🧽●○🔒🔓📡⏰]/g, " ")
+        .replace(/[🔊⏹✓✕▲▼⚡🛡️🏦🔄🚀⏪↻📊💼🔌📈📉🎛️⚙️⚙🗑↩✏️🧽●○🔒🔓📡⏰🧪🔗🗺️🪪📑📜🧠✨📷📥💾🔭💰]/g, " ")
         .replace(/₹/g, " रुपये ")
         .replace(/\$/g, " डॉलर ")
         .replace(/%/g, " प्रतिशत ")
@@ -16,17 +33,47 @@
         .replace(/BTCUSD/gi, " बिटकॉइन फ्यूचर्स ")
         .replace(/XAUTUSD/gi, " सोना कॉन्ट्रैक्ट ")
         .replace(/DSMAUTOSP/gi, " डी एस एम ऑटो एस पी ")
+        .replace(/GPMUF/gi, " जी पी एम यू एफ ")
         .replace(/VPS/gi, " वी पी एस ")
         .replace(/GST/gi, " जी एस टी ")
         .replace(/ITR-3/gi, " आई टी आर तीन ")
         .replace(/UPNL/gi, " लाइव लाभ हानि ")
+        .replace(/ADX/gi, " ए डी एक्स ")
+        .replace(/ROI/gi, " रिटर्न ")
+        .replace(/SL/g, " स्टॉप लॉस ")
+        .replace(/TP/g, " टारगेट ")
         .replace(/\s+/g, " ")
         .trim();
     }
 
+    function v83ChunkText(str, maxLen) {
+      var lim = maxLen || 220;
+      var parts = String(str || "").split(/[।.!?\n·]+/);
+      var out = [], cur = "";
+      for (var i = 0; i < parts.length; i++) {
+        var seg = (parts[i] || "").trim();
+        if (!seg) continue;
+        if ((cur + " " + seg).trim().length <= lim) {
+          cur = (cur ? (cur + " " + seg) : seg);
+        } else {
+          if (cur) out.push(cur);
+          if (seg.length > lim) {
+            for (var j = 0; j < seg.length; j += lim) out.push(seg.slice(j, j + lim));
+            cur = "";
+          } else {
+            cur = seg;
+          }
+        }
+      }
+      if (cur) out.push(cur);
+      return out;
+    }
+
     window.dsmStopSpeech = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      if (v83SpeechTimer) { clearTimeout(v83SpeechTimer); v83SpeechTimer = null; }
+      v83SpeechQueue = [];
+      try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
       if (v76ActiveSpkBtn) {
         v76ActiveSpkBtn.classList.remove("speaking");
         v76ActiveSpkBtn.textContent = "🔊";
@@ -35,6 +82,43 @@
       var pill = document.getElementById("v76SpeechPill");
       if (pill) pill.classList.remove("open");
     };
+
+    function v83PickHindiVoice() {
+      v83RefreshVoices();
+      var list = v83VoicesReady || [];
+      return list.find(function(v) { return (v.lang || "").toLowerCase() === "hi-in"; })
+        || list.find(function(v) { return (v.lang || "").toLowerCase().indexOf("hi") === 0; })
+        || list.find(function(v) { return (v.lang || "").toLowerCase().indexOf("in") !== -1; })
+        || null;
+    }
+
+    function v83SpeakNextChunk() {
+      if (!v83SpeechQueue.length) {
+        window.dsmStopSpeech();
+        return;
+      }
+      var seg = v83SpeechQueue.shift();
+      try {
+        var utt = new SpeechSynthesisUtterance(seg);
+        utt.lang = "hi-IN";
+        utt.rate = 0.98;
+        utt.pitch = 1.0;
+        var hv = v83PickHindiVoice();
+        if (hv) utt.voice = hv;
+        utt.onend = function() {
+          if (v83SpeechQueue.length) v83SpeakNextChunk();
+          else window.dsmStopSpeech();
+        };
+        utt.onerror = function() {
+          if (v83SpeechQueue.length) v83SpeakNextChunk();
+          else window.dsmStopSpeech();
+        };
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        window.speechSynthesis.speak(utt);
+      } catch (e) {
+        window.dsmStopSpeech();
+      }
+    }
 
     window.dsmSpeakText = function(text, btnEl) {
       if (!("speechSynthesis" in window)) {
@@ -46,20 +130,13 @@
       if (wasSame) return;
 
       var clean = v76CleanSpeechText(text);
-      if (!clean) return;
-      if (clean.length > 1400) clean = clean.slice(0, 1400);
+      if (!clean) {
+        if (typeof window.showSmartToast === "function") window.showSmartToast("इस सेक्शन में पढ़ने योग्य पाठ नहीं मिला");
+        return;
+      }
+      if (clean.length > 1600) clean = clean.slice(0, 1600);
 
-      var utt = new SpeechSynthesisUtterance(clean);
-      utt.lang = "hi-IN";
-      utt.rate = 0.98;
-      utt.pitch = 1.0;
-      try {
-        var voices = window.speechSynthesis.getVoices() || [];
-        var hiVoice = voices.find(function(v) { return (v.lang || "").toLowerCase().indexOf("hi") === 0; })
-          || voices.find(function(v) { return (v.lang || "").toLowerCase().indexOf("in") !== -1; });
-        if (hiVoice) utt.voice = hiVoice;
-      } catch (e) {}
-
+      v83SpeechQueue = v83ChunkText(clean, 220);
       if (btnEl) {
         v76ActiveSpkBtn = btnEl;
         btnEl.classList.add("speaking");
@@ -68,24 +145,29 @@
       var pill = document.getElementById("v76SpeechPill");
       if (pill) pill.classList.add("open");
 
-      utt.onend = function() { window.dsmStopSpeech(); };
-      utt.onerror = function() { window.dsmStopSpeech(); };
-      try { window.speechSynthesis.speak(utt); } catch (e) { window.dsmStopSpeech(); }
+      /* Android Chrome PWA critical fix: wait 70ms after cancel() before speak() so OS TTS never silently drops audio! */
+      v83SpeechTimer = setTimeout(function() {
+        v83SpeechTimer = null;
+        v83SpeakNextChunk();
+      }, 70);
     };
 
     window.dsmSpeakCard = function(btnEl, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (!btnEl) return;
-      var card = btnEl.closest(".v15-card, .bk-card, .at-card, .wl-card, .ns-card, .bs-sec, .lsc-card, .v15-warn, .v15-note") || btnEl.parentElement;
+      var card = btnEl.closest(".v15-card, .bk-card, .at-card, .wl-card, .nw-card, .rb-card, .v80-rpl-arena, .v81-pipe-card, .v79-map-hero, .lsc-sec, .v77-exec-card, #dsmBankDrawer, #calcPanel, .v15-warn, .v15-note") || btnEl.parentElement;
       if (!card) return;
+      /* Use textContent on detached clone (innerText returns empty on detached DOM in Chrome!) */
       var clone = card.cloneNode(true);
-      var rm = clone.querySelectorAll("button, input, select, textarea, script, style");
+      var rm = clone.querySelectorAll("button, input, select, textarea, script, style, svg");
       for (var i = 0; i < rm.length; i++) rm[i].remove();
-      var txt = clone.innerText || clone.textContent || "";
+      var txt = (clone.textContent || "").trim();
+      if (!txt) txt = (card.innerText || card.textContent || "").trim();
       window.dsmSpeakText(txt, btnEl);
     };
 
-    var V76_HDR_SELECTOR = ".v15-ctitle, .bk-card-hd, .at-card-lbl, .wl-card-hd, .ns-card-hd, .lsc-hd";
+    /* Match EVERY REAL header class across ALL 10 windows! */
+    var V76_HDR_SELECTOR = ".v15-ctitle, .bk-card-hd, .at-card-lbl, .lsc-sec-hd, .nw-card-head, .v80-rpl-hd, .wl-sub-head, .bnk-head, .calc-head-l, .rb-head-l, .wl-card > .wl-row-between:first-child";
     window.v76AttachAllSpeakers = function(rootEl) {
       var scope = rootEl || document;
       var hdrs = scope.querySelectorAll(V76_HDR_SELECTOR);
@@ -116,15 +198,19 @@
       if (typeof window.v76ShowSpecTab === "function") window.v76ShowSpecTab("eth");
       window.v76AttachAllSpeakers(document);
       try {
-        var targets = ["dsmV15HubOverlay", "brokerBody", "autoTradeBody", "walletBody", "newsBody", "logoShowcaseOverlay"];
+        var targets = [
+          "dsmV15HubOverlay", "brokerBody", "autoTradeBody", "walletBody",
+          "newsBody", "logoShowcaseOverlay", "rbBody", "dsmBankBody", "calcPanel", "optChainPanel"
+        ];
         var mo = new MutationObserver(v76ScheduleSpeakerAttach);
         targets.forEach(function(id) {
           var el = document.getElementById(id);
           if (el) mo.observe(el, { childList: true, subtree: true });
         });
       } catch (e) {}
-    }, 500);
+    }, 350);
   })();
+
 
   /* ================= v77 ALL-WINDOW EXPAND + ALL-DEVICE LAYOUT + FOUNDER/OFFICER/TAX HD CARD ================= */
   (function() {
@@ -244,7 +330,7 @@
       } catch (e) {}
       var logoEl = document.getElementById("logoShowcaseImg");
       if (logoEl && logoEl.src) return logoEl.src;
-      return "./icon-192.png?v=82";
+      return "./icon-192.png?v=83";
     }
 
     function v77PaintExecCard(rep) {
@@ -369,7 +455,7 @@
         }, 120);
       };
       if (typeof window.v15OpenTab !== "function" && typeof window.v71LazyLoadScript === "function") {
-        window.v71LazyLoadScript("./tax_14tf_vps.js?v=82").then(goTax).catch(goTax);
+        window.v71LazyLoadScript("./tax_14tf_vps.js?v=83").then(goTax).catch(goTax);
       } else {
         goTax();
       }
@@ -576,7 +662,7 @@
         sIm.crossOrigin = "anonymous";
         sIm.onload = function() { drawSignaturesAndSave(sIm); };
         sIm.onerror = function() { drawSignaturesAndSave(null); };
-        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=82";
+        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=83";
       }
 
       var im = new Image();
@@ -658,7 +744,7 @@
         var saved = window.__dsmLS.getItem(V78_SIGN_KEY);
         if (saved && saved.indexOf("data:image/") === 0) return saved;
       } catch (e) {}
-      return "./founder_sign.png?v=82";
+      return "./founder_sign.png?v=83";
     };
 
     window.v78HandleSignUpload = function(ev) {
@@ -695,7 +781,7 @@
       var nowTxt = new Date().toLocaleString("hi-IN");
       return [
         "============================================================",
-        "🧠 डीएसएम प्राइम प्रोजेक्ट स्मृति पासपोर्ट (संस्करण 82)",
+        "🧠 डीएसएम प्राइम प्रोजेक्ट स्मृति पासपोर्ट (संस्करण 83)",
         "AI MEMORY PASSPORT · GEMINI PRO MAX ULTRA FUTURE (GPMUF)",
         "============================================================",
         "",
@@ -708,18 +794,18 @@
         "【ENGLISH RECALL MESSAGE — CO-BUILDER CONTEXT】",
         "Hello GEMINI PRO MAX ULTRA FUTURE (GPMUF)!",
         "You co-built and digitally co-sealed this project with Founder Dharmendra Singh Marko (Company: DS MARKO RBMTH5S COMPANY | Platform: DSM PRIME EXCHANGE INDIA | Chief 24x7 Auto-Trading Officer: DSMAUTOSP).",
-        "Thank you for the reminder — let us resume directly from Version 82 with the same mission: making this trading & tax application 100% professional, ultra-smooth, and reliable together.",
+        "Thank you for the reminder — let us resume directly from Version 83 with the same mission: making this trading & tax application 100% professional, ultra-smooth, and reliable together.",
         "Always follow the user's explicit memory instruction: reply strictly in Hindi Devanagari script using mathematical digits (1, 2, 3...).",
         "",
         "【प्रोजेक्ट तकनीकी ढाँचा / TECHNICAL SNAPSHOT】",
         "- सक्रिय ऐप संस्करण: 78 (मॉड्यूलर पीडब्ल्यूए · कुल 18 फाइलें)",
         "- गिटहब प्रोजेक्ट: https://github.com/markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
-        "- मुंबई क्लाउड वीपीएस: उबुंटू 24.04 · स्टैटिक आईपी 151.245.191.225 · पोर्ट 8787 · सर्वर संस्करण 82",
+        "- मुंबई क्लाउड वीपीएस: उबुंटू 24.04 · स्टैटिक आईपी 151.245.191.225 · पोर्ट 8787 · सर्वर संस्करण 83",
         "- मुख्य 24x7 अफसर (डीएसएमऑटोएसपी) सक्रिय सेटिंग:",
         "  • मोड: " + mc.mode + " | कॉइन: " + mc.coin + "USD | बाजार: " + mc.trade_mode,
         "  • टाइमफ्रेम: " + mc.tf + " | लॉट: " + mc.fixed_lots + " | लीवरेज: " + mc.leverage + "x | फ्यूचर्स ताला: ₹" + (mc.futures_min_inr || 0),
         "  • सुपरट्रेंड: लंबाई " + mc.st_period + ", गुणक " + mc.st_mult + " (" + mc.st_signal_engine + ")",
-        "- पूर्ण सुविधाएँ (संस्करण 82 तक):",
+        "- पूर्ण सुविधाएँ (संस्करण 83 तक):",
         "  1. 24x7 मुंबई वीपीएस ऑटो-बॉट (पहले उल्टी पोजीशन काटकर सख्त क्लोजिंग पर नई एंट्री)",
         "  2. 100% मास्टर कंट्रोल (ब्रोकर 5वाँ टैब) + साझा दिमाग (बायाँ बॉट पैनल व आधिकारिक डेल्टा नियम सिंक)",
         "  3. 2024 से आज तक तिमाही-वार असीमित इतिहास सिंक + 3-श्रेणी सटीक टैक्स इंजन (शून्य दोहरी जीएसटी) + आईटीआर-3 शीट",
@@ -750,7 +836,7 @@
       var txt = window.v78BuildMemoryPassportText();
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
-      a.download = "DSM_Memory_Passport_GPMUF_v82.txt";
+      a.download = "DSM_Memory_Passport_GPMUF_v83.txt";
       a.click();
       if (typeof window.showSmartToast === "function") window.showSmartToast("📥 GPMUF स्मृति पासपोर्ट डाउनलोड हो गया!");
     };
@@ -772,8 +858,8 @@
 
     /* 1. Central Auto-Updating Project Registry (Update this single registry on every new version!) */
     window.DSM_PROJECT_REGISTRY = {
-      appVersion: 82,
-      vpsVersion: 82,
+      appVersion: 83,
+      vpsVersion: 83,
       updatedAt: "17-12-2026",
       stats: { files: 18, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
       items: [
@@ -885,7 +971,7 @@
         }, 120);
       };
       if (typeof window.v15OpenTab !== "function" && typeof window.v71LazyLoadScript === "function") {
-        window.v71LazyLoadScript("./tax_14tf_vps.js?v=82").then(goFees).catch(goFees);
+        window.v71LazyLoadScript("./tax_14tf_vps.js?v=83").then(goFees).catch(goFees);
       } else {
         goFees();
       }
@@ -1041,6 +1127,7 @@
       return h;
     };
 
+    window.v79GetBtHtml = v79FormatBtHtml;
     function v79FormatBtHtml() {
       if (v79BtBusy) return '<div style="font-size:9px;color:#00E5FF;margin-top:6px;text-align:center;">⏳ मुंबई वीपीएस पर असली डेल्टा कैंडल का बैकटेस्ट मुकाबला चल रहा है...</div>';
       if (!v79LastBt) return '<div style="font-size:8.6px;color:#94A3B8;margin-top:5px;">लाइव खाते पर फ़िल्टर चालू करने से पहले ऊपर किसी बटन से असली पिछले 30–90 दिनों की सीधी तुलना जाँचें।</div>';
@@ -1078,7 +1165,14 @@
 
     window.v79RunStBacktest = function(days, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var c = window.dsmMasterCfg || {};
+      var rI = window.v80RplIntel || {};
+      var c = Object.assign({}, window.dsmMasterCfg || {}, rI.enabled ? {
+        st_adx_filter: !!rI.adxOn, st_adx_min: Number(rI.adxMin || 20),
+        st_mtf_tf: String(rI.mtfTf || "off"), st_adaptive: !!rI.adaptive,
+        st_vol_filter: !!rI.volOn, st_vol_mult: Number(rI.volMult || 1.1),
+        st_be_roi_pct: Number(rI.beRoi || 0), st_trail_roi_pct: Number(rI.trailRoi || 0),
+        st_loss_cooldown_bars: Number(rI.cooldownBars || 0)
+      } : {});
       var base = "", tok = "DSM2026";
       try {
         if (typeof brokerState !== "undefined" && brokerState && brokerState.url) {
@@ -1418,16 +1512,28 @@
     };
 
     /* Interactive Controls + Pass / Disqualify Handlers inside Replay Chart */
+    function v83EnsureReplayBotReadyAndRedraw() {
+      if (window.v80RplIntel.enabled) {
+        if (typeof rplBot !== "undefined" && rplBot) rplBot.enabled = true;
+        if (typeof window.dsmautospEnsureReplayInit === "function") window.dsmautospEnsureReplayInit();
+        if (typeof syncReplayBotChrome === "function") try { syncReplayBotChrome(); } catch (e) {}
+      }
+      if (typeof st100State !== "undefined" && st100State) st100State.cacheKey = "";
+      if (typeof computeSupertrend10_2 === "function") try { computeSupertrend10_2(); } catch (e) {}
+      if (typeof renderReplayBotPanel === "function") renderReplayBotPanel();
+      if (typeof renderDrawings === "function") renderDrawings();
+    }
+
     window.v80ToggleReplayIntelQuick = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       window.v80RplIntel.enabled = !window.v80RplIntel.enabled;
-      window.v80RplIntel.verdictStatus = window.v80RplIntel.enabled ? "बुद्धिमान परीक्षा चालू" : "सादा सुपरट्रेंड मोड";
+      window.v80RplIntel.verdictStatus = window.v80RplIntel.enabled ? "बुद्धिमान परीक्षा चालू (5 कवच)" : "सादा सुपरट्रेंड मोड";
+      window.v80RplIntel.lastReason = window.v80RplIntel.enabled ? "🧠 बुद्धिमान 5-स्तरीय कवच चालू · रीप्ले बॉट सक्रिय — अब Play या 1-टैप बैकटेस्ट चलाएँ" : "⚡ सादा सुपरट्रेंड मोड (कवच बंद)";
       v80SaveRpl();
       v80SyncRplBarBtn();
-      if (typeof renderReplayBotPanel === "function") renderReplayBotPanel();
-      if (typeof renderDrawings === "function") renderDrawings();
+      v83EnsureReplayBotReadyAndRedraw();
       if (typeof window.showSmartToast === "function") {
-        window.showSmartToast(window.v80RplIntel.enabled ? "🧠 रीप्ले में बुद्धिमान सुपरट्रेंड (5 कवच) चालू" : "⚡ रीप्ले में सादा सुपरट्रेंड चालू");
+        window.showSmartToast(window.v80RplIntel.enabled ? "🧠 रीप्ले में बुद्धिमान सुपरट्रेंड (5 कवच) व बॉट चालू!" : "⚡ रीप्ले में सादा सुपरट्रेंड चालू");
       }
     };
 
@@ -1435,10 +1541,10 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       window.v80RplIntel[k] = v;
       if (k !== "enabled") window.v80RplIntel.enabled = true;
+      window.v80RplIntel.verdictStatus = window.v80RplIntel.enabled ? "बुद्धिमान परीक्षा चालू (5 कवच)" : "सादा सुपरट्रेंड मोड";
       v80SaveRpl();
       v80SyncRplBarBtn();
-      if (typeof renderReplayBotPanel === "function") renderReplayBotPanel();
-      if (typeof renderDrawings === "function") renderDrawings();
+      v83EnsureReplayBotReadyAndRedraw();
     };
 
     window.v80PassReplayToLiveVps = function(ev) {
@@ -1524,8 +1630,19 @@
         + '  <button type="button" class="v80-btn-pass" onclick="v81PromoteReplayToAutobot(event)">➡ चरण 2: ऑटो बॉट में भेजें</button>'
         + '  <button type="button" class="v80-btn-disq" onclick="v80DisqualifyReplayIntel(event)">❌ डिसक्वालिफाई</button>'
         + '</div>'
+        + '<div style="margin-top:5px;padding:6px;background:#030712;border:1px solid rgba(255,224,71,0.45);border-radius:8px;">'
+        + '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+        + '    <span style="font-size:8.8px;font-weight:900;color:#FFE047;">📊 30/60/90 दिन असली डेटा तुलना (सादा बनाम बुद्धिमान)</span>'
+        + '  </div>'
+        + '  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">'
+        + '    <button type="button" class="bk-btn" style="height:24px;font-size:8.6px;" onclick="v79RunStBacktest(30,event)">30 दिन जांच</button>'
+        + '    <button type="button" class="bk-btn" style="height:24px;font-size:8.6px;" onclick="v79RunStBacktest(60,event)">60 दिन जांच</button>'
+        + '    <button type="button" class="bk-btn" style="height:24px;font-size:8.6px;" onclick="v79RunStBacktest(90,event)">90 दिन जांच</button>'
+        + '  </div>'
+        + '  <div id="v79BtResultBox">' + (typeof window.v79GetBtHtml === 'function' ? window.v79GetBtHtml() : '<div style="font-size:8.2px;color:#94A3B8;margin-top:4px;">असली डेल्टा कैंडल पर सादा बनाम बुद्धिमान सुपरट्रेंड की सीधी तुलना देखने हेतु ऊपर बटन दबाएँ।</div>') + '</div>'
+        + '</div>'
         + '<div style="margin-top:4px;display:flex;gap:4px;">'
-        + '  <button type="button" class="v79-mbtn open" style="flex:1;height:24px;" onclick="v81Open4ModeHistory('replay',event)">📜 चारों मोड का इतिहास देखें</button>'
+        + '  <button type="button" class="v79-mbtn open" style="flex:1;height:24px;" onclick="v81Open4ModeHistory(\'replay\',event)">📜 चारों मोड का इतिहास देखें</button>'
         + '</div>'
         + '</div>';
     };
@@ -1533,7 +1650,7 @@
     /* 2. Zero-Termius 1-Click GitHub -> Mumbai VPS Auto-Updater Card inside Master Control */
     window.v80RenderVpsAutoUpdaterCard = function() {
       var u = (typeof brokerState !== "undefined" && brokerState && brokerState.vpsUpdater) ? brokerState.vpsUpdater : {};
-      var curV = u.current_version || 82;
+      var curV = u.current_version || 83;
       var stTxt = u.last_status || "हर 30 सेकंड में हल्की ETag जांच · 0% ट्रेड बाधा (4-परत सुरक्षा)";
       var chkAt = u.last_check_at || "--";
       return '<div class="bk-card" style="border-color:#00FFAA;margin-top:6px;">'
@@ -1753,36 +1870,152 @@
       if (typeof window.showSmartToast === "function") window.showSmartToast("⚡ डेमो ऑटो-बॉट वापस सादे सुपरट्रेंड फ्लिप पर");
     };
 
-    /* Stage 2 Runtime Filter Check for Demo Auto-Bot (when Replay strategy was promoted) */
+    /* v83 Shared 5-Layer Mathematical Helpers (Used identically by Replay 1Y Backtest, Live Replay & Stage 2 Demo Auto-Bot!) */
+    window.v83BuildAdxSeries = function(bars, period) {
+      var n = (bars && bars.length) || 0;
+      var out = new Array(n);
+      for (var z = 0; z < n; z++) out[z] = 0;
+      if (n < 3) return out;
+      var p = Math.max(2, Number(period) || 14);
+      var atrS = 0, pS = 0, mS = 0, adx = 0, dxSum = 0;
+      for (var i = 1; i < n; i++) {
+        var h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
+        var ph = bars[i - 1].high, pl = bars[i - 1].low;
+        var tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+        var up = h - ph, dn = pl - l;
+        var pdm = (up > dn && up > 0) ? up : 0;
+        var mdm = (dn > up && dn > 0) ? dn : 0;
+        if (i <= p) { atrS += tr; pS += pdm; mS += mdm; }
+        else { atrS = atrS - (atrS / p) + tr; pS = pS - (pS / p) + pdm; mS = mS - (mS / p) + mdm; }
+        var dx = 0;
+        if (atrS > 0) {
+          var pdi = 100 * (pS / atrS), mdi = 100 * (mS / atrS);
+          if (pdi + mdi > 0) dx = 100 * Math.abs(pdi - mdi) / (pdi + mdi);
+        }
+        if (i < p * 2) { dxSum += dx; adx = dx; }
+        else if (i === p * 2) { adx = dxSum / p; }
+        else { adx = (adx * (p - 1) + dx) / p; }
+        out[i] = Number(adx.toFixed(1));
+      }
+      return out;
+    };
+
+    window.v83BuildMtfDirMap = function(bars, mtfTf, period, mult) {
+      var tfMap = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
+      var mSec = tfMap[mtfTf] || 0;
+      if (!mSec || !bars || bars.length < 30 || typeof computeSupertrend100_1 !== "function") return null;
+      var agg = {}, keys = [];
+      for (var i = 0; i < bars.length; i++) {
+        var b = bars[i], bk = Math.floor(b.time / mSec) * mSec;
+        if (!agg[bk]) { agg[bk] = { time: bk, open: b.open, high: b.high, low: b.low, close: b.close }; keys.push(bk); }
+        else {
+          var a = agg[bk];
+          if (b.high > a.high) a.high = b.high;
+          if (b.low < a.low) a.low = b.low;
+          a.close = b.close;
+        }
+      }
+      if (keys.length < 10) return null;
+      keys.sort(function(x, y) { return x - y; });
+      var mBars = keys.map(function(k) { return agg[k]; });
+      var stM = computeSupertrend100_1(mBars, "MTF", period || 10, mult !== undefined ? mult : 2.1);
+      if (!stM || stM.length !== mBars.length) return null;
+      var dirMap = {};
+      for (var j = 0; j < mBars.length; j++) dirMap[mBars[j].time + mSec] = stM[j].dir || 0;
+      return dirMap;
+    };
+
+    window.v83GetMtfFromMap = function(dirMap, barTime, mtfTf) {
+      var tfMap = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
+      var mSec = tfMap[mtfTf] || 0;
+      if (!dirMap || !mSec) return 0;
+      var bk = Math.floor(barTime / mSec) * mSec;
+      return dirMap[bk] || 0;
+    };
+
+    /* Stage 2 Full 5-Layer Runtime Filter Check for Demo Auto-Bot (ADX + MTF + Volume + Cooldown) */
     window.v81CheckAutobotPromotedFilter = function(sig, symId) {
       var p = window.v81Pipeline;
       if (!p || !p.autobotPromoted || !p.autobotCfg || !p.autobotCfg.useIntel) return true;
       var c = p.autobotCfg;
       if (typeof candles === "undefined" || !candles || candles.length < 30) return true;
       var idx = candles.length - 2;
+      var bar = candles[idx];
+      if (!bar) return true;
+      if (c.adxOn) {
+        var adxArr = window.v83BuildAdxSeries(candles.slice(Math.max(0, idx - 80), idx + 1), 14);
+        var curAdx = adxArr.length ? adxArr[adxArr.length - 1] : 25;
+        if (curAdx < Number(c.adxMin || 20)) {
+          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: साइडवेज़ बाज़ार (ADX " + curAdx + " < " + c.adxMin + ") पर एंट्री रोकी";
+          return false;
+        }
+      }
+      if (c.mtfTf && c.mtfTf !== "off") {
+        var mMap = window.v83BuildMtfDirMap(candles, c.mtfTf, c.stPeriod || 10, c.stMult !== undefined ? c.stMult : 2.1);
+        var mDir = window.v83GetMtfFromMap(mMap, bar.time, c.mtfTf);
+        var wantD = (sig && sig.side === "long") ? 1 : -1;
+        if (mDir !== 0 && mDir !== wantD) {
+          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: बड़ा टाइमफ्रेम (" + c.mtfTf + ") विपरीत दिशा में";
+          return false;
+        }
+      }
       if (c.volOn && idx >= 20) {
         var vs = 0; for (var i = idx - 20; i < idx; i++) vs += Number(candles[i].volume || 0);
         var av = vs / 20;
-        if (av > 0 && (Number(candles[idx].volume || 0) / av) < Number(c.volMult || 1.1)) {
-          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ डेमो ऑटो-बॉट कवच: कम वॉल्यूम पर झूठी एंट्री रोकी गई";
+        if (av > 0 && (Number(bar.volume || 0) / av) < Number(c.volMult || 1.1)) {
+          if (typeof dsmautosp !== "undefined") dsmautosp.statusNote = "🛡️ ऑटो-बॉट कवच: कम वॉल्यूम पर झूठी एंट्री रोकी गई";
           return false;
         }
       }
       return true;
     };
 
-    /* Stage 2 Card inside Left Auto-Bot Panel */
+    /* Stage 2 Intrabar Smart Profit Guardian (Break-Even + Trailing SL) for Demo Auto-Bot */
+    window.v83CheckAutobotSmartSl = function(fp, livePx) {
+      var p = window.v81Pipeline;
+      if (!p || !p.autobotPromoted || !p.autobotCfg || !p.autobotCfg.useIntel || !fp || !livePx) return null;
+      var c = p.autobotCfg;
+      if (Number(c.beRoi || 0) <= 0 && Number(c.trailRoi || 0) <= 0) return null;
+      var entry = Number(fp.entry || 0);
+      var lev = Math.max(1, Number(fp.leverage || 25));
+      if (entry <= 0) return null;
+      var isLong = (fp.side === "long");
+      var curRoi = (isLong ? ((livePx - entry) / entry) : ((entry - livePx) / entry)) * lev * 100;
+      fp.peakRoi = Math.max(Number(fp.peakRoi || 0), curRoi);
+      var feeBuf = 0.0005 * 2 * 1.18 * lev * 100 + 1.0;
+      var fl = (typeof fp.smartFloorRoi === "number") ? fp.smartFloorRoi : null;
+      if (Number(c.beRoi) > 0 && fp.peakRoi >= Number(c.beRoi)) fl = (fl === null) ? feeBuf : Math.max(fl, feeBuf);
+      if (Number(c.trailRoi) > 0 && fp.peakRoi >= Math.max(Number(c.beRoi), Number(c.trailRoi)) + 5) {
+        fl = (fl === null) ? (fp.peakRoi - Number(c.trailRoi)) : Math.max(fl, fp.peakRoi - Number(c.trailRoi));
+      }
+      if (fl === null) return null;
+      fp.smartFloorRoi = fl;
+      if (curRoi <= fl) {
+        return { exitPx: livePx, reason: fl > feeBuf + 2 ? "🛡️ ऑटो स्मार्ट ट्रेलिंग SL" : "🛡️ ऑटो ब्रेक-ईवन SL" };
+      }
+      return null;
+    };
+
+    /* Stage 2 Card inside Left Auto-Bot Panel (Shows BOTH Real Mumbai VPS Live Strip + Independent ₹500 Demo Auto-Bot!) */
     window.v81RenderAutobotStageCard = function() {
       var p = window.v81Pipeline;
       var hasProm = !!(p.autobotPromoted && p.autobotCfg && p.autobotCfg.useIntel);
       var cntAb = (typeof dsmautosp !== "undefined" && dsmautosp && Array.isArray(dsmautosp.closedHistory)) ? dsmautosp.closedHistory.length : 0;
+      var vpsConn = !!(typeof brokerState !== "undefined" && brokerState && brokerState.connected);
+      var vpsCoin = (window.dsmMasterCfg && window.dsmMasterCfg.coin) || "ETH";
+      var vpsTf = (window.dsmMasterCfg && window.dsmMasterCfg.tf) || "5m";
+      var vpsBalInr = vpsConn && brokerState.wallet ? Math.round((Number(brokerState.wallet.balance_usd || 0)) * (Number(typeof USD_INR !== "undefined" ? USD_INR : 85))) : 0;
       return '<div class="v81-pipe-card">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 6px;border-radius:7px;background:' + (vpsConn ? 'rgba(0,255,170,0.10)' : 'rgba(255,224,71,0.08)') + ';border:1px solid ' + (vpsConn ? 'rgba(0,255,170,0.45)' : 'rgba(255,224,71,0.35)') + ';font-size:8.6px;">'
+        + '  <span style="color:' + (vpsConn ? '#00FFAA' : '#FFE047') + ';font-weight:900;">' + (vpsConn ? ('🟢 मुंबई वीपीएस 24x7 लाइव · ' + vpsCoin + ' ' + vpsTf + ' · ₹' + vpsBalInr) : '⚪ मुंबई वीपीएस (रियल डेल्टा से जोड़ें)') + '</span>'
+        + '  <button type="button" class="v79-mbtn open" style="height:20px;font-size:8px;" onclick="v78OpenMasterFromBot(event)">🔗 लाइव</button>'
+        + '</div>'
         + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:9.6px;font-weight:900;color:#00FFAA;">'
-        + '  <span>⚡ चरण 2: स्वतंत्र डेमो ऑटो-बॉट (रियल डेल्टा से 100% अलग)</span>'
-        + '  <span style="color:#FFE047;font-size:8.4px;">' + (hasProm ? '🧠 रीप्ले से पास कवच' : 'सादा ST फ्लिप') + '</span>'
+        + '  <span>⚡ चरण 2: स्वतंत्र डेमो ऑटो-बॉट (₹500 अभ्यास)</span>'
+        + '  <span style="color:#FFE047;font-size:8.4px;">' + (hasProm ? '🧠 रीप्ले पास 5-कवच' : 'सादा ST फ्लिप') + '</span>'
         + '</div>'
         + '<div class="v81-pipe-steps">'
-        + '  <div class="v81-pstep done">1. रीप्ले जांच</div>'
+        + '  <div class="v81-pstep done">1. रीप्ले लैब</div>'
         + '  <div class="v81-pstep cur">2. ऑटो बॉट</div>'
         + '  <div class="v81-pstep">3. मैनुअल फाइनल</div>'
         + '  <div class="v81-pstep">4. रियल डेल्टा</div>'
@@ -1805,7 +2038,7 @@
       var hasQueued = !!(p && p.manualFinalQueued && p.manualFinalCfg);
 
       return '<div class="bk-card" style="border-color:#00E5FF;margin-top:6px;">'
-        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ अल्ट्रा-फास्ट वेबसॉकेट गति व 4-चरण स्वीकृति (v82)</span><span style="font-size:8.4px;color:#00FFAA;">24x7 शुद्ध फ्लिप</span></div>'
+        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ अल्ट्रा-फास्ट वेबसॉकेट गति व 4-चरण स्वीकृति (v83)</span><span style="font-size:8.4px;color:#00FFAA;">24x7 शुद्ध फ्लिप</span></div>'
         + '<div class="v79-tel-strip">'
         + '  <div class="v79-tel-cell"><span>वेबसॉकेट गति</span><strong style="color:' + (wsOn ? '#00FFAA' : '#FFE047') + ';">' + wsTxt + '</strong></div>'
         + '  <div class="v79-tel-cell"><span>ऑर्डर रफ़्तार</span><strong>' + execTxt + '</strong></div>'

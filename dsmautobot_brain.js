@@ -6482,13 +6482,24 @@
 
       if (dsmautosp.futPos && isFinite(liveFutPx) && liveFutPx > 0) {
         var fp = dsmautosp.futPos;
-        var hitSpike = (fp.side === 'long') ? (liveFutPx <= fp.spikeSl) : (liveFutPx >= fp.spikeSl);
+        if (typeof window.v83CheckAutobotSmartSl === 'function') {
+          var abSmart = window.v83CheckAutobotSmartSl(fp, liveFutPx);
+          if (abSmart) {
+            dsmautospCloseFuturesPos(abSmart.exitPx, abSmart.reason);
+            dsmautosp.statusNote = abSmart.reason + ' सक्रिय · मुनाफा सुरक्षित';
+            if (autoTradeOpen) renderAutoTradePanel();
+          }
+        }
+        if (dsmautosp.futPos) {
+          fp = dsmautosp.futPos;
+          var hitSpike = (fp.side === 'long') ? (liveFutPx <= fp.spikeSl) : (liveFutPx >= fp.spikeSl);
         if (hitSpike) {
           dsmautosp.lockedDirAfterSpike = fp.side;
           dsmautospCloseFuturesPos(fp.spikeSl, '25% स्पाइक SL');
           dsmautosp.statusNote = '🛡️ बड़ा स्पाइक आया — 25% सुरक्षा SL से खाता बचाया गया (उल्टे फ्लिप की प्रतीक्षा)';
           showSmartToast('🛡️ DSMAUTOSP 25% स्पाइक सुरक्षा SL ट्रिगर — खाता सुरक्षित');
           if (autoTradeOpen) renderAutoTradePanel();
+          }
         }
       }
 

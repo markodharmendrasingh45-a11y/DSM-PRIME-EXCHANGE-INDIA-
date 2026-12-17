@@ -4591,9 +4591,19 @@
         closedOnlySignals: (st100State.closedOnlySignals !== false)
       };
       var useCache = (!activeCtxPaneUid && !periodOverride && !multOverride);
+      var useAdaptiveSt = false;
+      try {
+        var curProfSt = window.__DSM_APP_MODE || 'manual';
+        if ((curProfSt === 'replay' || (typeof replayState !== 'undefined' && replayState && replayState.active)) && window.v80RplIntel && window.v80RplIntel.enabled && window.v80RplIntel.adaptive) {
+          useAdaptiveSt = true;
+        } else if (curProfSt === 'autobot' && window.v81Pipeline && window.v81Pipeline.autobotPromoted && window.v81Pipeline.autobotCfg && window.v81Pipeline.autobotCfg.useIntel && window.v81Pipeline.autobotCfg.adaptive) {
+          useAdaptiveSt = true;
+        }
+      } catch (e) {}
       var stTag = (isRnkBars ? 'R' : 'C') + period + '_' + mult + '_' + srcKind + '_' + atrMeth
         + '_' + (opts.useAdvEngulf ? 'E' : 'S') + '_' + opts.engulfFilter
-        + '_' + (opts.bodyOnlyRenko ? '1' : '0') + (opts.strictColorLock ? '1' : '0') + (opts.closedOnlySignals ? '1' : '0');
+        + '_' + (opts.bodyOnlyRenko ? '1' : '0') + (opts.strictColorLock ? '1' : '0') + (opts.closedOnlySignals ? '1' : '0')
+        + (useAdaptiveSt ? '_ADP1' : '_ADP0');
       var key = (symId || currentSym) + '|' + (currentTf || '5m') + '|' + stTag + '|' + n + '|' + lastB.time + '|' + lastB.high + '|' + lastB.low + '|' + lastB.close + '|' + (lastB.isLiveForming ? 'G' : 'F');
       if (useCache && st100State.cacheKey === key && st100State.cacheArr.length === n) {
         return st100State.cacheArr;
@@ -4601,7 +4611,7 @@
 
       /* O(1) Incremental Fast Path for Wilder RMA on live tick! */
       var basePrefix = (symId || currentSym) + '|' + (currentTf || '5m') + '|' + stTag + '|' + n + '|' + lastB.time;
-      if (useCache && atrMeth === 'rma' && st100State.fastBaseKey === basePrefix && st100State.cacheArr.length === n && st100State.fastPrev) {
+      if (useCache && !useAdaptiveSt && atrMeth === 'rma' && st100State.fastBaseKey === basePrefix && st100State.cacheArr.length === n && st100State.fastPrev) {
         var fp = st100State.fastPrev;
         var k = n - 1;
         var prevBarL = bars[k - 1];
@@ -4644,6 +4654,16 @@
           else atr[i] = ((atr[i - 1] * (period - 1)) + trVal) / period;
         }
 
+        var effMultI = mult;
+        if (useAdaptiveSt && mult > 0 && i >= 20) {
+          var aSum20 = 0;
+          for (var ai = i - 20; ai < i; ai++) aSum20 += atr[ai];
+          var avgAtr20 = aSum20 / 20;
+          if (avgAtr20 > 0) {
+            var vrAtr = Math.max(0.70, Math.min(1.45, atr[i] / avgAtr20));
+            effMultI = Number((mult * (0.85 + 0.15 * vrAtr)).toFixed(4));
+          }
+        }
         var prevOut = (i > 0) ? out[i - 1] : null;
         out[i] = dsmEvalAdvStStep(
           c, (i > 0 ? bars[i - 1] : null), i,
@@ -4652,7 +4672,7 @@
           prevOut ? prevOut.fLo : 0,
           prevOut ? prevOut.consecG : 0,
           prevOut ? prevOut.consecR : 0,
-          atr[i], mult, srcKind, opts
+          atr[i], effMultI, srcKind, opts
         );
       }
 
@@ -6776,19 +6796,63 @@
         pos = null;
       }
 
+      /* v83: Wire FULL 5-Layer Intelligent SuperTrend into 1-Tap 1-Year Backtest when enabled! */
+      var v83UseIntelSim = !!(window.v80RplIntel && window.v80RplIntel.enabled);
+      var v83SimCfg = v83UseIntelSim ? Object.assign({}, window.v80RplIntel) : null;
+      var v83SimBlocked = 0, v83SimSavedFee = 0, v83SimSmartExits = 0, v83SimConsecLoss = 0, v83SimCoolLeft = 0;
+      var v83SimAdx = (v83UseIntelSim && v83SimCfg.adxOn && typeof window.v83BuildAdxSeries === 'function')
+        ? window.v83BuildAdxSeries(bars, 14) : null;
+      var v83SimMtfMap = (v83UseIntelSim && v83SimCfg.mtfTf && v83SimCfg.mtfTf !== 'off' && typeof window.v83BuildMtfDirMap === 'function')
+        ? window.v83BuildMtfDirMap(bars, v83SimCfg.mtfTf, _pS, _mS) : null;
+      var v83FeeRtPctSim = 0.0005 * 2 * 1.18 * lev * 100;
+
       for (var i = startIdx; i < bars.length; i++) {
         var b = bars[i];
         var cSt = stArr[i], pSt = stArr[i - 1];
         if (!cSt || !pSt) continue;
 
-        /* 1. 25% Spike SL Intra-Candle Check */
+        /* 1A. Layer 5 Smart Profit Guardian (Break-Even + Trailing SL) Intra-Candle Check */
+        if (v83UseIntelSim && pos && b.time > pos.entryTime && (Number(v83SimCfg.beRoi) > 0 || Number(v83SimCfg.trailRoi) > 0)) {
+          var isLSim = (pos.side === 'long');
+          var favPxS = isLSim ? b.high : b.low;
+          var advPxS = isLSim ? b.low : b.high;
+          var favRoiS = (isLSim ? ((favPxS - pos.entry) / pos.entry) : ((pos.entry - favPxS) / pos.entry)) * lev * 100;
+          var advRoiS = (isLSim ? ((advPxS - pos.entry) / pos.entry) : ((pos.entry - advPxS) / pos.entry)) * lev * 100;
+          pos.peakRoi = Math.max(Number(pos.peakRoi || 0), favRoiS);
+          var flR = (typeof pos.smartFloorRoi === 'number') ? pos.smartFloorRoi : null;
+          if (Number(v83SimCfg.beRoi) > 0 && pos.peakRoi >= Number(v83SimCfg.beRoi)) {
+            var beF = v83FeeRtPctSim + 1.0;
+            flR = (flR === null) ? beF : Math.max(flR, beF);
+          }
+          if (Number(v83SimCfg.trailRoi) > 0 && pos.peakRoi >= Math.max(Number(v83SimCfg.beRoi), Number(v83SimCfg.trailRoi)) + 5) {
+            var trF = pos.peakRoi - Number(v83SimCfg.trailRoi);
+            flR = (flR === null) ? trF : Math.max(flR, trF);
+          }
+          if (flR !== null) {
+            pos.smartFloorRoi = flR;
+            if (advRoiS <= flR) {
+              var slMv = flR / (lev * 100);
+              var exSmart = Number((isLSim ? pos.entry * (1 + slMv) : pos.entry * (1 - slMv)).toFixed(dec));
+              var prevWinsS = wins;
+              closePosSim(exSmart, b.time, flR > v83FeeRtPctSim + 2 ? 'ट्रेलिंग SL' : 'ब्रेक-ईवन SL');
+              v83SimSmartExits++;
+              if (wins > prevWinsS) v83SimConsecLoss = 0; else { v83SimConsecLoss++; if (Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars)); }
+            }
+          }
+        }
+
+        /* 1B. 25% Spike SL Intra-Candle Check */
         if (pos && b.time > pos.entryTime) {
           var hitSpk = (pos.side === 'long') ? (b.low <= pos.spikeSl) : (b.high >= pos.spikeSl);
           if (hitSpk) {
             lockedDir = pos.side;
             closePosSim(pos.spikeSl, b.time, 'SPIKE');
+            v83SimConsecLoss++;
+            if (v83UseIntelSim && Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars));
           }
         }
+
+        if (v83SimCoolLeft > 0) v83SimCoolLeft--;
 
         /* 2. Strict SuperTrend Close Crossover Flip */
         var flip = null;
@@ -6797,9 +6861,38 @@
 
         if (flip) {
           if (lockedDir && lockedDir !== flip) lockedDir = null;
-          if (pos && pos.side !== flip) closePosSim(b.close, b.time, 'FLIP');
+          if (pos && pos.side !== flip) {
+            var prevWFlip = wins;
+            closePosSim(b.close, b.time, 'FLIP');
+            if (wins > prevWFlip) v83SimConsecLoss = 0;
+            else {
+              v83SimConsecLoss++;
+              if (v83UseIntelSim && Number(v83SimCfg.cooldownBars) > 0 && v83SimConsecLoss >= 2) v83SimCoolLeft = Math.round(Number(v83SimCfg.cooldownBars));
+            }
+          }
 
-          if (!pos && lockedDir !== flip && !stoppedOut) {
+          /* 2B. Layers 2-4 + Cooldown Intelligent Entry Filter in 1-Tap Backtest */
+          var allowSimEntry = true;
+          if (v83UseIntelSim && !pos && lockedDir !== flip && !stoppedOut) {
+            if (v83SimCoolLeft > 0) allowSimEntry = false;
+            if (allowSimEntry && v83SimAdx && v83SimAdx[i] < Number(v83SimCfg.adxMin || 20)) allowSimEntry = false;
+            if (allowSimEntry && v83SimMtfMap && typeof window.v83GetMtfFromMap === 'function') {
+              var mDirS = window.v83GetMtfFromMap(v83SimMtfMap, b.time, v83SimCfg.mtfTf);
+              var wantDS = (flip === 'long') ? 1 : -1;
+              if (mDirS !== 0 && mDirS !== wantDS) allowSimEntry = false;
+            }
+            if (allowSimEntry && v83SimCfg.volOn && i >= 20) {
+              var vSm = 0; for (var vj = i - 20; vj < i; vj++) vSm += Number(bars[vj].volume || 0);
+              var vAv = vSm / 20;
+              if (vAv > 0 && (Number(b.volume || 0) / vAv) < Number(v83SimCfg.volMult || 1.1)) allowSimEntry = false;
+            }
+            if (!allowSimEntry) {
+              v83SimBlocked++;
+              v83SimSavedFee += fund * lev * 0.0005 * 2 * 1.18;
+            }
+          }
+
+          if (allowSimEntry && !pos && lockedDir !== flip && !stoppedOut) {
             var ord = rbCalcRealDeltaOrder(fund, b.close, lev, symObj, false);
             if (!ord || ord.lots < 1) {
               /* v70: 1-Tap Backtest strictly respects BOTH Panel Switches (reloadOnZero + reloadBankFirst) & Max 5 Rounds! */
@@ -6830,6 +6923,12 @@
         };
       }
       if (pos) closePosSim(bars[bars.length - 1].close, bars[bars.length - 1].time, 'END');
+      if (v83UseIntelSim && window.v80RplIntel) {
+        window.v80RplIntel.blockedCount = v83SimBlocked;
+        window.v80RplIntel.savedFeeInr = Number(v83SimSavedFee.toFixed(1));
+        window.v80RplIntel.smartSlExits = v83SimSmartExits;
+        window.v80RplIntel.lastReason = '✅ 1-साल बैकटेस्ट पूरा: ' + v83SimBlocked + ' झूठे फ्लिप रोके · ₹' + Math.round(v83SimSavedFee) + ' फीस-जीएसटी बची · ' + v83SimSmartExits + ' स्मार्ट SL एग्जिट';
+      }
 
       var finalWorth = fund + bank;
       var netTotalPnl = finalWorth - pocket;
@@ -8469,7 +8568,7 @@
       var tfs = ['1m','3m','5m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 82</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 83</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')
