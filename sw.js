@@ -1,20 +1,29 @@
-const CACHE_NAME = "dsm-prime-pwa-v81";
+const CACHE_NAME = "dsm-prime-pwa-v82";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=81",
-  "./chart_engine.js?v=81",
-  "./wallet_replay.js?v=81",
-  "./option_split.js?v=81",
-  "./dsmautobot_brain.js?v=81",
-  "./tools_news.js?v=81",
-  "./broker_pro.js?v=81",
-  "./tax_14tf_vps.js?v=81",
+  "./style.css?v=82",
+  "./chart_engine.js?v=82",
+  "./wallet_replay.js?v=82",
+  "./option_split.js?v=82",
+  "./dsmautobot_brain.js?v=82",
+  "./tools_news.js?v=82",
+  "./broker_pro.js?v=82",
+  "./dsm_pro_core.js?v=82",
+  "./tax_14tf_vps.js?v=82",
   "./manifest.json",
-  "./icon-192.png?v=81",
-  "./icon-512.png?v=81",
-  "./founder_sign.png?v=81"
+  "./icon-192.png?v=82",
+  "./icon-512.png?v=82",
+  "./founder_sign.png?v=82"
 ];
+
+function isValidStaticResp(url, resp) {
+  if (!resp || resp.status !== 200) return false;
+  const ct = (resp.headers.get("content-type") || "").toLowerCase();
+  if (url.pathname.endsWith(".js") && ct.indexOf("html") !== -1) return false;
+  if (url.pathname.endsWith(".css") && ct.indexOf("html") !== -1) return false;
+  return true;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -76,16 +85,16 @@ self.addEventListener("fetch", (event) => {
   if (isStaticAsset) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
-        if (cached) {
+        if (cached && isValidStaticResp(url, cached)) {
           fetch(event.request).then((resp) => {
-            if (resp && resp.status === 200) {
+            if (isValidStaticResp(url, resp)) {
               caches.open(CACHE_NAME).then((c) => c.put(event.request, resp.clone())).catch(() => {});
             }
           }).catch(() => {});
           return cached;
         }
         return fetch(event.request).then((resp) => {
-          if (resp && resp.status === 200) {
+          if (isValidStaticResp(url, resp)) {
             const clone = resp.clone();
             caches.open(CACHE_NAME).then((c) => c.put(event.request, clone)).catch(() => {});
           }
@@ -105,7 +114,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isNavOrManifest) {
     event.respondWith(
-      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 750)
+      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 900)
         .then((resp) => {
           if (resp && resp.status === 200) {
             const clone = resp.clone();

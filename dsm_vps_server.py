@@ -1,0 +1,3689 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+DSM PRIME EXCHANGE INDIA — Ubuntu 24.04 Cloud VPS Backend Server (v3)
+- Zero external dependencies (Python 3 standard library + SQLite)
+- All 14 Timeframes Parallel Scanner: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1d, 1w, 2w, 1M
+- Automatic Smart Candle Aggregation fallback for 12h (from 6h), 2w (from 1w), 1M (from 1d)
+- Exact Delta Exchange India Fee Engine (Futures, Options w/ 3.5% premium cap, Gold & Silver, RWA, Spot, Scalper Offer, Settlement, 18% GST)
+- Private PIN Auth + Server-Side Locked API Vault (0600) + Cursor-Resumable Full History Sync
+"""
+
+import os
+import sys
+import json
+import gzip
+import time
+import hmac
+import shutil
+import secrets
+import hashlib
+import re
+import base64
+import sqlite3
+import urllib.request
+import urllib.parse
+import urllib.error
+from datetime import datetime, timezone
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+PORT = int(os.environ.get("DSM_PORT", "8080"))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "dsm_prime.db")
+SECRETS_PATH = os.path.join(BASE_DIR, "dsm_secrets.json")
+MASTER_CONFIG_PATH = os.path.join(BASE_DIR, "dsm_master_config.json")
+BACKUP_DIR = os.path.join(BASE_DIR, "backups")
+APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
+APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
+VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
+DSM_VPS_VERSION = 82
+DELTA_BASE = "https://api.india.delta.exchange"
+
+SESSIONS = {}
+SESSION_TTL = 7 * 24 * 3600
+
+# All 14 requested timeframes: (res_code, approx_seconds, hindi_label, fallback_base_res)
+TIMEFRAMES = [
+    ("1m", 60, "1 मिनट", None),
+    ("3m", 180, "3 मिनट", None),
+    ("5m", 300, "5 मिनट", None),
+    ("15m", 900, "15 मिनट", None),
+    ("30m", 1800, "30 मिनट", None),
+    ("1h", 3600, "1 घंटा", None),
+    ("2h", 7200, "2 घंटा", None),
+    ("4h", 14400, "4 घंटा", None),
+    ("6h", 21600, "6 घंटा", None),
+    ("12h", 43200, "12 घंटा", "6h"),
+    ("1d", 86400, "1 दिन", None),
+    ("1w", 604800, "1 सप्ताह", None),
+    ("2w", 1209600, "2 सप्ताह", "1w"),
+    ("1M", 2592000, "1 महीना", "1d"),
+]
+
+STATIC_MIME = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/manifest.json": ("manifest.json", "application/manifest+json; charset=utf-8"),
+    "/sw.js": ("sw.js", "application/javascript; charset=utf-8"),
+    "/icon-192.png": ("assets/icon-192.png", "image/png"),
+    "/icon-512.png": ("assets/icon-512.png", "image/png"),
+}
+
+# 100% Exact Official Delta Exchange India Fee Schedule, Liquidation Fees & Contract Specs (v76)
+FEE_SCHEDULE = {
+    "futures": {"taker": 0.0005, "maker": 0.0002, "scalper_eligible": True},
+    "options": {"taker": 0.0001, "maker": 0.0001, "premium_cap": 0.035, "scalper_eligible": False},
+    "straddle": {"taker": 0.0001, "maker": 0.0001, "premium_cap": 0.035, "scalper_eligible": False},
+    "gold_silver": {"taker": 0.0001, "maker": 0.0001, "scalper_eligible": False},
+    "rwa": {"taker": 0.0002, "maker": 0.0002, "scalper_eligible": True},
+    "spot": {"buy": 0.0, "sell": 0.001, "scalper_eligible": False},
+}
+LIQUIDATION_FEES = {
+    "futures": {
+        "BTC": 0.0005, "ETH": 0.0010, "PAXG": 0.0020,
+        "MAX_100X": 0.0010, "MAX_50X": 0.0020, "MAX_25X": 0.0050, "MAX_20X": 0.0050, "MAX_10X": 0.0100,
+    },
+    "options": {
+        "BTC": {"prem_pct": 0.20, "notional_pct": 0.0005},
+        "ETH": {"prem_pct": 0.20, "notional_pct": 0.0010},
+        "XAUT": {"prem_pct": 0.20, "notional_pct": 0.0005},
+    },
+}
+DEPOSIT_WITHDRAWAL_FEE_PCT = 0.0
+CONTRACT_SPECS = {
+    "ETHUSD": {
+        "name": "एथेरियम परपेचुअल फ्यूचर्स", "lot_size": 0.01, "max_leverage": 200,
+        "im_base_pct": 0.5, "mm_base_pct": 0.25, "scale_threshold_usd": 100000.0,
+        "im_scale_step_pct": 0.000004, "mm_scale_step_pct": 0.000002,
+        "tick_size_usd": 0.05, "impact_notional_usd": 250000.0, "funding_hours": 8,
+        "funding_cap_pct": 1.0, "position_limit_usd": 2500000.0, "settlement_currency": "INR",
+    },
+    "BTC_OPTIONS": {
+        "name": "बीटीसी ऑप्शंस (कॉल / पुट)", "lot_size": 0.001, "max_leverage": 200,
+        "short_im_base_pct": 0.5, "short_mm_base_pct": 0.25, "scale_threshold_usd": 200000.0,
+        "im_scale_step_pct": 0.000002, "mm_scale_step_pct": 0.000001,
+        "tick_size_usd": 0.1, "impact_notional_usd": 10000.0, "expiry_ist": "5:30 PM IST",
+        "exercise_twap_min": 30, "position_limit_lots": 50000, "max_oi_usd": 40000000.0, "settlement_currency": "INR",
+    },
+    "BTC_STRADDLE": {
+        "name": "बीटीसी स्ट्रैडल (एमवी कॉन्ट्रैक्ट)", "lot_size": 0.001, "max_leverage": 200,
+        "short_im_base_pct": 0.5, "short_mm_base_pct": 0.25, "scale_threshold_usd": 200000.0,
+        "im_scale_step_pct": 0.000002, "mm_scale_step_pct": 0.000001,
+        "tick_size_usd": 0.1, "strike_interval_usd": 200.0, "expiry_ist": "5:30 PM IST",
+        "position_limit_lots": 50000, "settlement_currency": "INR",
+    },
+}
+GST_RATE = 0.18
+
+
+def calculate_exact_delta_fees(
+    category,
+    notional_inr,
+    entry_type="taker",
+    exit_type="taker",
+    option_premium_inr=0.0,
+    scalper_discount_pct=0.0,
+    spot_side="both",
+):
+    """
+    100% Exact Delta Exchange India Fee Calculation:
+    - Fees apply on Notional / Order Value
+    - Options capped at 3.5% of Option Premium per leg
+    - Scalper Offer up to 50% off on Futures and RWA Tokens
+    - Settlement fee applies Taker Fees to open contracts
+    - Spot: Buy 0%, Sell 0.1%
+    - 18% GST on total trading fees
+    """
+    cat = (category or "futures").lower()
+    cfg = FEE_SCHEDULE.get(cat, FEE_SCHEDULE["futures"])
+    notional = max(0.0, float(notional_inr or 0.0))
+    opt_prem = max(0.0, float(option_premium_inr or 0.0))
+    disc = max(0.0, min(50.0, float(scalper_discount_pct or 0.0))) if cfg.get("scalper_eligible") else 0.0
+    disc_mult = 1.0 - (disc / 100.0)
+
+    if cat == "spot":
+        entry_fee = 0.0 if spot_side in ("buy", "both") else notional * cfg["sell"]
+        exit_fee = notional * cfg["sell"] if spot_side in ("sell", "both") else 0.0
+        if spot_side == "sell":
+            entry_fee = 0.0
+            exit_fee = notional * cfg["sell"]
+        cap_applied = False
+    else:
+        entry_rate = (cfg["maker"] if entry_type == "maker" else cfg["taker"]) * disc_mult
+        # Settlement always charges Taker fee
+        exit_rate = (cfg["maker"] if exit_type == "maker" else cfg["taker"]) * disc_mult
+
+        entry_fee = notional * entry_rate
+        exit_fee = notional * exit_rate
+        cap_applied = False
+
+        if cat == "options" and opt_prem > 0:
+            max_leg_fee = opt_prem * cfg["premium_cap"]
+            if entry_fee > max_leg_fee:
+                entry_fee = max_leg_fee
+                cap_applied = True
+            if exit_fee > max_leg_fee:
+                exit_fee = max_leg_fee
+                cap_applied = True
+
+    total_trading_fee = entry_fee + exit_fee
+    gst = total_trading_fee * GST_RATE
+    grand_total = total_trading_fee + gst
+
+    return {
+        "category": cat,
+        "notional_inr": round(notional, 2),
+        "option_premium_inr": round(opt_prem, 2),
+        "scalper_discount_pct": disc,
+        "cap_applied": cap_applied,
+        "entry_fee": round(entry_fee, 4),
+        "exit_fee": round(exit_fee, 4),
+        "total_trading_fee": round(total_trading_fee, 4),
+        "gst_18": round(gst, 4),
+        "grand_total_fee": round(grand_total, 4),
+    }
+
+
+def init_db():
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS candle_cache (
+            symbol TEXT NOT NULL,
+            resolution TEXT NOT NULL,
+            ts INTEGER NOT NULL,
+            o REAL, h REAL, l REAL, c REAL, v REAL,
+            PRIMARY KEY (symbol, resolution, ts)
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS fills (
+            id TEXT PRIMARY KEY,
+            created_at TEXT,
+            ts INTEGER,
+            symbol TEXT,
+            side TEXT,
+            size REAL,
+            price REAL,
+            commission REAL,
+            realized_pnl REAL,
+            currency TEXT,
+            raw_json TEXT
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS wallet_tx (
+            id TEXT PRIMARY KEY,
+            created_at TEXT,
+            ts INTEGER,
+            tx_type TEXT,
+            amount REAL,
+            asset_symbol TEXT,
+            balance REAL,
+            meta_json TEXT
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS sync_state (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+def set_state(key, value):
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("INSERT OR REPLACE INTO sync_state (key, value) VALUES (?, ?)", (key, json.dumps(value)))
+    conn.commit()
+    conn.close()
+
+
+def get_state(key, default=None):
+    conn = sqlite3.connect(DB_PATH)
+    row = conn.execute("SELECT value FROM sync_state WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    if row:
+        try:
+            return json.loads(row[0])
+        except Exception:
+            return row[0]
+    return default
+
+
+def load_secrets():
+    if not os.path.exists(SECRETS_PATH):
+        return {"pin_hash": "", "pin_salt": "", "api_key": "", "api_secret": ""}
+    try:
+        with open(SECRETS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {"pin_hash": "", "pin_salt": "", "api_key": "", "api_secret": ""}
+
+
+def save_secrets(data):
+    with open(SECRETS_PATH, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    try:
+        os.chmod(SECRETS_PATH, 0o600)
+    except Exception:
+        pass
+
+
+def hash_pin(pin, salt):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+
+
+def verify_session(headers):
+    sec = load_secrets()
+    bridge_tok = (headers.get("X-Bridge-Token") or "").strip()
+    saved_bridge = str(sec.get("bridge_token") or os.environ.get("DSM_BRIDGE_TOKEN") or "DSM2026").strip()
+    if bridge_tok and saved_bridge and bridge_tok == saved_bridge:
+        return True
+    if not sec.get("pin_hash"):
+        return True
+    token = (headers.get("X-DSM-Token") or bridge_tok or "").strip()
+    if not token or token not in SESSIONS:
+        return False
+    if SESSIONS[token] < time.time():
+        SESSIONS.pop(token, None)
+        return False
+    return True
+
+
+def create_db_backup():
+    if not os.path.exists(DB_PATH):
+        return None
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dst = os.path.join(BACKUP_DIR, f"dsm_prime_{stamp}.db")
+    shutil.copy2(DB_PATH, dst)
+    files = sorted(
+        [os.path.join(BACKUP_DIR, x) for x in os.listdir(BACKUP_DIR) if x.endswith(".db")],
+        reverse=True,
+    )
+    for old in files[7:]:
+        try:
+            os.remove(old)
+        except Exception:
+            pass
+    return os.path.basename(dst)
+
+
+def ensure_pwa_icons_from_html():
+    """Extract embedded golden DSM PNG icon from index.html if assets/icon-*.png are missing."""
+    try:
+        assets_dir = os.path.join(BASE_DIR, "assets")
+        os.makedirs(assets_dir, exist_ok=True)
+        ic192 = os.path.join(assets_dir, "icon-192.png")
+        ic512 = os.path.join(assets_dir, "icon-512.png")
+        if os.path.exists(ic192) and os.path.exists(ic512):
+            return
+        idx_path = os.path.join(BASE_DIR, "index.html")
+        if not os.path.exists(idx_path):
+            return
+        with open(idx_path, "r", encoding="utf-8", errors="ignore") as f:
+            head = f.read(16000)
+        m = re.search(r'data:image/png;base64,([A-Za-z0-9+/=]+)', head)
+        if not m:
+            return
+        raw_png = base64.b64decode(m.group(1))
+        for dst_icon in (ic192, ic512):
+            if not os.path.exists(dst_icon):
+                with open(dst_icon, "wb") as out:
+                    out.write(raw_png)
+    except Exception:
+        pass
+
+
+def load_app_version():
+    idx_path = os.path.join(BASE_DIR, "index.html")
+    size_b = os.path.getsize(idx_path) if os.path.exists(idx_path) else 0
+    default_info = {
+        "version": 73,
+        "updated_at": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
+        "note": "संस्करण 73 प्रारंभिक पैक",
+        "size_bytes": size_b,
+    }
+    if os.path.exists(APP_VER_PATH):
+        try:
+            with open(APP_VER_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                default_info.update(data)
+                default_info["size_bytes"] = size_b
+        except Exception:
+            pass
+    else:
+        try:
+            with open(APP_VER_PATH, "w", encoding="utf-8") as f:
+                json.dump(default_info, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+    return default_info
+
+
+def save_app_version(info):
+    with open(APP_VER_PATH, "w", encoding="utf-8") as f:
+        json.dump(info, f, ensure_ascii=False, indent=2)
+
+
+def list_app_backups():
+    os.makedirs(APP_BACKUP_DIR, exist_ok=True)
+    rows = []
+    for name in sorted(os.listdir(APP_BACKUP_DIR), reverse=True):
+        if not name.endswith(".html"):
+            continue
+        fp = os.path.join(APP_BACKUP_DIR, name)
+        try:
+            st = os.stat(fp)
+            rows.append({
+                "file": name,
+                "size_kb": round(st.st_size / 1024.0, 1),
+                "time": datetime.fromtimestamp(st.st_mtime).strftime("%d-%m-%Y %H:%M:%S"),
+            })
+        except Exception:
+            pass
+    return rows[:10]
+
+
+def perform_system_update(new_html_content, note=""):
+    content = str(new_html_content or "")
+    low = content.lower()
+    if len(content) < 20000 or "<html" not in low or "</html>" not in low:
+        raise ValueError("अमान्य एचटीएमएल फाइल — फाइल अधूरी या खाली है")
+    os.makedirs(APP_BACKUP_DIR, exist_ok=True)
+    cur_ver = load_app_version()
+    old_v = int(cur_ver.get("version", 73))
+    idx_path = os.path.join(BASE_DIR, "index.html")
+    bkp_name = None
+    if os.path.exists(idx_path):
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        bkp_name = f"index_v{old_v}_{stamp}.html"
+        shutil.copy2(idx_path, os.path.join(APP_BACKUP_DIR, bkp_name))
+        # Retain latest 10 backups
+        all_bk = sorted([x for x in os.listdir(APP_BACKUP_DIR) if x.endswith(".html")], reverse=True)
+        for old_f in all_bk[10:]:
+            try:
+                os.remove(os.path.join(APP_BACKUP_DIR, old_f))
+            except Exception:
+                pass
+    tmp_path = os.path.join(BASE_DIR, "index.html.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp_path, idx_path)
+    ensure_pwa_icons_from_html()
+    new_info = {
+        "version": old_v + 1,
+        "updated_at": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
+        "note": (note or "1-क्लिक सिस्टम अपडेट").strip()[:140],
+        "size_bytes": os.path.getsize(idx_path),
+    }
+    save_app_version(new_info)
+    return {
+        "ok": True,
+        "version": new_info["version"],
+        "updated_at": new_info["updated_at"],
+        "backup_file": bkp_name,
+        "backups": list_app_backups(),
+        "message": f"संस्करण {new_info['version']} सफलतापूर्वक लागू हो गया (पुराना बैकअप सुरक्षित है)",
+    }
+
+
+def perform_system_rollback(backup_file=""):
+    os.makedirs(APP_BACKUP_DIR, exist_ok=True)
+    bks = list_app_backups()
+    if not bks:
+        raise ValueError("वापस लाने के लिए कोई पुराना बैकअप मौजूद नहीं है")
+    target = os.path.basename((backup_file or "").strip()) or bks[0]["file"]
+    src_path = os.path.join(APP_BACKUP_DIR, target)
+    if not os.path.isfile(src_path):
+        raise ValueError("चुना गया बैकअप नहीं मिला")
+    idx_path = os.path.join(BASE_DIR, "index.html")
+    tmp_path = os.path.join(BASE_DIR, "index.html.tmp")
+    shutil.copy2(src_path, tmp_path)
+    os.replace(tmp_path, idx_path)
+    cur_ver = load_app_version()
+    new_v = int(cur_ver.get("version", 73)) + 1
+    new_info = {
+        "version": new_v,
+        "updated_at": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
+        "note": f"रोलबैक वापसी: {target}",
+        "size_bytes": os.path.getsize(idx_path),
+    }
+    save_app_version(new_info)
+    return {
+        "ok": True,
+        "version": new_v,
+        "restored_from": target,
+        "updated_at": new_info["updated_at"],
+        "backups": list_app_backups(),
+        "message": f"पिछला सुरक्षित वर्ज़न ({target}) सफलतापूर्वक वापस आ गया",
+    }
+
+
+def http_get_json(url, headers=None, timeout=15):
+    req_headers = {"User-Agent": "DSM-Prime-VPS/3.0", "Accept": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, headers=req_headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def delta_signed_get(api_key, api_secret, path, params=None, retries=4):
+    query_str = ""
+    if params:
+        clean = {k: v for k, v in params.items() if v is not None and v != ""}
+        if clean:
+            query_str = "?" + urllib.parse.urlencode(clean)
+    url = DELTA_BASE + path + query_str
+    for attempt in range(retries):
+        ts = str(int(time.time()))
+        sig_payload = "GET" + ts + path + query_str
+        signature = hmac.new(api_secret.encode("utf-8"), sig_payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        headers = {
+            "api-key": api_key,
+            "timestamp": ts,
+            "signature": signature,
+            "Content-Type": "application/json",
+            "User-Agent": "DSM-Prime-VPS/3.0",
+        }
+        try:
+            return http_get_json(url, headers=headers, timeout=20)
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            if e.code == 429 and attempt < retries - 1:
+                time.sleep(2.5 * (attempt + 1))
+                continue
+            raise RuntimeError(f"HTTP {e.code}: {body[:240]}")
+        except Exception as e:
+            if attempt < retries - 1:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise RuntimeError(str(e))
+    raise RuntimeError("अधिकतम प्रयास पूरे हो गए")
+
+
+def aggregate_candles(candles, target_res):
+    """
+    Smart aggregation when Delta API does not directly serve 12h, 2w, or 1M:
+    - 12h: groups 6h candles into 43200s buckets
+    - 2w: groups 1w candles into 1209600s buckets
+    - 1M: groups 1d candles by UTC calendar (year, month)
+    """
+    if not candles:
+        return []
+    ordered = sorted(candles, key=lambda x: x["ts"])
+    buckets = {}
+    for c in ordered:
+        ts = c["ts"]
+        if target_res == "12h":
+            key = (ts // 43200) * 43200
+        elif target_res == "2w":
+            key = (ts // 1209600) * 1209600
+        elif target_res == "1M":
+            dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+            key = int(datetime(dt.year, dt.month, 1, tzinfo=timezone.utc).timestamp())
+        else:
+            key = ts
+
+        if key not in buckets:
+            buckets[key] = {
+                "ts": key,
+                "o": c["o"],
+                "h": c["h"],
+                "l": c["l"],
+                "c": c["c"],
+                "v": c.get("v", 0.0),
+            }
+        else:
+            b = buckets[key]
+            b["h"] = max(b["h"], c["h"])
+            b["l"] = min(b["l"], c["l"])
+            b["c"] = c["c"]
+            b["v"] += c.get("v", 0.0)
+
+    return [buckets[k] for k in sorted(buckets.keys())]
+
+
+def calc_supertrend(candles, period=100, multiplier=1.0):
+    n = len(candles)
+    if n < 5:
+        return {
+            "trend": "अस्पष्ट",
+            "dir": 0,
+            "signal": "कम डेटा",
+            "supertrend": 0.0,
+            "close": round(candles[-1]["c"], 2) if n else 0.0,
+            "breakout": "कोई नहीं",
+            "change_pct": 0.0,
+            "candles_used": n,
+        }
+
+    eff_period = min(period, max(3, n - 2))
+    trs = []
+    for i in range(n):
+        h, l = candles[i]["h"], candles[i]["l"]
+        if i == 0:
+            tr = h - l
+        else:
+            pc = candles[i - 1]["c"]
+            tr = max(h - l, abs(h - pc), abs(l - pc))
+        trs.append(tr)
+
+    atr = [0.0] * n
+    atr[eff_period - 1] = sum(trs[:eff_period]) / eff_period
+    for i in range(eff_period, n):
+        atr[i] = (atr[i - 1] * (eff_period - 1) + trs[i]) / eff_period
+
+    upper = [0.0] * n
+    lower = [0.0] * n
+    st = [0.0] * n
+    direction = [1] * n
+
+    for i in range(eff_period - 1, n):
+        hl2 = (candles[i]["h"] + candles[i]["l"]) / 2.0
+        bu = hl2 + multiplier * atr[i]
+        bl = hl2 - multiplier * atr[i]
+        if i == eff_period - 1:
+            upper[i] = bu
+            lower[i] = bl
+            direction[i] = 1 if candles[i]["c"] >= hl2 else -1
+            st[i] = lower[i] if direction[i] == 1 else upper[i]
+        else:
+            pc = candles[i - 1]["c"]
+            upper[i] = bu if (bu < upper[i - 1] or pc > upper[i - 1]) else upper[i - 1]
+            lower[i] = bl if (bl > lower[i - 1] or pc < lower[i - 1]) else lower[i - 1]
+            if direction[i - 1] == 1:
+                direction[i] = -1 if candles[i]["c"] < lower[i] else 1
+            else:
+                direction[i] = 1 if candles[i]["c"] > upper[i] else -1
+            st[i] = lower[i] if direction[i] == 1 else upper[i]
+
+    last_dir = direction[-1]
+    prev_dir = direction[-2] if n >= 2 else last_dir
+    trend_label = "तेज़ी" if last_dir == 1 else "मंदी"
+    if last_dir == 1 and prev_dir == -1:
+        signal_label = "ताज़ा खरीद सिग्नल"
+    elif last_dir == -1 and prev_dir == 1:
+        signal_label = "ताज़ा बिक्री सिग्नल"
+    else:
+        signal_label = "तेज़ी जारी" if last_dir == 1 else "मंदी जारी"
+
+    lookback = candles[max(0, n - 21): n - 1]
+    last_close = candles[-1]["c"]
+    prev_close = candles[-2]["c"] if n >= 2 else last_close
+    breakout = "दायरे में"
+    if lookback:
+        if last_close > max(x["h"] for x in lookback):
+            breakout = "ऊपर ब्रेकआउट"
+        elif last_close < min(x["l"] for x in lookback):
+            breakout = "नीचे ब्रेकडाउन"
+
+    chg = ((last_close - prev_close) / prev_close * 100.0) if prev_close else 0.0
+    return {
+        "trend": trend_label,
+        "dir": last_dir,
+        "signal": signal_label,
+        "supertrend": round(st[-1], 2),
+        "close": round(last_close, 2),
+        "breakout": breakout,
+        "change_pct": round(chg, 3),
+        "candles_used": n,
+    }
+
+
+def fetch_raw_candles(symbol, res, sec, bars_needed=210):
+    now = int(time.time())
+    start = now - sec * bars_needed
+    conn = sqlite3.connect(DB_PATH)
+    cached_rows = conn.execute(
+        "SELECT ts, o, h, l, c, v FROM candle_cache WHERE symbol=? AND resolution=? ORDER BY ts DESC LIMIT ?",
+        (symbol, res, bars_needed + 20),
+    ).fetchall()
+    conn.close()
+
+    fetch_start = max(start, cached_rows[0][0] - sec * 3) if cached_rows else start
+    url = f"{DELTA_BASE}/v2/history/candles?" + urllib.parse.urlencode({
+        "symbol": symbol, "resolution": res, "start": fetch_start, "end": now
+    })
+    try:
+        data = http_get_json(url, timeout=12)
+        items = data.get("result", []) or []
+        if items:
+            conn = sqlite3.connect(DB_PATH)
+            for it in items:
+                conn.execute(
+                    "INSERT OR REPLACE INTO candle_cache (symbol, resolution, ts, o, h, l, c, v) VALUES (?,?,?,?,?,?,?,?)",
+                    (
+                        symbol, res, int(it.get("time", 0)),
+                        float(it.get("open", 0)), float(it.get("high", 0)),
+                        float(it.get("low", 0)), float(it.get("close", 0)),
+                        float(it.get("volume", 0) or 0),
+                    ),
+                )
+            conn.commit()
+            rows = conn.execute(
+                "SELECT ts, o, h, l, c, v FROM candle_cache WHERE symbol=? AND resolution=? ORDER BY ts DESC LIMIT ?",
+                (symbol, res, bars_needed + 20),
+            ).fetchall()
+            conn.close()
+            return [{"ts": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in reversed(rows)], "लाइव"
+    except Exception:
+        pass
+
+    if cached_rows:
+        return [{"ts": r[0], "o": r[1], "h": r[2], "l": r[3], "c": r[4], "v": r[5]} for r in reversed(cached_rows)], "कैश"
+    return [], "खाली"
+
+
+def fetch_timeframe(symbol, res, sec, label, fallback_base):
+    candles, source = fetch_raw_candles(symbol, res, sec, bars_needed=210)
+    if len(candles) < 5 and fallback_base:
+        base_sec = {"6h": 21600, "1w": 604800, "1d": 86400}[fallback_base]
+        base_bars = {"6h": 420, "1w": 260, "1d": 1100}[fallback_base]
+        base_candles, base_src = fetch_raw_candles(symbol, fallback_base, base_sec, bars_needed=base_bars)
+        if base_candles:
+            candles = aggregate_candles(base_candles, res)
+            source = "संयोजित" if base_src != "खाली" else "कैश"
+
+    if not candles:
+        return {"resolution": res, "label": label, "error": "डेटा उपलब्ध नहीं", "source": "त्रुटि"}
+
+    analysis = calc_supertrend(candles, period=100, multiplier=1.0)
+    analysis.update({"resolution": res, "label": label, "source": source})
+    return analysis
+
+
+def parallel_scan(symbol):
+    """
+    Scan all 14 timeframes in two polite parallel batches (max 5 workers) to respect Delta rate limits.
+    """
+    t0 = time.time()
+    results = {}
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        fut_map = {
+            ex.submit(fetch_timeframe, symbol, res, sec, label, fb): res
+            for res, sec, label, fb in TIMEFRAMES
+        }
+        for fut in as_completed(fut_map):
+            res = fut_map[fut]
+            try:
+                results[res] = fut.result()
+            except Exception as e:
+                results[res] = {"resolution": res, "error": str(e), "source": "त्रुटि"}
+
+    ordered = [results[res] for res, _, _, _ in TIMEFRAMES if res in results]
+    return {
+        "symbol": symbol,
+        "elapsed_ms": int((time.time() - t0) * 1000),
+        "bullish_count": sum(1 for r in ordered if r.get("dir") == 1),
+        "bearish_count": sum(1 for r in ordered if r.get("dir") == -1),
+        "total": len(ordered),
+        "timeframes": ordered,
+        "scanned_at": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
+    }
+
+
+def parse_iso_ts(val):
+    if not val:
+        return int(time.time())
+    if isinstance(val, (int, float)):
+        return int(val / 1e6) if val > 1e12 else int(val)
+    try:
+        return int(datetime.fromisoformat(str(val).replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return int(time.time())
+
+
+_DSM_HIST_SYNC_LOCK = None
+
+
+def _dsm_fy_from_date(dt_str):
+    try:
+        y = int(dt_str[:4])
+        m = int(dt_str[5:7])
+        sy = y if m >= 4 else y - 1
+        return f"{sy}-{str((sy + 1) % 100).zfill(2)}"
+    except Exception:
+        return "2026-27"
+
+
+def _dsm_ay_from_fy(fy):
+    try:
+        sy = int(str(fy).split("-")[0]) + 1
+        return f"{sy}-{str((sy + 1) % 100).zfill(2)}"
+    except Exception:
+        return "2027-28"
+
+
+def sync_delta_history(api_key, api_secret, start_date_str="2024-01-01", reset_cursor=False, include_fills=False):
+    """
+    v76 Quarterly Chunked Unlimited Wallet-Ledger Sync:
+    - Walks 90-day windows from start_date_str (default 2024-01-01) to now so Delta's 90-day default cap NEVER hides 2024/2025/2026 history!
+    - Incremental mode starts from max(latest_ts - 86400, start_ts) for <1s updates.
+    - Deduplicates strictly by uuid/id (ZERO duplicates, ZERO double GST).
+    """
+    global _DSM_HIST_SYNC_LOCK
+    import threading
+    if _DSM_HIST_SYNC_LOCK is None:
+        _DSM_HIST_SYNC_LOCK = threading.Lock()
+    if not _DSM_HIST_SYNC_LOCK.acquire(blocking=False):
+        return {"ok": True, "busy": True, "message": "इतिहास सिंक पहले से चल रहा है"}
+    try:
+        now_s = int(time.time())
+        try:
+            dt_st = datetime.strptime((start_date_str or "2024-01-01").strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            req_start_s = int(dt_st.timestamp())
+        except Exception:
+            req_start_s = int(datetime(2024, 1, 1, tzinfo=timezone.utc).timestamp())
+
+        conn = sqlite3.connect(DB_PATH)
+        cur_max_row = conn.execute("SELECT MAX(ts), COUNT(*) FROM wallet_tx").fetchone()
+        latest_ts = int(cur_max_row[0] or 0)
+        existing_cnt = int(cur_max_row[1] or 0)
+
+        if reset_cursor or existing_cnt == 0:
+            win_start_s = req_start_s
+        else:
+            # Incremental sync overlaps last 48 hours safely to guarantee zero missed entries
+            win_start_s = max(req_start_s, latest_ts - 172800)
+
+        chunk_sec = 88 * 86400  # Safely below Delta's 90-day window
+        wallet_added = 0
+        fills_added = 0
+        pages_fetched = 0
+
+        w_cur = win_start_s
+        while w_cur <= now_s:
+            w_end = min(now_s + 60, w_cur + chunk_sec)
+            st_us = int(w_cur * 1_000_000)
+            en_us = int(w_end * 1_000_000)
+            after = None
+            for _ in range(400):
+                params = {"page_size": 50, "start_time": st_us, "end_time": en_us}
+                if after:
+                    params["after"] = after
+                resp = delta_signed_get(api_key, api_secret, "/v2/wallet/transactions", params=params)
+                items = resp.get("result", []) or []
+                pages_fetched += 1
+                for it in items:
+                    wid = str(it.get("uuid") or it.get("id") or "")
+                    if not wid:
+                        continue
+                    created = str(it.get("created_at", ""))
+                    ts = parse_iso_ts(created)
+                    meta_obj = dict(it.get("meta_data") or {})
+                    if it.get("product_symbol") and "product_symbol" not in meta_obj:
+                        meta_obj["product_symbol"] = it.get("product_symbol")
+                    if it.get("product_id") and "product_id" not in meta_obj:
+                        meta_obj["product_id"] = it.get("product_id")
+                    cur = conn.execute(
+                        """INSERT OR IGNORE INTO wallet_tx
+                           (id, created_at, ts, tx_type, amount, asset_symbol, balance, meta_json)
+                           VALUES (?,?,?,?,?,?,?,?)""",
+                        (
+                            wid, created, ts, str(it.get("transaction_type", "")).lower(),
+                            float(it.get("amount", 0) or 0), str(it.get("asset_symbol") or "USD").upper(),
+                            float(it.get("balance", 0) or 0), json.dumps(meta_obj, ensure_ascii=False),
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        wallet_added += 1
+                conn.commit()
+                next_after = (resp.get("meta") or {}).get("after")
+                if not next_after or not items:
+                    break
+                after = next_after
+                time.sleep(0.12)
+            w_cur = w_end + 1
+            time.sleep(0.10)
+
+        if include_fills:
+            f_after = None
+            for _ in range(60):
+                params = {"page_size": 50, "start_time": int(win_start_s * 1_000_000)}
+                if f_after:
+                    params["after"] = f_after
+                resp = delta_signed_get(api_key, api_secret, "/v2/fills", params=params)
+                items = resp.get("result", []) or []
+                pages_fetched += 1
+                for it in items:
+                    fid = str(it.get("id", ""))
+                    if not fid:
+                        continue
+                    created = str(it.get("created_at", ""))
+                    ts = parse_iso_ts(created)
+                    prod = it.get("product") or {}
+                    sym = it.get("product_symbol") or prod.get("symbol") or str(it.get("product_id", ""))
+                    meta = it.get("meta_data") or {}
+                    cur = conn.execute(
+                        """INSERT OR IGNORE INTO fills
+                           (id, created_at, ts, symbol, side, size, price, commission, realized_pnl, currency, raw_json)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                        (
+                            fid, created, ts, sym, str(it.get("side", "")),
+                            float(it.get("size", 0) or 0), float(it.get("price", 0) or 0),
+                            float(it.get("commission", 0) or 0),
+                            float(it.get("realized_pnl", meta.get("realized_pnl", 0)) or 0),
+                            str(it.get("settling_asset_symbol") or "USD"), json.dumps(it),
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        fills_added += 1
+                conn.commit()
+                next_after = (resp.get("meta") or {}).get("after")
+                if not next_after or not items:
+                    break
+                f_after = next_after
+                time.sleep(0.12)
+
+        balances = []
+        try:
+            balances = delta_signed_get(api_key, api_secret, "/v2/wallet/balances").get("result", []) or []
+            set_state("latest_balances", balances)
+        except Exception:
+            balances = get_state("latest_balances", [])
+
+        set_state("last_sync_at", datetime.now().strftime("%d-%m-%Y %H:%M:%S"))
+        total_wallet = conn.execute("SELECT COUNT(*) FROM wallet_tx").fetchone()[0]
+        total_fills = conn.execute("SELECT COUNT(*) FROM fills").fetchone()[0]
+        min_max = conn.execute("SELECT MIN(created_at), MAX(created_at) FROM wallet_tx").fetchone()
+        conn.close()
+        backup_name = create_db_backup() if wallet_added > 0 else None
+
+        return {
+            "ok": True,
+            "wallet_added": wallet_added,
+            "fills_added": fills_added,
+            "total_wallet": total_wallet,
+            "total_fills": total_fills,
+            "first_date": (min_max[0] or "")[:10] if min_max else "",
+            "last_date": (min_max[1] or "")[:10] if min_max else "",
+            "pages_fetched": pages_fetched,
+            "balances": balances,
+            "last_sync_at": get_state("last_sync_at"),
+            "backup": backup_name,
+        }
+    finally:
+        _DSM_HIST_SYNC_LOCK.release()
+
+
+def import_csv_wallet_rows(rows):
+    conn = sqlite3.connect(DB_PATH)
+    added = 0
+    for r in (rows or []):
+        wid = str(r.get("id") or "")
+        if not wid:
+            continue
+        dt_str = str(r.get("date") or "")[:10]
+        ts = parse_iso_ts(dt_str + "T00:00:00Z") if len(dt_str) == 10 else int(time.time())
+        tx_type = str(r.get("tx_type") or "cashflow").lower()
+        amt = float(r.get("amount") or 0)
+        asset = str(r.get("asset_symbol") or "INR").upper()
+        meta = {"product_symbol": str(r.get("symbol") or "सीएसवी"), "source": "csv"}
+        if r.get("gst") is not None:
+            meta["gst"] = r.get("gst")
+        if r.get("amount_without_gst") is not None:
+            meta["amount_without_gst"] = r.get("amount_without_gst")
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO wallet_tx
+               (id, created_at, ts, tx_type, amount, asset_symbol, balance, meta_json)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (wid, dt_str + "T00:00:00Z", ts, tx_type, amt, asset, 0.0, json.dumps(meta, ensure_ascii=False)),
+        )
+        if cur.rowcount > 0:
+            added += 1
+    conn.commit()
+    total_w = conn.execute("SELECT COUNT(*) FROM wallet_tx").fetchone()[0]
+    conn.close()
+    if added > 0:
+        create_db_backup()
+    return {"ok": True, "added": added, "total_wallet": total_w}
+
+
+def _dsm_tax_slabs(fy):
+    if str(fy) == "2024-25":
+        return {
+            "lim": 700000, "max_r": 25000,
+            "slabs": [
+                (0, 300000, 0.0, "₹0 से ₹3,00,000"),
+                (300000, 700000, 0.05, "₹3,00,001 से ₹7,00,000"),
+                (700000, 1000000, 0.10, "₹7,00,001 से ₹10,00,000"),
+                (1000000, 1200000, 0.15, "₹10,00,001 से ₹12,00,000"),
+                (1200000, 1500000, 0.20, "₹12,00,001 से ₹15,00,000"),
+                (1500000, float("inf"), 0.30, "₹15,00,000 से अधिक"),
+            ],
+        }
+    return {
+        "lim": 1200000, "max_r": 60000,
+        "slabs": [
+            (0, 400000, 0.0, "₹0 से ₹4,00,000"),
+            (400000, 800000, 0.05, "₹4,00,001 से ₹8,00,000"),
+            (800000, 1200000, 0.10, "₹8,00,001 से ₹12,00,000"),
+            (1200000, 1600000, 0.15, "₹12,00,001 से ₹16,00,000"),
+            (1600000, 2000000, 0.20, "₹16,00,001 से ₹20,00,000"),
+            (2000000, 2400000, 0.25, "₹20,00,001 से ₹24,00,000"),
+            (2400000, float("inf"), 0.30, "₹24,00,000 से अधिक"),
+        ],
+    }
+
+
+def _dsm_compute_slab_tax(inc_raw, fy):
+    cfg = _dsm_tax_slabs(fy)
+    inc = max(0, int(round(float(inc_raw or 0))))
+    base = 0.0
+    rows = []
+    for lo, hi, rate, lbl in cfg["slabs"]:
+        amt = max(0.0, min(float(inc), hi) - lo)
+        tx = amt * rate
+        base += tx
+        rows.append({"lbl": lbl, "pct": f"{int(round(rate * 100))}%", "amt": round(amt, 2), "tx": int(round(tx))})
+    reb = 0.0
+    mr = 0.0
+    if inc <= cfg["lim"]:
+        reb = min(base, float(cfg["max_r"]))
+    elif base > (inc - cfg["lim"]):
+        mr = base - (inc - cfg["lim"])
+    after = max(0.0, base - reb - mr)
+    cess = int(round(after * 0.04))
+    return {
+        "rows": rows, "base": int(round(base)), "reb": int(round(reb)),
+        "mr": int(round(mr)), "after": int(round(after)), "cess": cess,
+        "total": int(round(after + cess)), "lim": cfg["lim"],
+    }
+
+
+# Timestamp when 24x7 Mumbai VPS Auto-Bot went live (2026-12-16 17:00 IST = 11:30 UTC)
+AUTOBOT_LIVE_EPOCH = int(datetime(2026, 12, 16, 11, 30, 0, tzinfo=timezone.utc).timestamp())
+
+
+def compute_vps_tax_report(fy="2026-27", source_filter="all", usd_inr=85.0, other_income=0.0, extra_exp=0.0, adv_paid=0.0):
+    """
+    100% Exact Server-Side Wallet-Ledger Tax Engine (ZERO double counting, ZERO double GST):
+    - Reads directly from SQLite wallet_tx (all 7 real Delta India transaction types).
+    - Separates Deposits & Withdrawals (0% fee) from Trading P&L.
+    - Extracts exact 18% GST ALREADY embedded inside commission & liquidation_fee.
+    - Returns side-by-side Non-Speculative (8Y loss), Speculative (4Y loss), and 30% VDA calculations.
+    """
+    rate = max(50.0, min(200.0, float(usd_inr or 85.0)))
+    oth_inc = max(0.0, float(other_income or 0.0))
+    ex_exp = max(0.0, float(extra_exp or 0.0))
+    adv = max(0.0, float(adv_paid or 0.0))
+    src_f = str(source_filter or "all").lower()
+    if src_f not in ("all", "manual", "autobot"):
+        src_f = "all"
+
+    conn = sqlite3.connect(DB_PATH)
+    rows = conn.execute(
+        "SELECT id, created_at, ts, tx_type, amount, asset_symbol, balance, meta_json FROM wallet_tx ORDER BY ts DESC"
+    ).fetchall()
+    conn.close()
+
+    fy_counts = {}
+    first_dt = ""
+    last_dt = ""
+    filtered_entries = []
+
+    deposit_inr = 0.0
+    withdrawal_inr = 0.0
+    deposit_cnt = 0
+    withdrawal_cnt = 0
+
+    gross_profit_inr = 0.0
+    gross_loss_inr = 0.0
+    settlement_inr = 0.0
+    funding_net_inr = 0.0
+    funding_inc_inr = 0.0
+    funding_exp_inr = 0.0
+
+    comm_total_inr = 0.0
+    comm_base_inr = 0.0
+    comm_gst_inr = 0.0
+    comm_cnt = 0
+
+    liq_total_inr = 0.0
+    liq_base_inr = 0.0
+    liq_gst_inr = 0.0
+    liq_cnt = 0
+
+    trade_pnl_cnt = 0
+    latest_bal_inr = 0.0
+
+    for idx_r, r in enumerate(rows):
+        wid, created, ts, tx_type, amt, asset, bal, meta_s = r
+        dt_str = (created or "")[:10]
+        if not dt_str and ts:
+            dt_str = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+        row_fy = _dsm_fy_from_date(dt_str)
+        fy_counts[row_fy] = fy_counts.get(row_fy, 0) + 1
+        if not last_dt or dt_str > last_dt:
+            last_dt = dt_str
+        if not first_dt or (dt_str and dt_str < first_dt):
+            first_dt = dt_str
+
+        mult = 1.0 if str(asset or "USD").upper() == "INR" else rate
+        if idx_r == 0 and float(bal or 0) > 0:
+            latest_bal_inr = float(bal) * mult
+
+        if fy != "ALL" and row_fy != fy:
+            continue
+        is_bot = int(ts or 0) >= AUTOBOT_LIVE_EPOCH
+        if src_f == "autobot" and not is_bot:
+            continue
+        if src_f == "manual" and is_bot:
+            continue
+
+        tp = str(tx_type or "").lower()
+        amt_inr = float(amt or 0.0) * mult
+        try:
+            meta = json.loads(meta_s or "{}")
+        except Exception:
+            meta = {}
+        sym = str(meta.get("product_symbol") or meta.get("symbol") or tp).upper()
+
+        if tp == "deposit":
+            deposit_inr += abs(amt_inr)
+            deposit_cnt += 1
+        elif tp == "withdrawal":
+            withdrawal_inr += abs(amt_inr)
+            withdrawal_cnt += 1
+        elif tp == "cashflow":
+            trade_pnl_cnt += 1
+            if amt_inr >= 0:
+                gross_profit_inr += amt_inr
+            else:
+                gross_loss_inr += abs(amt_inr)
+        elif tp == "settlement":
+            trade_pnl_cnt += 1
+            settlement_inr += amt_inr
+            if amt_inr >= 0:
+                gross_profit_inr += amt_inr
+            else:
+                gross_loss_inr += abs(amt_inr)
+        elif tp == "funding":
+            funding_net_inr += amt_inr
+            if amt_inr >= 0:
+                funding_inc_inr += amt_inr
+            else:
+                funding_exp_inr += abs(amt_inr)
+        elif tp == "commission":
+            comm_cnt += 1
+            abs_c = abs(amt_inr)
+            comm_total_inr += abs_c
+            # Use exact Delta meta_data.gst & amount_without_gst when available!
+            if "gst" in meta and "amount_without_gst" in meta:
+                try:
+                    c_gst = abs(float(meta["gst"])) * mult
+                    c_base = abs(float(meta["amount_without_gst"])) * mult
+                except Exception:
+                    c_base = abs_c / (1.0 + GST_RATE)
+                    c_gst = abs_c - c_base
+            else:
+                c_base = abs_c / (1.0 + GST_RATE)
+                c_gst = abs_c - c_base
+            comm_base_inr += c_base
+            comm_gst_inr += c_gst
+        elif tp == "liquidation_fee":
+            liq_cnt += 1
+            abs_l = abs(amt_inr)
+            liq_total_inr += abs_l
+            l_base = abs_l / (1.0 + GST_RATE)
+            liq_base_inr += l_base
+            liq_gst_inr += (abs_l - l_base)
+
+        if len(filtered_entries) < 300:
+            filtered_entries.append({
+                "id": wid, "date": dt_str, "fy": row_fy, "type": tp, "symbol": sym,
+                "amount_inr": round(amt_inr, 2), "amount_raw": round(float(amt or 0), 6),
+                "asset": str(asset or "USD").upper(), "is_autobot": is_bot,
+            })
+
+    turnover_inr = gross_profit_inr + gross_loss_inr
+    gross_net_inr = gross_profit_inr - gross_loss_inr
+    total_trading_fees_inr = comm_total_inr + liq_total_inr
+    total_gst_paid_inr = comm_gst_inr + liq_gst_inr
+    total_expenses_inr = total_trading_fees_inr + funding_exp_inr + ex_exp
+    net_trading_inr = gross_net_inr + funding_inc_inr - total_expenses_inr
+
+    calc_fy = fy if fy != "ALL" else "2026-27"
+
+    # Regime 1: Non-Speculative Business Income (ITR-3 · 8 Years Loss Carry Forward · Slab Tax)
+    # Business loss cannot set off salary, so conservatively keep trading loss carried forward & tax other_income
+    nonspec_taxable = max(0.0, oth_inc + max(0.0, net_trading_inr))
+    nonspec_loss_cf = abs(net_trading_inr) if net_trading_inr < 0 else 0.0
+    nonspec_slab = _dsm_compute_slab_tax(nonspec_taxable, calc_fy)
+
+    # Regime 2: Speculative Business Income (ITR-3 · 4 Years Loss Carry Forward · Slab Tax)
+    spec_taxable = max(0.0, oth_inc + max(0.0, net_trading_inr))
+    spec_loss_cf = abs(net_trading_inr) if net_trading_inr < 0 else 0.0
+    spec_slab = _dsm_compute_slab_tax(spec_taxable, calc_fy)
+
+    # Regime 3: 30% VDA (Schedule VDA · No Loss/Fee Deduction + Slab Tax on Other Income)
+    vda_gain = gross_profit_inr + funding_inc_inr
+    vda_base_tax = int(round(vda_gain * 0.30))
+    vda_cess = int(round(vda_base_tax * 0.04))
+    other_only_slab = _dsm_compute_slab_tax(oth_inc, calc_fy) if oth_inc > 0 else {"total": 0}
+    vda_total_tax = vda_base_tax + vda_cess + other_only_slab["total"]
+
+    # Audit threshold note (Sec 44AB: ₹10 Cr digital turnover limit for >95% digital transactions)
+    audit_required = turnover_inr > 100000000.0
+
+    # Latest live balance from state if available
+    bals = get_state("latest_balances", []) or []
+    bal_live_inr = 0.0
+    for b in bals:
+        sym_a = str(b.get("asset_symbol") or "").upper()
+        bal_live_inr += float(b.get("balance") or 0) * (1.0 if sym_a == "INR" else rate)
+    closing_bal_inr = bal_live_inr if bal_live_inr > 0 else latest_bal_inr
+
+    return {
+        "ok": True,
+        "fy": fy,
+        "ay": _dsm_ay_from_fy(calc_fy),
+        "source_filter": src_f,
+        "usd_inr": rate,
+        "total_db_rows": len(rows),
+        "fy_counts": fy_counts,
+        "first_date": first_dt,
+        "last_date": last_dt,
+        "last_sync_at": get_state("last_sync_at", "अभी तक नहीं"),
+        "ledger": {
+            "deposit_inr": round(deposit_inr, 2), "deposit_cnt": deposit_cnt,
+            "withdrawal_inr": round(withdrawal_inr, 2), "withdrawal_cnt": withdrawal_cnt,
+            "net_deposit_inr": round(deposit_inr - withdrawal_inr, 2),
+            "trade_pnl_cnt": trade_pnl_cnt,
+            "gross_profit_inr": round(gross_profit_inr, 2),
+            "gross_loss_inr": round(gross_loss_inr, 2),
+            "gross_net_inr": round(gross_net_inr, 2),
+            "settlement_inr": round(settlement_inr, 2),
+            "funding_net_inr": round(funding_net_inr, 2),
+            "funding_inc_inr": round(funding_inc_inr, 2),
+            "funding_exp_inr": round(funding_exp_inr, 2),
+            "comm_total_inr": round(comm_total_inr, 2),
+            "comm_base_inr": round(comm_base_inr, 2),
+            "comm_gst_inr": round(comm_gst_inr, 2),
+            "comm_cnt": comm_cnt,
+            "liq_total_inr": round(liq_total_inr, 2),
+            "liq_base_inr": round(liq_base_inr, 2),
+            "liq_gst_inr": round(liq_gst_inr, 2),
+            "liq_cnt": liq_cnt,
+            "total_gst_paid_inr": round(total_gst_paid_inr, 2),
+            "extra_exp_inr": round(ex_exp, 2),
+            "total_expenses_inr": round(total_expenses_inr, 2),
+            "turnover_inr": round(turnover_inr, 2),
+            "net_trading_inr": round(net_trading_inr, 2),
+            "closing_bal_inr": round(closing_bal_inr, 2),
+        },
+        "regimes": {
+            "non_speculative": {
+                "label": "नॉन-स्पेक्युलेटिव व्यापार आय (आईटीआर-3 · 8 वर्ष नुकसान आगे)",
+                "taxable_inr": round(nonspec_taxable, 2),
+                "loss_cf_inr": round(nonspec_loss_cf, 2),
+                "loss_years": 8,
+                "slab": nonspec_slab,
+                "total_tax": nonspec_slab["total"],
+                "balance_tax": max(0, int(round(nonspec_slab["total"] - adv))),
+            },
+            "speculative": {
+                "label": "स्पेक्युलेटिव व्यापार आय (आईटीआर-3 · 4 वर्ष नुकसान आगे)",
+                "taxable_inr": round(spec_taxable, 2),
+                "loss_cf_inr": round(spec_loss_cf, 2),
+                "loss_years": 4,
+                "slab": spec_slab,
+                "total_tax": spec_slab["total"],
+                "balance_tax": max(0, int(round(spec_slab["total"] - adv))),
+            },
+            "vda": {
+                "label": "30% वीडीए नियम (शेड्यूल वीडीए · नुकसान नहीं घटता)",
+                "taxable_inr": round(vda_gain, 2),
+                "base_tax": vda_base_tax,
+                "cess": vda_cess,
+                "other_tax": other_only_slab["total"],
+                "total_tax": vda_total_tax,
+                "balance_tax": max(0, int(round(vda_total_tax - adv))),
+            },
+        },
+        "other_income_inr": round(oth_inc, 2),
+        "adv_paid_inr": round(adv, 2),
+        "audit_required": audit_required,
+        "entries": filtered_entries,
+    }
+
+
+def _dsm_trigger_fast_history_sync():
+    import threading
+    def _run():
+        try:
+            sec = load_secrets()
+            ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+            if ak and sk:
+                sync_delta_history(ak, sk, "2024-01-01", reset_cursor=False, include_fills=False)
+        except Exception:
+            pass
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def dsm_auto_history_sync_loop():
+    """Background 24x7 Auto-History Sync: initial full catch-up if DB empty, then incremental sync every 30 min."""
+    time.sleep(8)
+    while True:
+        try:
+            sec = load_secrets()
+            ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+            if ak and sk:
+                sync_delta_history(ak, sk, "2024-01-01", reset_cursor=False, include_fills=False)
+        except Exception:
+            pass
+        time.sleep(1800)
+
+
+def get_history_payload():
+    conn = sqlite3.connect(DB_PATH)
+    fills = conn.execute(
+        "SELECT id, created_at, ts, symbol, side, size, price, commission, realized_pnl, currency FROM fills ORDER BY ts DESC LIMIT 500"
+    ).fetchall()
+    wtx = conn.execute(
+        "SELECT id, created_at, ts, tx_type, amount, asset_symbol, balance, meta_json FROM wallet_tx ORDER BY ts DESC LIMIT 500"
+    ).fetchall()
+    total_w = conn.execute("SELECT COUNT(*) FROM wallet_tx").fetchone()[0]
+    conn.close()
+    return {
+        "ok": True,
+        "total_wallet": total_w,
+        "fills": [
+            {
+                "id": r[0], "created_at": r[1], "ts": r[2], "symbol": r[3],
+                "side": r[4], "size": r[5], "price": r[6], "commission": r[7],
+                "realized_pnl": r[8], "currency": r[9],
+            }
+            for r in fills
+        ],
+        "wallet_tx": [
+            {
+                "id": r[0], "created_at": r[1], "ts": r[2], "tx_type": r[3],
+                "amount": r[4], "asset_symbol": r[5], "balance": r[6], "meta_json": r[7],
+            }
+            for r in wtx
+        ],
+        "balances": get_state("latest_balances", []),
+        "last_sync_at": get_state("last_sync_at", "अभी तक नहीं"),
+    }
+
+
+
+DELTA_LIVE_MODE = {"mode": "LIVE"}
+DELTA_PRODUCTS_CACHE = {"ts": 0, "by_sym": {}}
+_DSM_LEV_CACHE = {"key": None, "ts": 0}
+
+
+def delta_signed_request(api_key, api_secret, method, path, body_obj=None, timeout=15):
+    method_u = str(method or "GET").upper()
+    body_str = json.dumps(body_obj, separators=(",", ":")) if body_obj is not None else ""
+    ts = str(int(time.time()))
+    sig_payload = method_u + ts + path + body_str
+    signature = hmac.new(api_secret.encode("utf-8"), sig_payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    headers = {
+        "api-key": api_key,
+        "timestamp": ts,
+        "signature": signature,
+        "User-Agent": "DSM-Prime-DSMAUTOSP/63",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    data_bytes = body_str.encode("utf-8") if body_str else None
+    req = urllib.request.Request(DELTA_BASE + path, data=data_bytes, headers=headers, method=method_u)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def delta_get_product_id(symbol):
+    now_t = time.time()
+    if now_t - DELTA_PRODUCTS_CACHE["ts"] > 300 or not DELTA_PRODUCTS_CACHE["by_sym"]:
+        res = http_get_json(DELTA_BASE + "/v2/products", timeout=15).get("result", []) or []
+        by_s = {}
+        for p in res:
+            s = str(p.get("symbol") or "").upper()
+            if s:
+                by_s[s] = int(p.get("id") or 0)
+        DELTA_PRODUCTS_CACHE["by_sym"] = by_s
+        DELTA_PRODUCTS_CACHE["ts"] = now_t
+    return DELTA_PRODUCTS_CACHE["by_sym"].get(str(symbol or "").upper(), 0)
+
+
+_DSM_PUBLIC_IP_CACHE = {"ip": "--", "ts": 0}
+
+
+def _dsm_get_cached_public_ip():
+    now_t = time.time()
+    if _DSM_PUBLIC_IP_CACHE["ip"] != "--" and (now_t - _DSM_PUBLIC_IP_CACHE["ts"]) < 1800:
+        return _DSM_PUBLIC_IP_CACHE["ip"]
+    for svc in ("https://api.ipify.org?format=json", "https://api.myip.com", "https://ifconfig.me/all.json"):
+        try:
+            d = http_get_json(svc, timeout=4)
+            ip = d.get("ip") or d.get("ip_addr")
+            if ip:
+                _DSM_PUBLIC_IP_CACHE["ip"] = str(ip).strip()
+                _DSM_PUBLIC_IP_CACHE["ts"] = now_t
+                try:
+                    set_state("last_public_ip", _DSM_PUBLIC_IP_CACHE["ip"])
+                except Exception:
+                    pass
+                return _DSM_PUBLIC_IP_CACHE["ip"]
+        except Exception:
+            continue
+    try:
+        saved_ip = get_state("last_public_ip", "")
+        if saved_ip:
+            _DSM_PUBLIC_IP_CACHE["ip"] = str(saved_ip)
+            return _DSM_PUBLIC_IP_CACHE["ip"]
+    except Exception:
+        pass
+    return _DSM_PUBLIC_IP_CACHE["ip"]
+
+
+MASTER_CONFIG_DEFAULT = {
+    "enabled": True,
+    "mode": "LIVE",
+    "coin": "ETH",
+    "trade_mode": "futures_only",
+    "tf": "5m",
+    "lot_mode": "fixed",
+    "fixed_lots": 1,
+    "auto_pct": 100.0,
+    "leverage": 25,
+    "futures_min_inr": 0.0,
+    "spike_sl_pct": 0.0,
+    "same_dir_lock": False,
+    "opt_max_prem_usd": 100.0,
+    "opt_risk_pct": 2.0,
+    "opt_expiry_guard": True,
+    "bank_alert_enabled": True,
+    "usd_inr": 85.0,
+    "poll_sec": 2.0,
+    "st_period": 10,
+    "st_mult": 2.1,
+    "st_signal_engine": "classic",
+    "st_source": "hl2",
+    "st_atr_method": "rma",
+    "st_ws_enabled": True,
+    "st_adx_filter": False,
+    "st_adx_min": 20.0,
+    "st_mtf_tf": "off",
+    "st_adaptive": False,
+    "st_vol_filter": False,
+    "st_vol_mult": 1.1,
+    "st_be_roi_pct": 0.0,
+    "st_trail_roi_pct": 0.0,
+    "st_loss_cooldown_bars": 0,
+    "auto_hide_top_bar": True,
+    "github_sync_enabled": False,
+    "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
+    "github_branch": "main",
+    "updated_at": "",
+}
+
+TF_SECONDS_MAP = {
+    "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
+    "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "1d": 86400,
+}
+
+
+def sanitize_master_config(raw):
+    cfg = dict(MASTER_CONFIG_DEFAULT)
+    if isinstance(raw, dict):
+        for k in MASTER_CONFIG_DEFAULT:
+            if k in raw and raw[k] is not None:
+                cfg[k] = raw[k]
+    cfg["enabled"] = bool(cfg.get("enabled", True))
+    cfg["mode"] = "LIVE" if str(cfg.get("mode", "LIVE")).upper() == "LIVE" else "TEST"
+    cfg["coin"] = "ETH" if str(cfg.get("coin", "ETH")).upper() == "ETH" else "BTC"
+    tm = str(cfg.get("trade_mode", "futures_only")).lower()
+    cfg["trade_mode"] = tm if tm in ("futures_only", "options_only", "both") else "futures_only"
+    tf = str(cfg.get("tf", "5m"))
+    cfg["tf"] = tf if tf in TF_SECONDS_MAP else "5m"
+    lm = str(cfg.get("lot_mode", "fixed")).lower()
+    cfg["lot_mode"] = lm if lm in ("fixed", "auto_pct") else "fixed"
+    try:
+        cfg["fixed_lots"] = max(1, min(100000, int(float(cfg.get("fixed_lots", 1)))))
+    except Exception:
+        cfg["fixed_lots"] = 1
+    try:
+        cfg["auto_pct"] = max(1.0, min(100.0, float(cfg.get("auto_pct", 100.0))))
+    except Exception:
+        cfg["auto_pct"] = 100.0
+    try:
+        cfg["leverage"] = max(1, min(100, int(float(cfg.get("leverage", 25)))))
+    except Exception:
+        cfg["leverage"] = 25
+    try:
+        cfg["futures_min_inr"] = max(0.0, min(10000000.0, float(cfg.get("futures_min_inr", 0.0))))
+    except Exception:
+        cfg["futures_min_inr"] = 0.0
+    try:
+        cfg["spike_sl_pct"] = max(0.0, min(95.0, float(cfg.get("spike_sl_pct", 0.0))))
+    except Exception:
+        cfg["spike_sl_pct"] = 0.0
+    cfg["same_dir_lock"] = bool(cfg.get("same_dir_lock", False))
+    try:
+        cfg["opt_max_prem_usd"] = max(1.0, min(100000.0, float(cfg.get("opt_max_prem_usd", 100.0))))
+    except Exception:
+        cfg["opt_max_prem_usd"] = 100.0
+    try:
+        cfg["opt_risk_pct"] = max(0.5, min(100.0, float(cfg.get("opt_risk_pct", 2.0))))
+    except Exception:
+        cfg["opt_risk_pct"] = 2.0
+    cfg["opt_expiry_guard"] = bool(cfg.get("opt_expiry_guard", True))
+    cfg["bank_alert_enabled"] = bool(cfg.get("bank_alert_enabled", True))
+    try:
+        cfg["usd_inr"] = max(50.0, min(200.0, float(cfg.get("usd_inr", 85.0))))
+    except Exception:
+        cfg["usd_inr"] = 85.0
+    try:
+        cfg["poll_sec"] = max(1.0, min(30.0, float(cfg.get("poll_sec", 2.0))))
+    except Exception:
+        cfg["poll_sec"] = 2.0
+    # 100% Unlocked SuperTrend: period >= 1, mult >= 0.0 (allows 1,1 or 10,0.0 or 10,2.1!)
+    try:
+        cfg["st_period"] = max(1, min(500, int(round(float(cfg.get("st_period", 10))))))
+    except Exception:
+        cfg["st_period"] = 10
+    try:
+        m_val = float(cfg.get("st_mult", 2.1))
+        cfg["st_mult"] = round(max(0.0, min(50.0, m_val)), 4)
+    except Exception:
+        cfg["st_mult"] = 2.1
+    eng = str(cfg.get("st_signal_engine", "classic")).lower()
+    cfg["st_signal_engine"] = "engulfing_adv" if eng == "engulfing_adv" else "classic"
+    src = str(cfg.get("st_source", "hl2")).lower()
+    cfg["st_source"] = src if src in ("hl2", "close", "hlc3", "ohlc4") else "hl2"
+    am = str(cfg.get("st_atr_method", "rma")).lower()
+    cfg["st_atr_method"] = "sma" if am == "sma" else "rma"
+    cfg["st_ws_enabled"] = bool(cfg.get("st_ws_enabled", True))
+    cfg["st_adx_filter"] = bool(cfg.get("st_adx_filter", False))
+    try:
+        cfg["st_adx_min"] = round(max(5.0, min(60.0, float(cfg.get("st_adx_min", 20.0)))), 1)
+    except Exception:
+        cfg["st_adx_min"] = 20.0
+    mtf = str(cfg.get("st_mtf_tf", "off")).strip()
+    cfg["st_mtf_tf"] = mtf if mtf in ("off", "15m", "30m", "1h", "2h", "4h", "1d") else "off"
+    cfg["st_adaptive"] = bool(cfg.get("st_adaptive", False))
+    cfg["st_vol_filter"] = bool(cfg.get("st_vol_filter", False))
+    try:
+        cfg["st_vol_mult"] = round(max(0.5, min(5.0, float(cfg.get("st_vol_mult", 1.1)))), 2)
+    except Exception:
+        cfg["st_vol_mult"] = 1.1
+    try:
+        cfg["st_be_roi_pct"] = round(max(0.0, min(500.0, float(cfg.get("st_be_roi_pct", 0.0)))), 1)
+    except Exception:
+        cfg["st_be_roi_pct"] = 0.0
+    try:
+        cfg["st_trail_roi_pct"] = round(max(0.0, min(500.0, float(cfg.get("st_trail_roi_pct", 0.0)))), 1)
+    except Exception:
+        cfg["st_trail_roi_pct"] = 0.0
+    try:
+        cfg["st_loss_cooldown_bars"] = max(0, min(20, int(round(float(cfg.get("st_loss_cooldown_bars", 0))))))
+    except Exception:
+        cfg["st_loss_cooldown_bars"] = 0
+    cfg["auto_hide_top_bar"] = bool(cfg.get("auto_hide_top_bar", True))
+    cfg["github_sync_enabled"] = bool(cfg.get("github_sync_enabled", False))
+    cfg["github_repo"] = str(cfg.get("github_repo") or MASTER_CONFIG_DEFAULT["github_repo"]).strip()
+    cfg["github_branch"] = str(cfg.get("github_branch") or "main").strip()
+    cfg["updated_at"] = str(cfg.get("updated_at") or datetime.now().strftime("%d-%m-%Y %H:%M:%S"))
+    return cfg
+
+
+def load_master_config():
+    if os.path.exists(MASTER_CONFIG_PATH):
+        try:
+            with open(MASTER_CONFIG_PATH, "r", encoding="utf-8") as f:
+                return sanitize_master_config(json.load(f))
+        except Exception:
+            pass
+    cfg = sanitize_master_config(MASTER_CONFIG_DEFAULT)
+    try:
+        with open(MASTER_CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    return cfg
+
+
+def save_master_config(new_cfg):
+    cfg = sanitize_master_config(new_cfg)
+    cfg["updated_at"] = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+    with open(MASTER_CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    apply_master_config_to_runtime(cfg)
+    return cfg
+
+
+def apply_master_config_to_runtime(cfg):
+    DELTA_LIVE_MODE["mode"] = cfg["mode"]
+    DSMAUTOSP_VPS_STATE["enabled"] = cfg["enabled"]
+    DSMAUTOSP_VPS_STATE["coin"] = cfg["coin"]
+    DSMAUTOSP_VPS_STATE["trade_mode"] = cfg["trade_mode"]
+    DSMAUTOSP_VPS_STATE["tf"] = cfg["tf"]
+    DSMAUTOSP_VPS_STATE["lot_mode"] = cfg["lot_mode"]
+    DSMAUTOSP_VPS_STATE["fixed_lots"] = cfg["fixed_lots"]
+    DSMAUTOSP_VPS_STATE["auto_pct"] = cfg["auto_pct"]
+    DSMAUTOSP_VPS_STATE["leverage"] = cfg["leverage"]
+    DSMAUTOSP_VPS_STATE["futures_min_inr"] = cfg["futures_min_inr"]
+    DSMAUTOSP_VPS_STATE["spike_sl_pct"] = cfg["spike_sl_pct"]
+    DSMAUTOSP_VPS_STATE["same_dir_lock"] = cfg["same_dir_lock"]
+    DSMAUTOSP_VPS_STATE["opt_max_prem_usd"] = cfg["opt_max_prem_usd"]
+    DSMAUTOSP_VPS_STATE["opt_risk_pct"] = cfg["opt_risk_pct"]
+    DSMAUTOSP_VPS_STATE["opt_expiry_guard"] = cfg["opt_expiry_guard"]
+    DSMAUTOSP_VPS_STATE["bank_alert_enabled"] = cfg["bank_alert_enabled"]
+    DSMAUTOSP_VPS_STATE["usd_inr"] = cfg["usd_inr"]
+    DSMAUTOSP_VPS_STATE["poll_sec"] = cfg["poll_sec"]
+    DSMAUTOSP_VPS_STATE["st_period"] = cfg["st_period"]
+    DSMAUTOSP_VPS_STATE["st_mult"] = cfg["st_mult"]
+    DSMAUTOSP_VPS_STATE["st_signal_engine"] = cfg["st_signal_engine"]
+    DSMAUTOSP_VPS_STATE["st_source"] = cfg["st_source"]
+    DSMAUTOSP_VPS_STATE["st_atr_method"] = cfg["st_atr_method"]
+    DSMAUTOSP_VPS_STATE["st_ws_enabled"] = cfg["st_ws_enabled"]
+    DSMAUTOSP_VPS_STATE["st_adx_filter"] = cfg["st_adx_filter"]
+    DSMAUTOSP_VPS_STATE["st_adx_min"] = cfg["st_adx_min"]
+    DSMAUTOSP_VPS_STATE["st_mtf_tf"] = cfg["st_mtf_tf"]
+    DSMAUTOSP_VPS_STATE["st_adaptive"] = cfg["st_adaptive"]
+    DSMAUTOSP_VPS_STATE["st_vol_filter"] = cfg["st_vol_filter"]
+    DSMAUTOSP_VPS_STATE["st_vol_mult"] = cfg["st_vol_mult"]
+    DSMAUTOSP_VPS_STATE["st_be_roi_pct"] = cfg["st_be_roi_pct"]
+    DSMAUTOSP_VPS_STATE["st_trail_roi_pct"] = cfg["st_trail_roi_pct"]
+    DSMAUTOSP_VPS_STATE["st_loss_cooldown_bars"] = cfg["st_loss_cooldown_bars"]
+    DSMAUTOSP_VPS_STATE["config"] = cfg
+
+
+def _dsm_save_worker_runtime_state():
+    try:
+        set_state("worker_runtime_v81", {
+            "last_sig_key": DSMAUTOSP_VPS_STATE.get("last_sig_key", ""),
+            "owned_syms": sorted(list(DSMAUTOSP_VPS_STATE.get("owned_syms") or [])),
+            "locked_dir_after_spike": DSMAUTOSP_VPS_STATE.get("locked_dir_after_spike"),
+            "consec_losses": int(DSMAUTOSP_VPS_STATE.get("consec_losses") or 0),
+            "cooldown_until_bar_ts": int(DSMAUTOSP_VPS_STATE.get("cooldown_until_bar_ts") or 0),
+            "active_trade_meta": DSMAUTOSP_VPS_STATE.get("active_trade_meta") or {},
+            "base_inr": float(DSMAUTOSP_VPS_STATE.get("base_inr") or 0.0),
+            "saved_at": int(time.time()),
+        })
+    except Exception:
+        pass
+
+
+def _dsm_load_worker_runtime_state():
+    try:
+        st = get_state("worker_runtime_v81", None)
+        if not isinstance(st, dict):
+            return
+        if st.get("last_sig_key"):
+            DSMAUTOSP_VPS_STATE["last_sig_key"] = str(st["last_sig_key"])
+        if isinstance(st.get("owned_syms"), list):
+            DSMAUTOSP_VPS_STATE["owned_syms"] = set(str(x) for x in st["owned_syms"] if x)
+        if st.get("locked_dir_after_spike") in ("long", "short"):
+            DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] = st["locked_dir_after_spike"]
+        DSMAUTOSP_VPS_STATE["consec_losses"] = int(st.get("consec_losses") or 0)
+        DSMAUTOSP_VPS_STATE["cooldown_until_bar_ts"] = int(st.get("cooldown_until_bar_ts") or 0)
+        if isinstance(st.get("active_trade_meta"), dict):
+            DSMAUTOSP_VPS_STATE["active_trade_meta"] = st["active_trade_meta"]
+        if float(st.get("base_inr") or 0) > 0:
+            DSMAUTOSP_VPS_STATE["base_inr"] = float(st["base_inr"])
+    except Exception:
+        pass
+
+
+def github_sync_master_config(cfg):
+    if not cfg.get("github_sync_enabled"):
+        return {"skipped": True, "reason": "गिटहब ऑटो-सिंक बंद है"}
+    sec = load_secrets()
+    token = str(sec.get("github_token") or "").strip()
+    repo = str(cfg.get("github_repo") or "").strip()
+    branch = str(cfg.get("github_branch") or "main").strip()
+    if not token or not repo:
+        return {"ok": False, "error": "गिटहब टोकन सेव नहीं है"}
+    api_url = f"https://api.github.com/repos/{repo}/contents/dsm_master_config.json"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "DSM-Prime-VPS-v74",
+        "Content-Type": "application/json",
+    }
+    sha = None
+    try:
+        req_get = urllib.request.Request(api_url + f"?ref={urllib.parse.quote(branch)}", headers=headers, method="GET")
+        with urllib.request.urlopen(req_get, timeout=10) as resp:
+            cur = json.loads(resp.read().decode("utf-8"))
+            sha = cur.get("sha")
+    except urllib.error.HTTPError as he:
+        if he.code != 404:
+            return {"ok": False, "error": f"गिटहब जांच त्रुटि {he.code}"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    body_obj = {
+        "message": f"DSM Master Config Auto-Sync ({cfg.get('coin')} {cfg.get('tf')} ST {cfg.get('st_period')},{cfg.get('st_mult')})",
+        "content": base64.b64encode(json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8")).decode("ascii"),
+        "branch": branch,
+    }
+    if sha:
+        body_obj["sha"] = sha
+    try:
+        req_put = urllib.request.Request(api_url, data=json.dumps(body_obj).encode("utf-8"), headers=headers, method="PUT")
+        with urllib.request.urlopen(req_put, timeout=12) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+            return {"ok": True, "sha": (out.get("content") or {}).get("sha", "")[:10]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _dsm_fetch_ticker_mark(sym):
+    try:
+        j = http_get_json(f"{DELTA_BASE}/v2/tickers/{urllib.parse.quote(sym)}", timeout=5)
+        r = j.get("result") or {}
+        return float(r.get("mark_price") or r.get("close") or 0)
+    except Exception:
+        return 0.0
+
+
+def _dsm_normalize_positions(pos_rows, ord_rows):
+    sl_map = {}
+    tp_map = {}
+    for o in (ord_rows or []):
+        osym = str(o.get("product_symbol") or "").upper()
+        st = str(o.get("stop_order_type") or "").lower()
+        sp = o.get("stop_price") or o.get("limit_price")
+        if osym and sp:
+            if "stop_loss" in st:
+                sl_map[osym] = float(sp)
+            elif "take_profit" in st:
+                tp_map[osym] = float(sp)
+    out = []
+    for p in (pos_rows or []):
+        raw_sz = int(float(p.get("size") or 0))
+        if raw_sz == 0:
+            continue
+        sym = str(p.get("product_symbol") or p.get("symbol") or "").upper()
+        if not sym:
+            continue
+        prod = p.get("product") or {}
+        cval = float(prod.get("contract_value") or (0.01 if "ETH" in sym else 0.001))
+        entry_px = float(p.get("entry_price") or 0)
+        mark_px = float(p.get("mark_price") or prod.get("mark_price") or 0)
+        if mark_px <= 0:
+            mark_px = _dsm_fetch_ticker_mark(sym) or entry_px
+        raw_upnl = p.get("unrealized_pnl")
+        if raw_upnl is not None and str(raw_upnl) != "":
+            upnl = float(raw_upnl)
+        else:
+            upnl = (mark_px - entry_px) * raw_sz * cval
+        margin_v = float(p.get("margin") or 0)
+        notional = abs(raw_sz) * cval * (entry_px if entry_px > 0 else mark_px)
+        lev_v = float(p.get("leverage") or 0)
+        if lev_v <= 0 and margin_v > 0 and notional > 0:
+            lev_v = round(notional / margin_v, 1)
+        if sym.startswith("C-") or sym.startswith("P-"):
+            lev_v = 1
+        out.append({
+            "symbol": sym,
+            "product_symbol": sym,
+            "product_id": int(p.get("product_id") or 0),
+            "side": "long" if raw_sz > 0 else "short",
+            "size": abs(raw_sz),
+            "signed_size": raw_sz,
+            "entry_price": round(entry_px, 4),
+            "mark_price": round(mark_px, 4),
+            "contract_value": cval,
+            "unrealized_pnl_usd": round(upnl, 6),
+            "unrealized_pnl": round(upnl, 6),
+            "margin": round(margin_v, 4),
+            "leverage": int(round(lev_v)) if lev_v >= 1 else 1,
+            "liquidation_price": float(p.get("liquidation_price") or 0),
+            "sl_price": sl_map.get(sym),
+            "tp_price": tp_map.get(sym),
+        })
+    return out
+
+
+def delta_live_get_state():
+    sec = load_secrets()
+    ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+    pub_ip = _dsm_get_cached_public_ip()
+    cfg = load_master_config()
+    if not ak or not sk:
+        return {"ok": False, "public_ip": pub_ip, "master_config": cfg, "error": "वीपीएस में डेल्टा इंडिया एपीआई कुंजी सेव नहीं है"}
+    bal_rows = delta_signed_get(ak, sk, "/v2/wallet/balances").get("result", []) or []
+    pos_rows_raw = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+    ord_rows = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+    try:
+        hist_rows = delta_signed_get(ak, sk, "/v2/orders/history", {"page_size": 25}).get("result", []) or []
+    except Exception:
+        hist_rows = []
+    pos_norm = _dsm_normalize_positions(pos_rows_raw, ord_rows)
+    usd_rate = float(cfg.get("usd_inr") or 85.0)
+    bal_usd = 0.0
+    avail_usd = 0.0
+    blocked_usd = 0.0
+    for r in bal_rows:
+        sym_a = str(r.get("asset_symbol") or "").upper()
+        b_v = float(r.get("balance") or 0)
+        a_v = float(r.get("available_balance") or b_v or 0)
+        m_v = float(r.get("order_margin") or 0) + float(r.get("position_margin") or 0)
+        if sym_a == "INR":
+            bal_usd += b_v / usd_rate
+            avail_usd += a_v / usd_rate
+            blocked_usd += m_v / usd_rate
+        elif sym_a in ("USD", "USDT"):
+            bal_usd += b_v
+            avail_usd += a_v
+            blocked_usd += m_v
+    upnl_usd = sum(float(p.get("unrealized_pnl_usd") or 0) for p in pos_norm)
+    return {
+        "ok": True,
+        "mode": DELTA_LIVE_MODE["mode"],
+        "public_ip": pub_ip,
+        "wallet": {
+            "balance_usd": round(bal_usd, 4),
+            "available_usd": round(avail_usd, 4),
+            "blocked_usd": round(blocked_usd, 4),
+            "upnl_usd": round(upnl_usd, 4),
+        },
+        "balances": bal_rows,
+        "positions": pos_norm,
+        "orders": ord_rows,
+        "order_history": hist_rows,
+        "pending_bank_alerts": DSMAUTOSP_VPS_STATE.get("pending_bank_alerts", []),
+        "dsmautosp_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
+        "vps_updater": dict(DSM_VPS_UPDATER_STATE),
+        "st_telemetry": {
+            "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
+            "ws_latency_ms": int(DSMAUTOSP_VPS_STATE.get("ws_latency_ms") or 0),
+            "last_exec_ms": int(DSMAUTOSP_VPS_STATE.get("last_exec_ms") or 0),
+            "last_adx": float(DSMAUTOSP_VPS_STATE.get("last_adx") or 0.0),
+            "last_vol_ratio": float(DSMAUTOSP_VPS_STATE.get("last_vol_ratio") or 1.0),
+            "last_mtf_dir": int(DSMAUTOSP_VPS_STATE.get("last_mtf_dir") or 0),
+            "last_filter_status": DSMAUTOSP_VPS_STATE.get("last_filter_status", "तैयार"),
+        },
+        "master_config": cfg,
+        "gh_token_saved": bool(sec.get("github_token")),
+                "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
+                "ws_latency_ms": int(DSMAUTOSP_VPS_STATE.get("ws_latency_ms") or 0),
+                "last_exec_ms": int(DSMAUTOSP_VPS_STATE.get("last_exec_ms") or 0),
+                "last_adx": float(DSMAUTOSP_VPS_STATE.get("last_adx") or 0.0),
+                "last_filter_status": DSMAUTOSP_VPS_STATE.get("last_filter_status", ""),
+    }
+
+
+def delta_live_place_order(payload):
+    sec = load_secrets()
+    ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+    if not ak or not sk:
+        return {"ok": False, "error": "एपीआई कुंजी सेव नहीं है"}
+    sym = str(payload.get("symbol") or "").upper()
+    pid = int(payload.get("product_id") or 0) or delta_get_product_id(sym)
+    if not pid:
+        return {"ok": False, "error": f"सिंबल नहीं मिला: {sym}"}
+    side = "buy" if str(payload.get("side") or "buy").lower() in ("buy", "long") else "sell"
+    size = max(1, int(float(payload.get("size") or 1)))
+    lev = max(1, min(100, int(float(payload.get("leverage") or 25))))
+    is_opt = sym.startswith("C-") or sym.startswith("P-")
+    if not is_opt:
+        lev_cache_key = (pid, lev)
+        if _DSM_LEV_CACHE.get("key") != lev_cache_key or (time.time() - _DSM_LEV_CACHE.get("ts", 0)) > 1800:
+            try:
+                delta_signed_request(ak, sk, "POST", f"/v2/products/{pid}/orders/leverage", {"leverage": str(lev)})
+                _DSM_LEV_CACHE["key"] = lev_cache_key
+                _DSM_LEV_CACHE["ts"] = time.time()
+            except Exception:
+                pass
+    order_body = {
+        "product_id": pid,
+        "size": size,
+        "side": side,
+        "order_type": str(payload.get("order_type") or "market_order"),
+    }
+    if payload.get("limit_price"):
+        order_body["limit_price"] = str(payload.get("limit_price"))
+    res = delta_signed_request(ak, sk, "POST", "/v2/orders", order_body)
+    sl_px = payload.get("stop_loss_price")
+    sl_res = None
+    if (not is_opt) and sl_px and float(sl_px) > 0:
+        try:
+            sl_side = "sell" if side == "buy" else "buy"
+            sl_res = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                "product_id": pid,
+                "size": size,
+                "side": sl_side,
+                "order_type": "market_order",
+                "stop_order_type": "stop_loss_order",
+                "stop_price": str(sl_px),
+                "reduce_only": True,
+            })
+        except Exception as e:
+            sl_res = {"warning": str(e)}
+    return {"ok": bool(res.get("success", True)), "order": res.get("result"), "spike_sl": sl_res}
+
+
+def _dsm_cancel_symbol_open_orders(ak, sk, sym):
+    try:
+        ords = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+        for o in ords:
+            osym = str(o.get("product_symbol") or "").upper()
+            if sym == "ALL" or osym == sym:
+                try:
+                    delta_signed_request(ak, sk, "DELETE", "/v2/orders", {
+                        "id": int(o.get("id") or 0),
+                        "product_id": int(o.get("product_id") or 0),
+                    })
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+
+def delta_live_close_position(symbol, verify_closed=True):
+    sec = load_secrets()
+    ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+    if not ak or not sk:
+        return {"ok": False, "error": "एपीआई कुंजी सेव नहीं है"}
+    sym = str(symbol or "").upper()
+    _dsm_cancel_symbol_open_orders(ak, sk, sym)
+    pos_list = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+    closed = []
+    target_syms = set()
+    for p in pos_list:
+        psym = str(p.get("product_symbol") or "").upper()
+        sz = int(float(p.get("size") or 0))
+        if (sym == "ALL" or psym == sym) and sz != 0:
+            pid = int(p.get("product_id") or 0) or delta_get_product_id(psym)
+            close_side = "sell" if sz > 0 else "buy"
+            r = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                "product_id": pid,
+                "size": abs(sz),
+                "side": close_side,
+                "order_type": "market_order",
+                "reduce_only": True,
+            })
+            closed.append(r.get("result"))
+            target_syms.add(psym)
+    if verify_closed and target_syms:
+        for _ in range(3):
+            time.sleep(0.25)
+            try:
+                chk = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+                still_open = [
+                    str(p.get("product_symbol") or "").upper()
+                    for p in chk
+                    if str(p.get("product_symbol") or "").upper() in target_syms and int(float(p.get("size") or 0)) != 0
+                ]
+                if not still_open:
+                    break
+            except Exception:
+                break
+    return {"ok": True, "closed": closed}
+
+
+import threading as _dsm_threading
+
+DSMAUTOSP_VPS_STATE = {
+    "enabled": True,
+    "running": False,
+    "coin": "ETH",
+    "trade_mode": "futures_only",
+    "tf": "5m",
+    "lot_mode": "fixed",
+    "fixed_lots": 1,
+    "auto_pct": 100.0,
+    "leverage": 25,
+    "futures_min_inr": 0.0,
+    "spike_sl_pct": 0.0,
+    "same_dir_lock": False,
+    "opt_max_prem_usd": 100.0,
+    "opt_risk_pct": 2.0,
+    "opt_expiry_guard": True,
+    "bank_alert_enabled": True,
+    "usd_inr": 85.0,
+    "poll_sec": 2.0,
+    "st_period": 10,
+    "st_mult": 2.1,
+    "st_signal_engine": "classic",
+    "st_source": "hl2",
+    "st_atr_method": "rma",
+    "st_ws_enabled": True,
+    "st_adx_filter": False,
+    "st_adx_min": 20.0,
+    "st_mtf_tf": "off",
+    "st_adaptive": False,
+    "st_vol_filter": False,
+    "st_vol_mult": 1.1,
+    "st_be_roi_pct": 0.0,
+    "st_trail_roi_pct": 0.0,
+    "st_loss_cooldown_bars": 0,
+    "config": dict(MASTER_CONFIG_DEFAULT),
+    "last_sig_key": "",
+    "owned_syms": set(),
+    "locked_dir_after_spike": None,
+    "base_inr": 0.0,
+    "pending_bank_alerts": [],
+    "last_note": "DSMAUTOSP v82 अल्ट्रा-फास्ट बुद्धिमान इंजन तैयार",
+    "last_tick_ts": 0,
+    # v79 Live Telemetry
+    "ws_connected": False,
+    "ws_last_msg_ts": 0.0,
+    "ws_latency_ms": 0,
+    "ws_symbol": "ETHUSD",
+    "ws_tf": "5m",
+    "ws_live_price": 0.0,
+    "last_exec_ms": 0,
+    "last_adx": 0.0,
+    "last_vol_ratio": 1.0,
+    "last_mtf_dir": 0,
+    "last_eff_mult": 2.1,
+    "last_filter_status": "तैयार",
+    "consec_losses": 0,
+    "cooldown_until_bar_ts": 0,
+    "active_trade_meta": {},  # {sym: {side, entry, peak_px, be_done, last_sl_px}}
+}
+
+_DSM_WS_WAKE_EVENT = _dsm_threading.Event()
+_DSM_WS_BARS_LOCK = _dsm_threading.Lock()
+_DSM_WS_BARS_CACHE = {"key": "", "bars": []}
+_DSM_MTF_CACHE = {"key": "", "dir": 0, "ts": 0}
+
+
+class DSMDeltaWebSocket:
+    """Zero-dependency pure Python RFC 6455 SSL WebSocket client for Delta Exchange India."""
+
+    HOST = "socket.india.delta.exchange"
+    PORT = 443
+    PATH = "/"
+
+    def __init__(self):
+        self.sock = None
+        self.sub_sym = ""
+        self.sub_tf = ""
+        self.stop_flag = False
+
+    def _connect_and_handshake(self):
+        import socket, ssl
+        raw = socket.create_connection((self.HOST, self.PORT), timeout=8)
+        ctx = ssl.create_default_context()
+        ss = ctx.wrap_socket(raw, server_hostname=self.HOST)
+        ss.settimeout(12)
+        ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {self.PATH} HTTP/1.1\r\n"
+            f"Host: {self.HOST}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {ws_key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n"
+            f"User-Agent: DSM-Prime-UltraFast/79\r\n\r\n"
+        )
+        ss.sendall(req.encode("ascii"))
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = ss.recv(1024)
+            if not chunk:
+                raise ConnectionError("WS handshake closed")
+            buf += chunk
+            if len(buf) > 16384:
+                raise ConnectionError("WS header too large")
+        first_line = buf.split(b"\r\n", 1)[0]
+        if b"101" not in first_line:
+            raise ConnectionError(f"WS handshake failed: {first_line[:80]}")
+        self.sock = ss
+
+    def _send_frame(self, payload_bytes, opcode=0x1):
+        import struct
+        if not self.sock:
+            return
+        mask = os.urandom(4)
+        ln = len(payload_bytes)
+        hdr = bytearray([0x80 | (opcode & 0x0F)])
+        if ln < 126:
+            hdr.append(0x80 | ln)
+        elif ln < 65536:
+            hdr.append(0x80 | 126)
+            hdr.extend(struct.pack("!H", ln))
+        else:
+            hdr.append(0x80 | 127)
+            hdr.extend(struct.pack("!Q", ln))
+        hdr.extend(mask)
+        masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload_bytes))
+        self.sock.sendall(bytes(hdr) + masked)
+
+    def send_json(self, obj):
+        self._send_frame(json.dumps(obj, separators=(",", ":")).encode("utf-8"), opcode=0x1)
+
+    def _recv_exact(self, n):
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("WS EOF")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def recv_frame(self):
+        import struct
+        h2 = self._recv_exact(2)
+        opcode = h2[0] & 0x0F
+        masked = (h2[1] & 0x80) != 0
+        ln = h2[1] & 0x7F
+        if ln == 126:
+            ln = struct.unpack("!H", self._recv_exact(2))[0]
+        elif ln == 127:
+            ln = struct.unpack("!Q", self._recv_exact(8))[0]
+        mask = self._recv_exact(4) if masked else b""
+        data = self._recv_exact(ln) if ln > 0 else b""
+        if masked:
+            data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
+        return opcode, data
+
+    def close(self):
+        try:
+            if self.sock:
+                self.sock.close()
+        except Exception:
+            pass
+        self.sock = None
+
+    def _subscribe(self, sym, tf):
+        self.sub_sym = sym
+        self.sub_tf = tf
+        DSMAUTOSP_VPS_STATE["ws_symbol"] = sym
+        DSMAUTOSP_VPS_STATE["ws_tf"] = tf
+        self.send_json({
+            "type": "subscribe",
+            "payload": {
+                "channels": [
+                    {"name": f"candlestick_{tf}", "symbols": [sym]},
+                    {"name": "v2/ticker", "symbols": [sym]},
+                ]
+            },
+        })
+
+    def _seed_rest_bars(self, sym, tf):
+        try:
+            tf_sec = TF_SECONDS_MAP.get(tf, 300)
+            now_s = int(time.time())
+            lookback = max(160, int(DSMAUTOSP_VPS_STATE.get("st_period", 10)) + 60)
+            c_url = f"{DELTA_BASE}/v2/history/candles?resolution={tf}&symbol={sym}&start={now_s - tf_sec * lookback}&end={now_s + tf_sec}"
+            rows = http_get_json(c_url, timeout=10).get("result", []) or []
+            bars = sorted(
+                [{
+                    "time": int(x["time"]),
+                    "open": float(x["open"]),
+                    "high": float(x["high"]),
+                    "low": float(x["low"]),
+                    "close": float(x["close"]),
+                    "volume": float(x.get("volume") or 0.0),
+                } for x in rows],
+                key=lambda b: b["time"],
+            )
+            with _DSM_WS_BARS_LOCK:
+                _DSM_WS_BARS_CACHE["key"] = f"{sym}_{tf}"
+                _DSM_WS_BARS_CACHE["bars"] = bars[-320:]
+        except Exception:
+            pass
+
+    def _apply_ws_candle(self, sym, tf, msg):
+        # Delta candlestick channel sends candle_start_time (us) or time (s)
+        raw_t = msg.get("candle_start_time") or msg.get("time") or 0
+        t_sec = int(raw_t // 1_000_000) if int(raw_t) > 10_000_000_000 else int(raw_t)
+        if t_sec <= 0:
+            return
+        bar = {
+            "time": t_sec,
+            "open": float(msg.get("open") or 0),
+            "high": float(msg.get("high") or 0),
+            "low": float(msg.get("low") or 0),
+            "close": float(msg.get("close") or 0),
+            "volume": float(msg.get("volume") or 0),
+        }
+        if bar["close"] <= 0:
+            return
+        DSMAUTOSP_VPS_STATE["ws_live_price"] = bar["close"]
+        key = f"{sym}_{tf}"
+        new_bar_opened = False
+        with _DSM_WS_BARS_LOCK:
+            if _DSM_WS_BARS_CACHE["key"] != key:
+                return
+            arr = _DSM_WS_BARS_CACHE["bars"]
+            if not arr:
+                arr.append(bar)
+            elif bar["time"] > arr[-1]["time"]:
+                arr.append(bar)
+                if len(arr) > 340:
+                    del arr[:-320]
+                new_bar_opened = True
+            elif bar["time"] == arr[-1]["time"]:
+                arr[-1] = bar
+        if new_bar_opened:
+            # Previous candle JUST closed — wake worker loop in <5ms!
+            _DSM_WS_WAKE_EVENT.set()
+
+    def run_forever(self):
+        while not self.stop_flag:
+            try:
+                if not DSMAUTOSP_VPS_STATE.get("st_ws_enabled", True):
+                    DSMAUTOSP_VPS_STATE["ws_connected"] = False
+                    self.close()
+                    time.sleep(2.0)
+                    continue
+                coin = DSMAUTOSP_VPS_STATE.get("coin", "ETH")
+                sym = "ETHUSD" if coin == "ETH" else "BTCUSD"
+                tf = str(DSMAUTOSP_VPS_STATE.get("tf") or "5m")
+                self._seed_rest_bars(sym, tf)
+                t_c0 = time.time()
+                self._connect_and_handshake()
+                DSMAUTOSP_VPS_STATE["ws_latency_ms"] = max(1, int((time.time() - t_c0) * 1000))
+                self._subscribe(sym, tf)
+                DSMAUTOSP_VPS_STATE["ws_connected"] = True
+                DSMAUTOSP_VPS_STATE["ws_last_msg_ts"] = time.time()
+                last_ping = time.time()
+
+                while not self.stop_flag and DSMAUTOSP_VPS_STATE.get("st_ws_enabled", True):
+                    want_sym = "ETHUSD" if DSMAUTOSP_VPS_STATE.get("coin", "ETH") == "ETH" else "BTCUSD"
+                    want_tf = str(DSMAUTOSP_VPS_STATE.get("tf") or "5m")
+                    if want_sym != self.sub_sym or want_tf != self.sub_tf:
+                        break  # Clean reconnect to switch symbol/tf subscription
+                    if time.time() - last_ping > 18:
+                        self._send_frame(b"ping", opcode=0x9)
+                        last_ping = time.time()
+                    try:
+                        op, payload = self.recv_frame()
+                    except TimeoutError:
+                        self._send_frame(b"ping", opcode=0x9)
+                        last_ping = time.time()
+                        continue
+                    if op == 0x8:  # Close
+                        break
+                    if op == 0x9:  # Ping -> Pong
+                        self._send_frame(payload, opcode=0xA)
+                        continue
+                    if op == 0xA:  # Pong
+                        DSMAUTOSP_VPS_STATE["ws_last_msg_ts"] = time.time()
+                        continue
+                    if op == 0x1 and payload:
+                        DSMAUTOSP_VPS_STATE["ws_last_msg_ts"] = time.time()
+                        try:
+                            msg = json.loads(payload.decode("utf-8", errors="ignore"))
+                        except Exception:
+                            continue
+                        mtype = str(msg.get("type") or "")
+                        if mtype.startswith("candlestick_"):
+                            self._apply_ws_candle(self.sub_sym, self.sub_tf, msg)
+                        elif mtype == "v2/ticker":
+                            mp = float(msg.get("mark_price") or msg.get("close") or 0)
+                            if mp > 0:
+                                DSMAUTOSP_VPS_STATE["ws_live_price"] = mp
+                                # Also update live bar close if in cache
+                                with _DSM_WS_BARS_LOCK:
+                                    if _DSM_WS_BARS_CACHE["key"] == f"{self.sub_sym}_{self.sub_tf}" and _DSM_WS_BARS_CACHE["bars"]:
+                                        lb = _DSM_WS_BARS_CACHE["bars"][-1]
+                                        lb["close"] = mp
+                                        if mp > lb["high"]:
+                                            lb["high"] = mp
+                                        if mp < lb["low"]:
+                                            lb["low"] = mp
+            except Exception:
+                DSMAUTOSP_VPS_STATE["ws_connected"] = False
+                self.close()
+                time.sleep(2.5)
+            finally:
+                DSMAUTOSP_VPS_STATE["ws_connected"] = False
+                self.close()
+
+
+_DSM_WS_CLIENT = DSMDeltaWebSocket()
+
+
+def _dsm_bar_src_val(b, src_kind="hl2"):
+    if src_kind == "close":
+        return b["close"]
+    if src_kind == "hlc3":
+        return (b["high"] + b["low"] + b["close"]) / 3.0
+    if src_kind == "ohlc4":
+        return (b["open"] + b["high"] + b["low"] + b["close"]) / 4.0
+    return (b["high"] + b["low"]) * 0.5
+
+
+def _dsm_calc_adx_series(bars, period=14):
+    n = len(bars)
+    if n < 3:
+        return [0.0] * n
+    p = max(2, int(period))
+    tr = [0.0] * n
+    pdm = [0.0] * n
+    mdm = [0.0] * n
+    for i in range(1, n):
+        h, l, pc = bars[i]["high"], bars[i]["low"], bars[i - 1]["close"]
+        ph, pl = bars[i - 1]["high"], bars[i - 1]["low"]
+        tr[i] = max(h - l, abs(h - pc), abs(l - pc))
+        up = h - ph
+        dn = pl - l
+        pdm[i] = up if (up > dn and up > 0) else 0.0
+        mdm[i] = dn if (dn > up and dn > 0) else 0.0
+    atr_s = [0.0] * n
+    p_s = [0.0] * n
+    m_s = [0.0] * n
+    dx = [0.0] * n
+    adx = [0.0] * n
+    for i in range(1, n):
+        if i <= p:
+            atr_s[i] = atr_s[i - 1] + tr[i]
+            p_s[i] = p_s[i - 1] + pdm[i]
+            m_s[i] = m_s[i - 1] + mdm[i]
+        else:
+            atr_s[i] = atr_s[i - 1] - (atr_s[i - 1] / p) + tr[i]
+            p_s[i] = p_s[i - 1] - (p_s[i - 1] / p) + pdm[i]
+            m_s[i] = m_s[i - 1] - (m_s[i - 1] / p) + mdm[i]
+        if atr_s[i] > 0:
+            pdi = 100.0 * (p_s[i] / atr_s[i])
+            mdi = 100.0 * (m_s[i] / atr_s[i])
+            denom = pdi + mdi
+            dx[i] = 100.0 * abs(pdi - mdi) / denom if denom > 0 else 0.0
+        if i == p * 2:
+            adx[i] = sum(dx[p:i + 1]) / float(p)
+        elif i > p * 2:
+            adx[i] = (adx[i - 1] * (p - 1) + dx[i]) / float(p)
+        else:
+            adx[i] = dx[i]
+    return adx
+
+
+def _dsm_compute_st_arrays(closed_bars, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma", adaptive=False):
+    period = max(1, min(500, int(period)))
+    mult = max(0.0, min(50.0, float(mult)))
+    n = len(closed_bars)
+    if n < max(3, period + 2):
+        return None
+    trs = []
+    for i in range(n):
+        h, l, c = closed_bars[i]["high"], closed_bars[i]["low"], closed_bars[i]["close"]
+        pc = closed_bars[i - 1]["close"] if i > 0 else c
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+    atrs = []
+    if period == 1:
+        atrs = list(trs)
+    elif atr_method == "sma":
+        for i in range(n):
+            s0 = max(0, i - period + 1)
+            win = trs[s0:i + 1]
+            atrs.append(sum(win) / float(len(win)))
+    else:
+        atr = sum(trs[:period]) / float(period)
+        for i in range(n):
+            if i < period:
+                atrs.append(sum(trs[:i + 1]) / float(i + 1))
+            else:
+                atr = (atr * (period - 1) + trs[i]) / float(period)
+                atrs.append(atr)
+
+    upper, lower, direction, eff_mults = [], [], [], []
+    use_adv = (engine == "engulfing_adv")
+    for i in range(n):
+        b = closed_bars[i]
+        src_v = _dsm_bar_src_val(b, source)
+        cur_m = mult
+        if adaptive and mult > 0 and i >= 20:
+            avg_atr = sum(atrs[i - 20:i]) / 20.0
+            if avg_atr > 0:
+                vol_ratio = max(0.70, min(1.45, atrs[i] / avg_atr))
+                # High volatility expands band slightly to avoid fake stopouts; calm market tightens slightly
+                cur_m = round(mult * (0.85 + 0.15 * vol_ratio), 4)
+        eff_mults.append(cur_m)
+        bu = src_v + cur_m * atrs[i]
+        bl = src_v - cur_m * atrs[i]
+        if i == 0:
+            fu, fl, d = bu, bl, 1
+        else:
+            pu, pl, pd = upper[-1], lower[-1], direction[-1]
+            pc = closed_bars[i - 1]["close"]
+            fu = bu if (bu < pu or pc > pu) else pu
+            fl = bl if (bl > pl or pc < pl) else pl
+            o_c, cl_c = b["open"], b["close"]
+            if use_adv:
+                p_o, p_cl = closed_bars[i - 1]["open"], closed_bars[i - 1]["close"]
+                is_g, is_r = cl_c > o_c, cl_c < o_c
+                bull_eng = is_g and (p_cl < p_o) and (cl_c >= p_o) and (o_c <= p_cl)
+                bear_eng = is_r and (p_cl > p_o) and (cl_c <= p_o) and (o_c >= p_cl)
+                if pd == -1 and ((cl_c > fu and is_g) or bull_eng):
+                    d = 1
+                elif pd == 1 and ((cl_c < fl and is_r) or bear_eng):
+                    d = -1
+                else:
+                    d = pd
+            else:
+                if pd == -1 and cl_c > fu:
+                    d = 1
+                elif pd == 1 and cl_c < fl:
+                    d = -1
+                else:
+                    d = pd
+        upper.append(fu)
+        lower.append(fl)
+        direction.append(d)
+    return {"upper": upper, "lower": lower, "direction": direction, "atrs": atrs, "eff_mults": eff_mults}
+
+
+def _dsm_get_mtf_direction(fut_sym, mtf_tf, period, mult, engine, source, atr_method, now_s):
+    if not mtf_tf or mtf_tf == "off" or mtf_tf not in TF_SECONDS_MAP:
+        return 0
+    tf_sec = TF_SECONDS_MAP[mtf_tf]
+    ckey = f"{fut_sym}_{mtf_tf}_{period}_{mult}_{now_s // tf_sec}"
+    if _DSM_MTF_CACHE["key"] == ckey and _DSM_MTF_CACHE["dir"] != 0:
+        return _DSM_MTF_CACHE["dir"]
+    try:
+        lookback = max(90, int(period) + 35)
+        c_url = f"{DELTA_BASE}/v2/history/candles?resolution={mtf_tf}&symbol={fut_sym}&start={now_s - tf_sec * lookback}&end={now_s + tf_sec}"
+        rows = http_get_json(c_url, timeout=8).get("result", []) or []
+        bars = sorted(
+            [{"time": int(x["time"]), "open": float(x["open"]), "high": float(x["high"]), "low": float(x["low"]), "close": float(x["close"])} for x in rows],
+            key=lambda b: b["time"],
+        )
+        closed = [b for b in bars if (int(b["time"]) + tf_sec) <= now_s]
+        st = _dsm_compute_st_arrays(closed, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=False)
+        if st and st["direction"]:
+            d = int(st["direction"][-1])
+            _DSM_MTF_CACHE["key"] = ckey
+            _DSM_MTF_CACHE["dir"] = d
+            _DSM_MTF_CACHE["ts"] = now_s
+            return d
+    except Exception:
+        pass
+    return _DSM_MTF_CACHE["dir"] if _DSM_MTF_CACHE["key"].startswith(f"{fut_sym}_{mtf_tf}_") else 0
+
+
+def _dsm_calc_supertrend_flip(bars, tf_sec=300, now_s=None, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma", adaptive=False):
+    if not bars:
+        return None
+    if now_s is not None and tf_sec > 0:
+        closed_bars = [b for b in bars if (int(b["time"]) + int(tf_sec)) <= int(now_s)]
+    else:
+        closed_bars = bars[:-1] if len(bars) > 1 else bars
+    st = _dsm_compute_st_arrays(closed_bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=adaptive)
+    if not st:
+        return None
+    direction = st["direction"]
+    c_idx = len(closed_bars) - 1
+    if c_idx < 1:
+        return None
+    adx_arr = _dsm_calc_adx_series(closed_bars, period=14)
+    cur_adx = round(float(adx_arr[c_idx]), 2)
+    vols = [float(b.get("volume") or 0.0) for b in closed_bars[max(0, c_idx - 20):c_idx]]
+    avg_vol = (sum(vols) / float(len(vols))) if vols else 0.0
+    cur_vol = float(closed_bars[c_idx].get("volume") or 0.0)
+    vol_ratio = round(cur_vol / avg_vol, 2) if avg_vol > 0 else 1.0
+
+    DSMAUTOSP_VPS_STATE["last_adx"] = cur_adx
+    DSMAUTOSP_VPS_STATE["last_vol_ratio"] = vol_ratio
+    DSMAUTOSP_VPS_STATE["last_eff_mult"] = st["eff_mults"][c_idx]
+
+    if direction[c_idx - 1] == -1 and direction[c_idx] == 1:
+        return {
+            "side": "long", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"],
+            "st_val": st["lower"][c_idx], "adx": cur_adx, "vol_ratio": vol_ratio, "eff_mult": st["eff_mults"][c_idx],
+        }
+    if direction[c_idx - 1] == 1 and direction[c_idx] == -1:
+        return {
+            "side": "short", "time": closed_bars[c_idx]["time"], "close": closed_bars[c_idx]["close"],
+            "st_val": st["upper"][c_idx], "adx": cur_adx, "vol_ratio": vol_ratio, "eff_mult": st["eff_mults"][c_idx],
+        }
+    return None
+
+
+def _dsm_run_st_backtest(symbol="ETHUSD", tf="5m", days=30, period=10, mult=2.1, engine="classic", source="hl2", atr_method="rma",
+                         leverage=25, adx_filter=True, adx_min=20.0, mtf_tf="15m", adaptive=True, vol_filter=True, vol_mult=1.1,
+                         be_roi_pct=25.0, trail_roi_pct=15.0, cooldown_bars=2):
+    """Real Delta Exchange India historical candle comparison: Classic SuperTrend vs Intelligent SuperTrend (with exact 0.05%×2×1.18 GST)."""
+    sym = "ETHUSD" if "ETH" in str(symbol or "ETH").upper() else "BTCUSD"
+    tf_s = str(tf or "5m")
+    tf_sec = TF_SECONDS_MAP.get(tf_s, 300)
+    days_i = max(7, min(90, int(days or 30)))
+    lev = max(1, min(100, int(leverage or 25)))
+    now_s = int(time.time())
+    start_s = now_s - days_i * 86400
+
+    # Fetch candles in chunks of 1800 bars max per request
+    chunk_sec = tf_sec * 1600
+    all_map = {}
+    cur = start_s
+    while cur < now_s:
+        en = min(now_s, cur + chunk_sec)
+        url = f"{DELTA_BASE}/v2/history/candles?resolution={tf_s}&symbol={sym}&start={cur}&end={en}"
+        try:
+            rows = http_get_json(url, timeout=12).get("result", []) or []
+            for x in rows:
+                t = int(x["time"])
+                all_map[t] = {
+                    "time": t, "open": float(x["open"]), "high": float(x["high"]),
+                    "low": float(x["low"]), "close": float(x["close"]), "volume": float(x.get("volume") or 0.0),
+                }
+        except Exception:
+            pass
+        cur = en + tf_sec
+        time.sleep(0.08)
+
+    bars = [all_map[k] for k in sorted(all_map.keys())]
+    if len(bars) < max(35, int(period) + 20):
+        return {"ok": False, "error": "बैकटेस्ट के लिए पर्याप्त ऐतिहासिक कैंडल नहीं मिलीं"}
+
+    # Optional MTF direction map by bar timestamp
+    mtf_dirs = {}
+    if mtf_tf and mtf_tf != "off" and mtf_tf in TF_SECONDS_MAP and TF_SECONDS_MAP[mtf_tf] > tf_sec:
+        m_sec = TF_SECONDS_MAP[mtf_tf]
+        # Aggregate directly from bars -> zero extra API calls & 100% aligned!
+        agg = {}
+        for b in bars:
+            bk = (b["time"] // m_sec) * m_sec
+            if bk not in agg:
+                agg[bk] = {"time": bk, "open": b["open"], "high": b["high"], "low": b["low"], "close": b["close"], "volume": b["volume"]}
+            else:
+                a = agg[bk]
+                if b["high"] > a["high"]: a["high"] = b["high"]
+                if b["low"] < a["low"]: a["low"] = b["low"]
+                a["close"] = b["close"]
+                a["volume"] += b["volume"]
+        m_bars = [agg[k] for k in sorted(agg.keys())]
+        m_st = _dsm_compute_st_arrays(m_bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method, adaptive=False)
+        if m_st:
+            for idx_m, mb in enumerate(m_bars):
+                # Completed higher TF bar direction applies to subsequent lower-TF bars
+                mtf_dirs[mb["time"] + m_sec] = m_st["direction"][idx_m]
+
+    def _get_mtf_at(t_sec):
+        if not mtf_dirs or mtf_tf == "off":
+            return 0
+        m_sec = TF_SECONDS_MAP[mtf_tf]
+        bk = (t_sec // m_sec) * m_sec
+        return mtf_dirs.get(bk, 0)
+
+    def _simulate(is_intelligent):
+        st = _dsm_compute_st_arrays(
+            bars, period=period, mult=mult, engine=engine, source=source, atr_method=atr_method,
+            adaptive=(adaptive if is_intelligent else False),
+        )
+        dirs = st["direction"]
+        adx_s = _dsm_calc_adx_series(bars, period=14) if is_intelligent else [100.0] * len(bars)
+        fee_rt_pct = 0.0005 * 2.0 * (1.0 + GST_RATE) * lev * 100.0  # Exact round-trip taker fee + 18% GST in ROI %
+
+        pos_side = 0  # 1 long, -1 short, 0 flat
+        entry_px = 0.0
+        peak_roi = 0.0
+        sl_roi = None  # Protected ROI floor from Break-Even / Trailing
+        consec_loss = 0
+        cool_left = 0
+
+        trades = 0
+        wins = 0
+        gross_roi = 0.0
+        fees_roi = 0.0
+        net_roi = 0.0
+        eq = 100.0
+        peak_eq = 100.0
+        max_dd = 0.0
+
+        def _close_pos(exit_px):
+            nonlocal pos_side, entry_px, peak_roi, sl_roi, consec_loss, cool_left, trades, wins, gross_roi, fees_roi, net_roi, eq, peak_eq, max_dd
+            if pos_side == 0 or entry_px <= 0:
+                return
+            raw_move = ((exit_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - exit_px) / entry_px)
+            g_r = max(-100.0, raw_move * lev * 100.0)
+            n_r = g_r - fee_rt_pct
+            trades += 1
+            gross_roi += g_r
+            fees_roi += fee_rt_pct
+            net_roi += n_r
+            if n_r > 0:
+                wins += 1
+                consec_loss = 0
+            else:
+                consec_loss += 1
+                if is_intelligent and cooldown_bars > 0 and consec_loss >= 2:
+                    cool_left = int(cooldown_bars)
+            eq += n_r * 0.1  # Track equity curve at 10% position sizing for realistic drawdown
+            if eq > peak_eq:
+                peak_eq = eq
+            dd = ((peak_eq - eq) / max(1.0, peak_eq)) * 100.0
+            if dd > max_dd:
+                max_dd = dd
+            pos_side = 0
+            entry_px = 0.0
+            peak_roi = 0.0
+            sl_roi = None
+
+        for i in range(21, len(bars)):
+            b = bars[i]
+            # 1. Check Smart Profit Guardian (Break-Even + Trailing SL) intrabar when in position
+            if is_intelligent and pos_side != 0 and entry_px > 0 and (be_roi_pct > 0 or trail_roi_pct > 0):
+                fav_px = b["high"] if pos_side == 1 else b["low"]
+                adv_px = b["low"] if pos_side == 1 else b["high"]
+                fav_roi = (((fav_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - fav_px) / entry_px)) * lev * 100.0
+                adv_roi = (((adv_px - entry_px) / entry_px) if pos_side == 1 else ((entry_px - adv_px) / entry_px)) * lev * 100.0
+                if fav_roi > peak_roi:
+                    peak_roi = fav_roi
+                if be_roi_pct > 0 and peak_roi >= be_roi_pct:
+                    be_floor = fee_rt_pct + 1.0  # Pure profit break-even above fee+GST
+                    sl_roi = max(sl_roi, be_floor) if sl_roi is not None else be_floor
+                if trail_roi_pct > 0 and peak_roi >= max(be_roi_pct, trail_roi_pct) + 5.0:
+                    tr_floor = peak_roi - trail_roi_pct
+                    sl_roi = max(sl_roi, tr_floor) if sl_roi is not None else tr_floor
+                if sl_roi is not None and adv_roi <= sl_roi:
+                    # Exit at protected SL level
+                    sl_move = sl_roi / (lev * 100.0)
+                    ex_px = entry_px * (1.0 + sl_move) if pos_side == 1 else entry_px * (1.0 - sl_move)
+                    _close_pos(ex_px)
+                    continue
+
+            if cool_left > 0:
+                cool_left -= 1
+
+            # 2. Check SuperTrend flip on closed candle
+            prev_d, cur_d = dirs[i - 1], dirs[i]
+            if prev_d == cur_d:
+                continue
+
+            # Always exit opposite open trade on flip
+            if pos_side != 0 and pos_side != cur_d:
+                _close_pos(b["close"])
+
+            # Check Intelligent entry filters before opening new trade
+            allow = True
+            if is_intelligent:
+                if cool_left > 0:
+                    allow = False
+                if allow and adx_filter and adx_s[i] < adx_min:
+                    allow = False
+                if allow and mtf_tf != "off":
+                    md = _get_mtf_at(b["time"])
+                    if md != 0 and md != cur_d:
+                        allow = False
+                if allow and vol_filter:
+                    vs = [bars[j]["volume"] for j in range(i - 20, i)]
+                    av = sum(vs) / 20.0 if vs else 0.0
+                    if av > 0 and (b["volume"] / av) < vol_mult:
+                        allow = False
+
+            if allow and pos_side == 0:
+                pos_side = cur_d
+                entry_px = b["close"]
+                peak_roi = 0.0
+                sl_roi = None
+
+        if pos_side != 0:
+            _close_pos(bars[-1]["close"])
+
+        return {
+            "trades": trades,
+            "wins": wins,
+            "win_rate": round((wins / trades * 100.0), 1) if trades else 0.0,
+            "gross_roi_pct": round(gross_roi, 1),
+            "fees_gst_pct": round(fees_roi, 1),
+            "net_roi_pct": round(net_roi, 1),
+            "max_dd_pct": round(max_dd, 1),
+        }
+
+    cls_res = _simulate(False)
+    int_res = _simulate(True)
+    trades_saved = cls_res["trades"] - int_res["trades"]
+    fees_saved = round(cls_res["fees_gst_pct"] - int_res["fees_gst_pct"], 1)
+    net_gain = round(int_res["net_roi_pct"] - cls_res["net_roi_pct"], 1)
+
+    if net_gain > 0:
+        verdict = f"✅ बुद्धिमान सुपरट्रेंड बेहतर रहा (+{net_gain}% अधिक शुद्ध रिटर्न · {trades_saved} झूठे ट्रेड व {fees_saved}% फीस-जीएसटी बची)"
+    elif fees_saved > 0 and abs(net_gain) <= 15:
+        verdict = f"⚖️ लगभग बराबर परिणाम, पर {trades_saved} कम ट्रेड और {fees_saved}% फीस-जीएसटी की सीधी बचत"
+    else:
+        verdict = f"ℹ️ इस अवधि ({days_i} दिन) में सादा सुपरट्रेंड आगे रहा — फ़िल्टर मान थोड़ा हल्का करके फिर जाँचें"
+
+    return {
+        "ok": True,
+        "symbol": sym,
+        "tf": tf_s,
+        "days": days_i,
+        "bars_tested": len(bars),
+        "period": period,
+        "mult": mult,
+        "leverage": lev,
+        "classic": cls_res,
+        "intelligent": int_res,
+        "trades_saved": trades_saved,
+        "fees_saved_pct": fees_saved,
+        "net_diff_pct": net_gain,
+        "verdict": verdict,
+    }
+
+
+def _dsm_vps_get_live_inr(ak, sk):
+    try:
+        bal = delta_signed_get(ak, sk, "/v2/wallet/balances").get("result", []) or []
+        total_inr = 0.0
+        for row in bal:
+            sym_a = str(row.get("asset_symbol") or "").upper()
+            amt = float(row.get("available_balance") or row.get("balance") or 0)
+            if sym_a == "INR":
+                total_inr += amt
+            elif sym_a in ("USD", "USDT"):
+                total_inr += amt * float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+        return round(total_inr, 2)
+    except Exception:
+        return 0.0
+
+
+def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd):
+    und = "ETH" if coin == "ETH" else "BTC"
+    csize = 0.01 if und == "ETH" else 0.001
+    usd_inr = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+    lim_p = max(1.0, float(max_prem_usd or 100.0))
+    max_prem = min(lim_p - 0.1, budget_inr / (csize * usd_inr * 1.09)) if budget_inr > 0 else (lim_p - 0.1)
+    url = f"{DELTA_BASE}/v2/tickers?" + urllib.parse.urlencode({
+        "contract_types": "call_options" if want_call else "put_options",
+        "underlying_asset_symbols": und,
+    })
+    rows = http_get_json(url, timeout=12).get("result", []) or []
+    best = None
+    best_sc = -1.0
+    now_ts = time.time()
+    for t in rows:
+        prem = float(t.get("mark_price") or t.get("close") or 0)
+        if prem <= 0.2 or prem >= lim_p or prem > max_prem:
+            continue
+        settle_s = str(t.get("settlement_time") or "")
+        if settle_s:
+            try:
+                exp_ts = datetime.fromisoformat(settle_s.replace("Z", "+00:00")).timestamp()
+                if (exp_ts - now_ts) < 1800:
+                    continue
+            except Exception:
+                pass
+        vol = float(t.get("volume") or 0)
+        sc = prem * 1.5 + min(vol, 5000.0) * 0.002
+        if sc > best_sc:
+            best_sc = sc
+            best = {"symbol": str(t.get("symbol") or ""), "mark": prem}
+    return best
+
+
+def _dsm_run_profit_guardian(ak, sk, fut_sym):
+    """Layer 5: Smart Profit Guardian — Break-Even Shift & Smooth Trailing SL on Live Futures."""
+    be_roi = float(DSMAUTOSP_VPS_STATE.get("st_be_roi_pct") or 0.0)
+    tr_roi = float(DSMAUTOSP_VPS_STATE.get("st_trail_roi_pct") or 0.0)
+    if be_roi <= 0 and tr_roi <= 0:
+        return
+    live_px = float(DSMAUTOSP_VPS_STATE.get("ws_live_price") or 0.0)
+    meta = DSMAUTOSP_VPS_STATE["active_trade_meta"].get(fut_sym)
+    if not meta or live_px <= 0:
+        return
+    side = meta.get("side")
+    entry = float(meta.get("entry") or 0.0)
+    lev = max(1, int(meta.get("lev") or DSMAUTOSP_VPS_STATE.get("leverage", 25)))
+    sz = max(1, int(meta.get("size") or 1))
+    if entry <= 0:
+        return
+    raw_move = ((live_px - entry) / entry) if side == "long" else ((entry - live_px) / entry)
+    cur_roi = raw_move * lev * 100.0
+    peak_roi = max(float(meta.get("peak_roi") or 0.0), cur_roi)
+    meta["peak_roi"] = peak_roi
+
+    fee_buf_roi = 0.0005 * 2.0 * (1.0 + GST_RATE) * lev * 100.0 + 1.2
+    want_sl_roi = None
+    if be_roi > 0 and peak_roi >= be_roi:
+        want_sl_roi = fee_buf_roi
+    if tr_roi > 0 and peak_roi >= max(be_roi, tr_roi) + 5.0:
+        tr_floor = peak_roi - tr_roi
+        want_sl_roi = max(want_sl_roi, tr_floor) if want_sl_roi is not None else tr_floor
+    if want_sl_roi is None:
+        return
+
+    sl_move = want_sl_roi / (lev * 100.0)
+    new_sl = round(entry * (1.0 + sl_move) if side == "long" else entry * (1.0 - sl_move), 2)
+    prev_sl = meta.get("last_sl_px")
+    # Only update on Delta if SL meaningfully improved by >= 0.15% price
+    improved = (prev_sl is None) or (side == "long" and new_sl > prev_sl * 1.0015) or (side == "short" and new_sl < prev_sl * 0.9985)
+    if not improved:
+        return
+    try:
+        pid = delta_get_product_id(fut_sym)
+        if not pid:
+            return
+        _dsm_cancel_symbol_open_orders(ak, sk, fut_sym)
+        delta_signed_request(ak, sk, "POST", "/v2/orders", {
+            "product_id": pid,
+            "size": sz,
+            "side": "sell" if side == "long" else "buy",
+            "order_type": "market_order",
+            "stop_order_type": "stop_loss_order",
+            "stop_price": str(new_sl),
+            "reduce_only": True,
+        })
+        meta["last_sl_px"] = new_sl
+        DSMAUTOSP_VPS_STATE["last_note"] = f"🛡️ मुनाफा रक्षक सक्रिय: {fut_sym} SL सुरक्षित ₹{new_sl} (शिखर +{round(peak_roi,1)}%)"
+    except Exception:
+        pass
+
+
+def dsmautosp_vps_worker_loop():
+    DSMAUTOSP_VPS_STATE["running"] = True
+    while True:
+        try:
+            cfg = DSMAUTOSP_VPS_STATE.get("config") or load_master_config()
+            tf = str(cfg.get("tf") or "5m")
+            tf_sec = TF_SECONDS_MAP.get(tf, 300)
+            poll_sec = max(1.0, min(30.0, float(cfg.get("poll_sec") or 2.0)))
+
+            # Ultra-Fast Event Wait: wakes INSTANTLY (<5ms) on WS candle close, or polls as backup!
+            secs_left = tf_sec - (time.time() % tf_sec)
+            wait_for = min(poll_sec, max(0.20, secs_left + 0.15))
+            _DSM_WS_WAKE_EVENT.wait(timeout=wait_for)
+            _DSM_WS_WAKE_EVENT.clear()
+
+            t_exec0 = time.time()
+            DSMAUTOSP_VPS_STATE["last_tick_ts"] = int(t_exec0)
+            if not DSMAUTOSP_VPS_STATE["enabled"] or DELTA_LIVE_MODE["mode"] != "LIVE":
+                continue
+            sec = load_secrets()
+            ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+            if not ak or not sk:
+                continue
+            coin = DSMAUTOSP_VPS_STATE["coin"]
+            trade_mode = DSMAUTOSP_VPS_STATE["trade_mode"]
+            fut_sym = "ETHUSD" if coin == "ETH" else "BTCUSD"
+            now_s = int(time.time())
+
+            # Run Layer 5 Smart Profit Guardian on live WS tick!
+            _dsm_run_profit_guardian(ak, sk, fut_sym)
+
+            # Optional 5:22-5:32 PM IST Force-Exit for Options
+            if DSMAUTOSP_VPS_STATE.get("opt_expiry_guard", True):
+                ist_mins_now = ((now_s + 19800) % 86400) // 60
+                if (17 * 60 + 22) <= ist_mins_now <= (17 * 60 + 32):
+                    for owned_o in list(DSMAUTOSP_VPS_STATE["owned_syms"]):
+                        if owned_o.startswith("C-") or owned_o.startswith("P-"):
+                            try:
+                                delta_live_close_position(owned_o, verify_closed=False)
+                                DSMAUTOSP_VPS_STATE["owned_syms"].discard(owned_o)
+                                DSMAUTOSP_VPS_STATE["last_note"] = f"⏰ 5:30 PM एक्सपायरी सुरक्षा: {owned_o} सुरक्षित बंद"
+                            except Exception:
+                                pass
+
+            # Layer 1: Use In-Memory Ultra-Fast WS Candle Buffer when healthy (<8s fresh), else seamless REST fallback!
+            ws_fresh = (
+                DSMAUTOSP_VPS_STATE.get("st_ws_enabled", True)
+                and DSMAUTOSP_VPS_STATE.get("ws_connected", False)
+                and (time.time() - float(DSMAUTOSP_VPS_STATE.get("ws_last_msg_ts") or 0)) < 8.0
+            )
+            bars = None
+            if ws_fresh:
+                with _DSM_WS_BARS_LOCK:
+                    if _DSM_WS_BARS_CACHE["key"] == f"{fut_sym}_{tf}" and len(_DSM_WS_BARS_CACHE["bars"]) >= 30:
+                        bars = list(_DSM_WS_BARS_CACHE["bars"])
+            if not bars:
+                lookback_bars = max(120, int(DSMAUTOSP_VPS_STATE["st_period"]) + 40)
+                c_url = f"{DELTA_BASE}/v2/history/candles?resolution={tf}&symbol={fut_sym}&start={now_s - tf_sec * lookback_bars}&end={now_s + tf_sec}"
+                rows = http_get_json(c_url, timeout=10).get("result", []) or []
+                bars = sorted(
+                    [{
+                        "time": int(x["time"]), "open": float(x["open"]), "high": float(x["high"]),
+                        "low": float(x["low"]), "close": float(x["close"]), "volume": float(x.get("volume") or 0.0),
+                    } for x in rows],
+                    key=lambda b: b["time"],
+                )
+
+            sig = _dsm_calc_supertrend_flip(
+                bars,
+                tf_sec=tf_sec,
+                now_s=now_s,
+                period=DSMAUTOSP_VPS_STATE["st_period"],
+                mult=DSMAUTOSP_VPS_STATE["st_mult"],
+                engine=DSMAUTOSP_VPS_STATE["st_signal_engine"],
+                source=DSMAUTOSP_VPS_STATE["st_source"],
+                atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
+                adaptive=bool(DSMAUTOSP_VPS_STATE.get("st_adaptive", False)),
+            )
+            if not sig:
+                continue
+            sig_key = f"{fut_sym}_{tf}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig['side']}"
+            if sig_key == DSMAUTOSP_VPS_STATE["last_sig_key"]:
+                continue
+            DSMAUTOSP_VPS_STATE["last_sig_key"] = sig_key
+            _dsm_save_worker_runtime_state()
+
+            # STEP 1 (STRICT EXIT BEFORE ENTRY): Inspect live open Delta positions first!
+            live_pos = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+            already_same_fut = False
+            syms_to_close = set()
+            for p in live_pos:
+                psym = str(p.get("product_symbol") or "").upper()
+                sz = int(float(p.get("size") or 0))
+                if sz == 0:
+                    continue
+                if psym == fut_sym:
+                    if (sz > 0 and sig["side"] == "short") or (sz < 0 and sig["side"] == "long"):
+                        syms_to_close.add(psym)
+                        # Track consecutive loss for optional cooldown
+                        ep = float(p.get("entry_price") or 0)
+                        if ep > 0:
+                            is_win = (sz > 0 and sig["close"] > ep) or (sz < 0 and sig["close"] < ep)
+                            if is_win:
+                                DSMAUTOSP_VPS_STATE["consec_losses"] = 0
+                            else:
+                                DSMAUTOSP_VPS_STATE["consec_losses"] = int(DSMAUTOSP_VPS_STATE.get("consec_losses") or 0) + 1
+                                cd_bars = int(DSMAUTOSP_VPS_STATE.get("st_loss_cooldown_bars") or 0)
+                                if cd_bars > 0 and DSMAUTOSP_VPS_STATE["consec_losses"] >= 2:
+                                    DSMAUTOSP_VPS_STATE["cooldown_until_bar_ts"] = int(sig["time"]) + cd_bars * tf_sec
+                    elif (sz > 0 and sig["side"] == "long") or (sz < 0 and sig["side"] == "short"):
+                        already_same_fut = True
+                elif psym in DSMAUTOSP_VPS_STATE["owned_syms"]:
+                    syms_to_close.add(psym)
+
+            # Cut opposite position FIRST and verify closure BEFORE opening new side!
+            for csym in syms_to_close:
+                try:
+                    delta_live_close_position(csym, verify_closed=True)
+                    DSMAUTOSP_VPS_STATE["owned_syms"].discard(csym)
+                    DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None)
+                except Exception:
+                    pass
+
+            # Layers 2, 3, 4 & 5C: Intelligent Entry Filters (Always allow EXIT above; only filter NEW ENTRY!)
+            filter_blocks = []
+            if int(sig["time"]) < int(DSMAUTOSP_VPS_STATE.get("cooldown_until_bar_ts") or 0):
+                filter_blocks.append("लगातार नुकसान कूलडाउन")
+            if DSMAUTOSP_VPS_STATE.get("st_adx_filter", False):
+                min_adx = float(DSMAUTOSP_VPS_STATE.get("st_adx_min") or 20.0)
+                if float(sig.get("adx") or 0.0) < min_adx:
+                    filter_blocks.append(f"साइडवेज़ कवच (ADX {sig.get('adx')} < {min_adx})")
+            mtf_tf = str(DSMAUTOSP_VPS_STATE.get("st_mtf_tf") or "off")
+            if mtf_tf != "off":
+                m_dir = _dsm_get_mtf_direction(
+                    fut_sym, mtf_tf, DSMAUTOSP_VPS_STATE["st_period"], DSMAUTOSP_VPS_STATE["st_mult"],
+                    DSMAUTOSP_VPS_STATE["st_signal_engine"], DSMAUTOSP_VPS_STATE["st_source"],
+                    DSMAUTOSP_VPS_STATE["st_atr_method"], now_s,
+                )
+                DSMAUTOSP_VPS_STATE["last_mtf_dir"] = m_dir
+                want_d = 1 if sig["side"] == "long" else -1
+                if m_dir != 0 and m_dir != want_d:
+                    filter_blocks.append(f"बड़ा टाइमफ्रेम ({mtf_tf}) विपरीत")
+            if DSMAUTOSP_VPS_STATE.get("st_vol_filter", False):
+                min_vr = float(DSMAUTOSP_VPS_STATE.get("st_vol_mult") or 1.1)
+                if float(sig.get("vol_ratio") or 1.0) < min_vr:
+                    filter_blocks.append(f"कम वॉल्यूम ({sig.get('vol_ratio')}x < {min_vr}x)")
+
+            if filter_blocks:
+                msg_blk = "🛡️ बुद्धिमान कवच ने झूठी एंट्री रोकी: " + " · ".join(filter_blocks)
+                DSMAUTOSP_VPS_STATE["last_filter_status"] = msg_blk
+                DSMAUTOSP_VPS_STATE["last_note"] = msg_blk
+                DSMAUTOSP_VPS_STATE["last_exec_ms"] = max(1, int((time.time() - t_exec0) * 1000))
+                if syms_to_close:
+                    _dsm_trigger_fast_history_sync()
+                continue
+
+            DSMAUTOSP_VPS_STATE["last_filter_status"] = f"✅ सभी कवच पास (ADX {sig.get('adx')} · वॉल्यूम {sig.get('vol_ratio')}x)"
+
+            bal_inr = _dsm_vps_get_live_inr(ak, sk)
+            if DSMAUTOSP_VPS_STATE.get("bank_alert_enabled", True):
+                if DSMAUTOSP_VPS_STATE["base_inr"] <= 0 and bal_inr > 0:
+                    DSMAUTOSP_VPS_STATE["base_inr"] = bal_inr
+                elif DSMAUTOSP_VPS_STATE["base_inr"] > 0 and (bal_inr - DSMAUTOSP_VPS_STATE["base_inr"]) >= DSMAUTOSP_VPS_STATE["base_inr"]:
+                    gain_inr = round(bal_inr - DSMAUTOSP_VPS_STATE["base_inr"], 2)
+                    bank50 = round(gain_inr * 0.5, 2)
+                    comp50 = round(gain_inr - bank50, 2)
+                    new_base = round(DSMAUTOSP_VPS_STATE["base_inr"] + comp50, 2)
+                    DSMAUTOSP_VPS_STATE["base_inr"] = new_base
+                    DSMAUTOSP_VPS_STATE["pending_bank_alerts"].insert(0, {
+                        "id": f"VPSBNK_{int(time.time())}",
+                        "isReal": True,
+                        "isPreview": False,
+                        "netProfitInr": gain_inr,
+                        "bankShareInr": bank50,
+                        "compShareInr": comp50,
+                        "newBaseInr": new_base,
+                        "timeTxt": time.strftime("%d %b %H:%M"),
+                    })
+                    DSMAUTOSP_VPS_STATE["pending_bank_alerts"] = DSMAUTOSP_VPS_STATE["pending_bank_alerts"][:10]
+
+            if DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] and DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] != sig["side"]:
+                DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] = None
+
+            notes = []
+
+            # STEP 2A: Options execution
+            if trade_mode in ("options_only", "both"):
+                ist_mins = ((now_s + 19800) % 86400) // 60
+                in_exp = DSMAUTOSP_VPS_STATE.get("opt_expiry_guard", True) and ((17 * 60 + 15) <= ist_mins <= (17 * 60 + 35))
+                if (not in_exp) and bal_inr >= 20.0:
+                    budget_opt = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("opt_risk_pct") or 2.0) / 100.0)
+                    pick = _dsm_vps_pick_opt_under_limit(coin, sig["side"] == "long", budget_opt, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 100.0))
+                    if pick and pick["symbol"]:
+                        csize = 0.01 if coin == "ETH" else 0.001
+                        lot_cost = pick["mark"] * csize * float(DSMAUTOSP_VPS_STATE["usd_inr"]) * 1.09
+                        lots_o = DSMAUTOSP_VPS_STATE["fixed_lots"] if DSMAUTOSP_VPS_STATE["lot_mode"] == "fixed" else max(1, int(budget_opt // max(0.01, lot_cost)))
+                        delta_live_place_order({"symbol": pick["symbol"], "side": "buy", "size": lots_o, "leverage": 1})
+                        DSMAUTOSP_VPS_STATE["owned_syms"].add(pick["symbol"])
+                        notes.append(f"ऑप्शन {pick['symbol']} ({lots_o}L)")
+
+            # STEP 2B: Futures execution
+            if trade_mode in ("futures_only", "both"):
+                dir_blocked = DSMAUTOSP_VPS_STATE.get("same_dir_lock", False) and (DSMAUTOSP_VPS_STATE.get("locked_dir_after_spike") == sig["side"])
+                min_inr = float(DSMAUTOSP_VPS_STATE.get("futures_min_inr") or 0.0)
+                if already_same_fut:
+                    notes.append(f"{fut_sym} {sig['side']} पहले से खुला")
+                elif dir_blocked:
+                    notes.append(f"{fut_sym} समान दिशा लॉक")
+                elif bal_inr < min_inr:
+                    notes.append(f"फंड ₹{int(bal_inr)} < ताला ₹{int(min_inr)}")
+                else:
+                    lev = max(1, min(100, int(DSMAUTOSP_VPS_STATE["leverage"])))
+                    csize_f = 0.01 if coin == "ETH" else 0.001
+                    usd_inr = float(DSMAUTOSP_VPS_STATE["usd_inr"] or 85.0)
+                    if DSMAUTOSP_VPS_STATE["lot_mode"] == "fixed":
+                        lots_f = max(1, int(DSMAUTOSP_VPS_STATE["fixed_lots"]))
+                    else:
+                        use_bal = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("auto_pct") or 100.0) / 100.0)
+                        per_lot_inr = (sig["close"] * csize_f / lev + sig["close"] * csize_f * 0.00118) * usd_inr
+                        lots_f = int(use_bal // max(1.0, per_lot_inr))
+                    if lots_f >= 1:
+                        order_req = {
+                            "symbol": fut_sym,
+                            "side": "buy" if sig["side"] == "long" else "sell",
+                            "size": lots_f,
+                            "leverage": lev,
+                        }
+                        sl_pct = float(DSMAUTOSP_VPS_STATE.get("spike_sl_pct") or 0.0)
+                        sl_txt = "केवल ST फ्लिप"
+                        if sl_pct > 0:
+                            allowed_pct = max(0.0018, (sl_pct - 0.118 * lev) / (lev * 100.0))
+                            sl_px = round(sig["close"] * (1.0 - allowed_pct) if sig["side"] == "long" else sig["close"] * (1.0 + allowed_pct), 2)
+                            order_req["stop_loss_price"] = sl_px
+                            sl_txt = f"SL {sl_px}"
+                        delta_live_place_order(order_req)
+                        DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
+                        DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
+                            "side": sig["side"], "entry": float(sig["close"]), "lev": lev,
+                            "size": lots_f, "peak_roi": 0.0, "last_sl_px": None,
+                        }
+                        exec_ms = max(1, int((time.time() - t_exec0) * 1000))
+                        DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
+                        src_tag = "WS⚡" if ws_fresh else "REST"
+                        notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{sig.get('eff_mult')}·{sl_txt})")
+            if notes:
+                DSMAUTOSP_VPS_STATE["last_note"] = " | ".join(notes)
+                _dsm_save_worker_runtime_state()
+                _dsm_trigger_fast_history_sync()
+        except Exception as e:
+            DSMAUTOSP_VPS_STATE["last_note"] = f"वर्कर जाँच: {e}"
+
+
+# ================= v80 ZERO-TERMIUS 4-LAYER SAFE GITHUB AUTO-UPDATER =================
+DSM_VPS_UPDATER_STATE = {
+    "enabled": True,
+    "current_version": DSM_VPS_VERSION,
+    "remote_version": DSM_VPS_VERSION,
+    "last_check_at": "प्रतीक्षा में",
+    "last_status": "स्वतः गिटहब पहरेदार सक्रिय (हर 30 सेकंड तेज़ जांच · 0% ट्रेड बाधा)",
+    "last_etag": "",
+    "poll_sec": 30,
+    "updating": False,
+    "last_backup": "",
+}
+_DSM_UPD_LOCK = _dsm_threading.Lock()
+
+
+def _dsm_http_get_text(url, timeout=15, etag=None):
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/82", "Cache-Control": "no-cache"}
+    if etag:
+        hdrs["If-None-Match"] = str(etag)
+    req = urllib.request.Request(url, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8"), (resp.headers.get("ETag") or "")
+    except urllib.error.HTTPError as he:
+        if he.code == 304:
+            return None, str(etag or "")
+        raise
+
+
+def _dsm_list_vps_backups():
+    os.makedirs(VPS_BACKUP_DIR, exist_ok=True)
+    out = []
+    for fn in sorted(os.listdir(VPS_BACKUP_DIR), reverse=True):
+        if fn.endswith(".py"):
+            fp = os.path.join(VPS_BACKUP_DIR, fn)
+            try:
+                st = os.stat(fp)
+                out.append({"file": fn, "size_kb": round(st.st_size / 1024.0, 1), "time": datetime.fromtimestamp(st.st_mtime).strftime("%d-%m-%Y %H:%M:%S")})
+            except Exception:
+                pass
+    return out[:7]
+
+
+def _dsm_schedule_safe_service_restart():
+    def _do_restart():
+        time.sleep(1.2)
+        try:
+            import subprocess
+            subprocess.Popen(["systemctl", "restart", "dsm-prime.service"])
+            time.sleep(2.5)
+        except Exception:
+            pass
+        os._exit(0)
+    _dsm_threading.Thread(target=_do_restart, daemon=True).start()
+
+
+def perform_vps_github_self_update(force=False, from_background=False):
+    """
+    4-Layer Protected GitHub -> Mumbai VPS Auto-Updater:
+    Layer 1: Lightweight passport version check + full bundle integrity validation
+    Layer 2: Python compile() syntax verification before touching live file
+    Layer 3: Automatic timestamped backup of running server (keeps last 7)
+    Layer 4: Candle-boundary safe atomic replace + clean systemd restart (keeps secrets, DB, master config 100% untouched!)
+    """
+    if not _DSM_UPD_LOCK.acquire(blocking=False):
+        return {"ok": True, "busy": True, "message": "अपडेट जांच पहले से चल रही है", "state": dict(DSM_VPS_UPDATER_STATE)}
+    try:
+        DSM_VPS_UPDATER_STATE["updating"] = True
+        DSM_VPS_UPDATER_STATE["last_check_at"] = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+        cfg = load_master_config()
+        repo = str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-").strip()
+        branch = str(cfg.get("github_branch") or "main").strip()
+        raw_base = f"https://raw.githubusercontent.com/{repo}/{branch}"
+
+        # Layer 1A: Ultra-lightweight ETag passport check (0 bytes body when unchanged!)
+        remote_ver = DSM_VPS_VERSION
+        try:
+            prev_etag = "" if force else DSM_VPS_UPDATER_STATE.get("last_etag", "")
+            p_txt, new_etag = _dsm_http_get_text(f"{raw_base}/dsm_memory_passport.json", timeout=10, etag=prev_etag)
+            if new_etag:
+                DSM_VPS_UPDATER_STATE["last_etag"] = new_etag
+            if p_txt is None and not force:
+                DSM_VPS_UPDATER_STATE["last_status"] = f"नवीनतम संस्करण {DSM_VPS_VERSION} सक्रिय (30s ETag जांच)"
+                return {"ok": True, "updated": False, "not_modified": True, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
+            p_obj = json.loads(p_txt)
+            remote_ver = int(p_obj.get("vps_server_version") or p_obj.get("app_version") or DSM_VPS_VERSION)
+            DSM_VPS_UPDATER_STATE["remote_version"] = remote_ver
+        except Exception as pe:
+            if not force:
+                DSM_VPS_UPDATER_STATE["last_status"] = f"गिटहब जांच रुकी: {str(pe)[:60]}"
+                return {"ok": False, "updated": False, "error": str(pe), "state": dict(DSM_VPS_UPDATER_STATE)}
+
+        if (not force) and remote_ver <= DSM_VPS_VERSION:
+            DSM_VPS_UPDATER_STATE["last_status"] = f"नवीनतम संस्करण {DSM_VPS_VERSION} पहले से सक्रिय है"
+            return {"ok": True, "updated": False, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
+
+        # Layer 4A (Background safety): Never restart within ±15s of a 5m candle close boundary!
+        if from_background and not force:
+            sec_in_5m = int(time.time()) % 300
+            if sec_in_5m <= 15 or sec_in_5m >= 285:
+                DSM_VPS_UPDATER_STATE["last_status"] = "5m कैंडल क्लोज़ सुरक्षा: 20 सेकंड बाद अपडेट होगा"
+                return {"ok": True, "updated": False, "deferred": True, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
+
+        # Layer 1B (v82 Direct-First): Fetch standalone dsm_vps_server.py directly from GitHub root; fallback to tax_14tf_vps.js bundle
+        new_code = ""
+        try:
+            direct_txt, _ = _dsm_http_get_text(f"{raw_base}/dsm_vps_server.py?t={int(time.time())}", timeout=20)
+            if direct_txt and len(direct_txt) > 80000 and "class DSMVPSHandler" in direct_txt:
+                new_code = direct_txt
+        except Exception:
+            new_code = ""
+        if not new_code:
+            tx_txt, _ = _dsm_http_get_text(f"{raw_base}/tax_14tf_vps.js?t={int(time.time())}", timeout=20)
+            m_bun = re.search(r"var V15_BUNDLED\s*=\s*(\{.*?\});", tx_txt, re.S)
+            if not m_bun:
+                raise ValueError("गिटहब फाइल में सर्वर पैक नहीं मिला")
+            bundled = json.loads(m_bun.group(1))
+            new_code = str((bundled.get("server") or {}).get("content") or "")
+        if len(new_code) < 80000 or "class DSMVPSHandler" not in new_code or "DSM-Prime-DSMAUTOSP-VPS-v" not in new_code:
+            raise ValueError("डाउनलोड सर्वर फाइल अधूरी या अमान्य है — अपडेट रद्द किया गया")
+
+        # Skip if identical hash to current running file
+        srv_path = os.path.join(BASE_DIR, "dsm_vps_server.py")
+        cur_code = open(srv_path, "r", encoding="utf-8").read() if os.path.exists(srv_path) else ""
+        if cur_code and hashlib.sha256(cur_code.encode("utf-8")).hexdigest() == hashlib.sha256(new_code.encode("utf-8")).hexdigest():
+            DSM_VPS_UPDATER_STATE["last_status"] = f"सर्वर संस्करण {DSM_VPS_VERSION} पहले से 100% ताज़ा है"
+            return {"ok": True, "updated": False, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
+
+        # Layer 2: Strict Python syntax compile check BEFORE touching live server!
+        compile(new_code, "dsm_vps_server_candidate.py", "exec")
+
+        # Layer 3: Automatic backup of current running server
+        os.makedirs(VPS_BACKUP_DIR, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        bkp_name = f"dsm_vps_server_v{DSM_VPS_VERSION}_{stamp}.py"
+        if os.path.exists(srv_path):
+            shutil.copy2(srv_path, os.path.join(VPS_BACKUP_DIR, bkp_name))
+            old_bks = sorted([x for x in os.listdir(VPS_BACKUP_DIR) if x.endswith(".py")], reverse=True)
+            for ob in old_bks[7:]:
+                try:
+                    os.remove(os.path.join(VPS_BACKUP_DIR, ob))
+                except Exception:
+                    pass
+        DSM_VPS_UPDATER_STATE["last_backup"] = bkp_name
+
+        # Layer 4B: Atomic write + clean async restart
+        tmp_path = srv_path + ".new.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(new_code)
+        os.replace(tmp_path, srv_path)
+
+        m_nv = re.search(r"DSM_VPS_VERSION\s*=\s*(\d+)", new_code)
+        new_v_num = int(m_nv.group(1)) if m_nv else remote_ver
+        DSM_VPS_UPDATER_STATE["remote_version"] = new_v_num
+        DSM_VPS_UPDATER_STATE["last_status"] = f"✅ संस्करण {new_v_num} सफलतापूर्वक लागू — सर्वर 2 सेकंड में ताज़ा हो रहा है"
+        _dsm_save_worker_runtime_state()
+        _dsm_schedule_safe_service_restart()
+        return {
+            "ok": True,
+            "updated": True,
+            "new_version": new_v_num,
+            "backup": bkp_name,
+            "message": DSM_VPS_UPDATER_STATE["last_status"],
+            "state": dict(DSM_VPS_UPDATER_STATE),
+        }
+    except Exception as e:
+        DSM_VPS_UPDATER_STATE["last_status"] = f"सुरक्षित रोक: {str(e)[:90]}"
+        return {"ok": False, "updated": False, "error": str(e), "state": dict(DSM_VPS_UPDATER_STATE)}
+    finally:
+        DSM_VPS_UPDATER_STATE["updating"] = False
+        _DSM_UPD_LOCK.release()
+
+
+def dsm_github_auto_updater_loop():
+    """Checks GitHub every 30 seconds cleanly via lightweight ETag; auto-updates Mumbai VPS without Termius!"""
+    time.sleep(15)
+    while True:
+        try:
+            if DSM_VPS_UPDATER_STATE.get("enabled", True):
+                perform_vps_github_self_update(force=False, from_background=True)
+        except Exception:
+            pass
+        time.sleep(30)
+
+
+class DSMVPSHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def send_json(self, obj, status=200):
+        raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-DSM-Token, X-Bridge-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-DSM-Token, X-Bridge-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+
+    def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if parsed.path in ("/api/download/server", "/api/download/install"):
+            dl_name = "dsm_vps_server.py" if parsed.path.endswith("/server") else "install_vps.sh"
+            dl_path = os.path.join(BASE_DIR, dl_name)
+            if os.path.exists(dl_path):
+                with open(dl_path, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{dl_name}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_json({"error": "फाइल नहीं मिली"}, 404)
+            return
+
+        # Serve root static files and modular /styles/, /js/, /assets/ files safely with Gzip compression
+        req_path = parsed.path
+        static_fpath = None
+        static_mime = None
+        if req_path in STATIC_MIME:
+            fname, static_mime = STATIC_MIME[req_path]
+            static_fpath = os.path.join(BASE_DIR, fname)
+        elif "/" not in req_path.lstrip("/") and req_path.lower().endswith((".css", ".js", ".png", ".json", ".svg")):
+            cand_root = os.path.realpath(os.path.join(BASE_DIR, req_path.lstrip("/")))
+            if cand_root.startswith(os.path.realpath(BASE_DIR) + os.sep) and os.path.isfile(cand_root):
+                static_fpath = cand_root
+                ext_r = os.path.splitext(cand_root)[1].lower()
+                static_mime = {
+                    ".css": "text/css; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
+                    ".png": "image/png",
+                    ".json": "application/manifest+json; charset=utf-8",
+                    ".svg": "image/svg+xml",
+                }.get(ext_r, "application/octet-stream")
+        elif req_path.startswith(("/styles/", "/js/", "/assets/")):
+            parts = req_path.lstrip("/").split("/", 1)
+            folder = parts[0]
+            rel_sub = parts[1] if len(parts) > 1 else ""
+            folder_real = os.path.realpath(os.path.join(BASE_DIR, folder))
+            cand = os.path.realpath(os.path.join(folder_real, rel_sub))
+            if cand.startswith(folder_real + os.sep) and os.path.isfile(cand):
+                static_fpath = cand
+                ext = os.path.splitext(cand)[1].lower()
+                static_mime = {
+                    ".css": "text/css; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
+                    ".html": "text/html; charset=utf-8",
+                    ".png": "image/png",
+                    ".json": "application/manifest+json; charset=utf-8",
+                    ".svg": "image/svg+xml",
+                }.get(ext, "application/octet-stream")
+
+        if static_fpath is not None:
+            if os.path.exists(static_fpath):
+                with open(static_fpath, "rb") as f:
+                    data = f.read()
+                compressible = static_mime.startswith(("text/", "application/javascript", "application/manifest", "image/svg"))
+                accept_enc = self.headers.get("Accept-Encoding", "")
+                use_gz = compressible and ("gzip" in accept_enc) and len(data) > 1024
+                if use_gz:
+                    data = gzip.compress(data, compresslevel=6)
+                self.send_response(200)
+                self.send_header("Content-Type", static_mime)
+                if use_gz:
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Vary", "Accept-Encoding")
+                if req_path == "/sw.js":
+                    self.send_header("Service-Worker-Allowed", "/")
+                    self.send_header("Cache-Control", "no-cache")
+                elif req_path.startswith("/assets/"):
+                    self.send_header("Cache-Control", "public, max-age=604800")
+                else:
+                    self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_json({"error": "फाइल नहीं मिली"}, 404)
+            return
+
+        if parsed.path in ("/api/health", "/health"):
+            sec = load_secrets()
+            ver = load_app_version()
+            self.send_json({
+                "ok": True,
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v82",
+                "port": PORT,
+                "public_ip": _dsm_get_cached_public_ip(),
+                "vps_version": DSM_VPS_VERSION,
+                "vps_updater": dict(DSM_VPS_UPDATER_STATE),
+                "app_version": ver.get("version", 82),
+                "updated_at": ver.get("updated_at", ""),
+                "timeframes_count": len(TIMEFRAMES),
+                "pin_enabled": bool(sec.get("pin_hash")),
+                "mode": DELTA_LIVE_MODE["mode"],
+                "dsmautosp_worker": bool(DSMAUTOSP_VPS_STATE.get("running")),
+                "futures_min_inr": DSMAUTOSP_VPS_STATE.get("futures_min_inr", 0),
+                "coin": DSMAUTOSP_VPS_STATE.get("coin", "ETH"),
+                "trade_mode": DSMAUTOSP_VPS_STATE.get("trade_mode", "futures_only"),
+                "tf": DSMAUTOSP_VPS_STATE.get("tf", "5m"),
+                "st_period": DSMAUTOSP_VPS_STATE.get("st_period", 10),
+                "st_mult": DSMAUTOSP_VPS_STATE.get("st_mult", 2.1),
+                "keys_saved": bool(sec.get("api_key") and sec.get("api_secret")),
+                "gh_token_saved": bool(sec.get("github_token")),
+            })
+            return
+
+        if parsed.path == "/api/app-version":
+            ver = load_app_version()
+            ver["ok"] = True
+            ver["backups"] = list_app_backups()
+            self.send_json(ver)
+            return
+
+        if not verify_session(self.headers):
+            self.send_json({"ok": False, "auth_required": True, "error": "कृपया अपना निजी पिन डालकर लॉगिन करें"}, 401)
+            return
+
+        if parsed.path == "/api/my-ip":
+            for svc in ("https://api.ipify.org?format=json", "https://ifconfig.me/all.json"):
+                try:
+                    data = http_get_json(svc, timeout=6)
+                    ip = data.get("ip") or data.get("ip_addr")
+                    if ip:
+                        self.send_json({"ok": True, "ip": ip})
+                        return
+                except Exception:
+                    continue
+            self.send_json({"ok": False, "ip": "उपलब्ध नहीं"})
+            return
+
+        if parsed.path == "/api/scan":
+            sym = (qs.get("symbol", ["BTCUSD"])[0] or "BTCUSD").upper()
+            self.send_json(parallel_scan(sym))
+            return
+
+        if parsed.path == "/api/options":
+            asset = (qs.get("asset", ["BTC"])[0] or "BTC").upper()
+            exp = qs.get("expiry", [datetime.now().strftime("%d-%m-%Y")])[0]
+            try:
+                url = f"{DELTA_BASE}/v2/tickers?" + urllib.parse.urlencode({
+                    "contract_types": "call_options,put_options",
+                    "underlying_asset_symbols": asset,
+                    "expiry_date": exp,
+                })
+                rows = http_get_json(url, timeout=12).get("result", []) or []
+                rows.sort(key=lambda x: float(x.get("volume", 0) or 0), reverse=True)
+                self.send_json({"ok": True, "expiry": exp, "options": rows[:16]})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e), "options": []})
+            return
+
+        if parsed.path == "/api/master-config":
+            sec = load_secrets()
+            cfg = load_master_config()
+            self.send_json({
+                "ok": True,
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v82",
+                "config": cfg,
+                "gh_token_saved": bool(sec.get("github_token")),
+                "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
+                "last_sig_key": DSMAUTOSP_VPS_STATE.get("last_sig_key", ""),
+            })
+            return
+
+        if parsed.path == "/api/delta/state":
+            try:
+                self.send_json(delta_live_get_state())
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/vps-update-status":
+            self.send_json({
+                "ok": True,
+                "state": dict(DSM_VPS_UPDATER_STATE),
+                "backups": _dsm_list_vps_backups(),
+            })
+            return
+
+        if parsed.path == "/api/st-backtest":
+            try:
+                cfg = load_master_config()
+                sym = (qs.get("symbol", ["ETHUSD" if cfg["coin"] == "ETH" else "BTCUSD"])[0] or "ETHUSD").strip()
+                tf_b = (qs.get("tf", [cfg["tf"]])[0] or "5m").strip()
+                days_b = int(qs.get("days", ["30"])[0] or 30)
+                per_b = int(qs.get("period", [str(cfg["st_period"])])[0] or cfg["st_period"])
+                mul_b = float(qs.get("mult", [str(cfg["st_mult"])])[0] or cfg["st_mult"])
+                lev_b = int(qs.get("leverage", [str(cfg["leverage"])])[0] or cfg["leverage"])
+                adx_on = str(qs.get("adx_filter", ["1"])[0]).lower() not in ("0", "false", "off")
+                adx_m = float(qs.get("adx_min", [str(cfg["st_adx_min"])])[0] or 20.0)
+                mtf_b = (qs.get("mtf_tf", [cfg["st_mtf_tf"] if cfg["st_mtf_tf"] != "off" else "15m"])[0] or "15m").strip()
+                adp_on = str(qs.get("adaptive", ["1"])[0]).lower() not in ("0", "false", "off")
+                vol_on = str(qs.get("vol_filter", ["1"])[0]).lower() not in ("0", "false", "off")
+                vol_m = float(qs.get("vol_mult", [str(cfg["st_vol_mult"])])[0] or 1.1)
+                be_r = float(qs.get("be_roi", [str(cfg["st_be_roi_pct"] or 25.0)])[0] or 25.0)
+                tr_r = float(qs.get("trail_roi", [str(cfg["st_trail_roi_pct"] or 15.0)])[0] or 15.0)
+                cd_b = int(qs.get("cooldown", [str(cfg["st_loss_cooldown_bars"] or 2)])[0] or 2)
+                self.send_json(_dsm_run_st_backtest(
+                    symbol=sym, tf=tf_b, days=days_b, period=per_b, mult=mul_b,
+                    engine=cfg["st_signal_engine"], source=cfg["st_source"], atr_method=cfg["st_atr_method"],
+                    leverage=lev_b, adx_filter=adx_on, adx_min=adx_m, mtf_tf=mtf_b,
+                    adaptive=adp_on, vol_filter=vol_on, vol_mult=vol_m,
+                    be_roi_pct=be_r, trail_roi_pct=tr_r, cooldown_bars=cd_b,
+                ))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/tax-report":
+            try:
+                fy = (qs.get("fy", ["2026-27"])[0] or "2026-27").strip()
+                src_f = (qs.get("source", ["all"])[0] or "all").strip()
+                usd_r = float(qs.get("usd_inr", [str(DSMAUTOSP_VPS_STATE.get("usd_inr", 85.0))])[0] or 85.0)
+                oth_i = float(qs.get("other_income", ["0"])[0] or 0.0)
+                ext_e = float(qs.get("extra_exp", ["0"])[0] or 0.0)
+                adv_p = float(qs.get("adv_paid", ["0"])[0] or 0.0)
+                self.send_json(compute_vps_tax_report(fy, src_f, usd_r, oth_i, ext_e, adv_p))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/specs":
+            self.send_json({
+                "ok": True,
+                "fee_schedule": FEE_SCHEDULE,
+                "liquidation_fees": LIQUIDATION_FEES,
+                "deposit_withdrawal_fee_pct": DEPOSIT_WITHDRAWAL_FEE_PCT,
+                "gst_rate": GST_RATE,
+                "contract_specs": CONTRACT_SPECS,
+            })
+            return
+
+        if parsed.path == "/api/history":
+            self.send_json(get_history_payload())
+            return
+
+        self.send_json({"error": "अमान्य रास्ता"}, 404)
+
+    def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+        try:
+            payload = json.loads(body)
+        except Exception:
+            payload = {}
+
+        if parsed.path == "/api/login":
+            pin = str(payload.get("pin") or "").strip()
+            sec = load_secrets()
+            if not sec.get("pin_hash"):
+                token = secrets.token_hex(24)
+                SESSIONS[token] = time.time() + SESSION_TTL
+                self.send_json({"ok": True, "token": token})
+                return
+            if hash_pin(pin, sec.get("pin_salt", "")) == sec.get("pin_hash"):
+                token = secrets.token_hex(24)
+                SESSIONS[token] = time.time() + SESSION_TTL
+                self.send_json({"ok": True, "token": token})
+            else:
+                self.send_json({"ok": False, "error": "गलत पिन दर्ज किया गया"}, 401)
+            return
+
+        if not verify_session(self.headers):
+            self.send_json({"ok": False, "auth_required": True, "error": "कृपया पहले लॉगिन करें"}, 401)
+            return
+
+        if parsed.path == "/api/calc-fees":
+            res = calculate_exact_delta_fees(
+                category=payload.get("category", "futures"),
+                notional_inr=payload.get("notional_inr", 0),
+                entry_type=payload.get("entry_type", "taker"),
+                exit_type=payload.get("exit_type", "taker"),
+                option_premium_inr=payload.get("option_premium_inr", 0),
+                scalper_discount_pct=payload.get("scalper_discount_pct", 0),
+                spot_side=payload.get("spot_side", "both"),
+            )
+            self.send_json({"ok": True, "result": res})
+            return
+
+        if parsed.path == "/api/set-pin":
+            new_pin = str(payload.get("pin") or "").strip()
+            if len(new_pin) < 4:
+                self.send_json({"ok": False, "error": "पिन कम से कम 4 अंकों का होना चाहिए"}, 400)
+                return
+            sec = load_secrets()
+            salt = secrets.token_hex(16)
+            sec["pin_salt"] = salt
+            sec["pin_hash"] = hash_pin(new_pin, salt)
+            save_secrets(sec)
+            token = secrets.token_hex(24)
+            SESSIONS[token] = time.time() + SESSION_TTL
+            self.send_json({"ok": True, "token": token, "message": "निजी पिन सुरक्षित सेव हो गया"})
+            return
+
+        if parsed.path == "/api/save-keys":
+            api_key = str(payload.get("api_key") or "").strip()
+            api_secret = str(payload.get("api_secret") or "").strip()
+            if not api_key or not api_secret:
+                self.send_json({"ok": False, "error": "एपीआई कुंजी और सीक्रेट कुंजी दोनों भरें"}, 400)
+                return
+            sec = load_secrets()
+            sec["api_key"] = api_key
+            sec["api_secret"] = api_secret
+            save_secrets(sec)
+            self.send_json({"ok": True, "message": "एपीआई कुंजियां वीपीएस लॉक वॉल्ट में सुरक्षित सेव हो गईं"})
+            return
+
+        if parsed.path == "/api/import-csv":
+            try:
+                self.send_json(import_csv_wallet_rows(payload.get("rows") or []))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/sync":
+            sec = load_secrets()
+            api_key = (payload.get("api_key") or "").strip() or sec.get("api_key", "")
+            api_secret = (payload.get("api_secret") or "").strip() or sec.get("api_secret", "")
+            start_date = (payload.get("start_date") or "").strip()
+            reset_cursor = bool(payload.get("reset_cursor", False))
+            if not api_key or not api_secret:
+                self.send_json({"ok": False, "error": "पहले रीड-ओनली एपीआई कुंजी और सीक्रेट कुंजी सेव करें"}, 400)
+                return
+            try:
+                res = sync_delta_history(api_key, api_secret, start_date, reset_cursor)
+                self.send_json(res)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/system-update":
+            try:
+                res = perform_system_update(
+                    new_html_content=payload.get("content", ""),
+                    note=payload.get("note", ""),
+                )
+                self.send_json(res)
+            except ValueError as ve:
+                self.send_json({"ok": False, "error": str(ve)}, 400)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/system-rollback":
+            try:
+                res = perform_system_rollback(backup_file=payload.get("backup_file", ""))
+                self.send_json(res)
+            except ValueError as ve:
+                self.send_json({"ok": False, "error": str(ve)}, 400)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/master-config":
+            try:
+                cur = load_master_config()
+                incoming = payload.get("config") if isinstance(payload.get("config"), dict) else payload
+                merged = dict(cur)
+                for k in MASTER_CONFIG_DEFAULT:
+                    if k in incoming and incoming[k] is not None:
+                        merged[k] = incoming[k]
+                gh_tok = str(payload.get("gh_token") or "").strip()
+                if gh_tok:
+                    sec = load_secrets()
+                    sec["github_token"] = gh_tok
+                    save_secrets(sec)
+                saved = save_master_config(merged)
+                gh_res = github_sync_master_config(saved)
+                sec_now = load_secrets()
+                self.send_json({
+                    "ok": True,
+                    "config": saved,
+                    "gh_token_saved": bool(sec_now.get("github_token")),
+                    "github_sync": gh_res,
+                    "message": "मास्टर सेटिंग वीपीएस में सुरक्षित सेव व तुरंत लागू हो गई",
+                })
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/delta/mode":
+            m = str(payload.get("mode") or "paper").lower()
+            cur = load_master_config()
+            cur["mode"] = "LIVE" if m == "live" else "TEST"
+            save_master_config(cur)
+            self.send_json({"ok": True, "mode": DELTA_LIVE_MODE["mode"]})
+            return
+
+        if parsed.path == "/api/delta/order":
+            try:
+                self.send_json(delta_live_place_order(payload))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/delta/close_position":
+            try:
+                self.send_json(delta_live_close_position(payload.get("symbol", "")))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/delta/cancel_order":
+            try:
+                sec = load_secrets()
+                res = delta_signed_request(sec.get("api_key", ""), sec.get("api_secret", ""), "DELETE", "/v2/orders", {
+                    "id": int(payload.get("id") or 0),
+                    "product_id": int(payload.get("product_id") or 0),
+                })
+                self.send_json({"ok": True, "result": res.get("result")})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/delta/modify_sltp":
+            self.send_json({"ok": True, "message": "DSMAUTOSP 25% स्पाइक SL सक्रिय है"})
+            return
+
+        if parsed.path == "/api/vps-self-update":
+            try:
+                res = perform_vps_github_self_update(force=bool(payload.get("force", True)), from_background=False)
+                self.send_json(res)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/backup":
+            bname = create_db_backup()
+            self.send_json({"ok": True, "backup": bname})
+            return
+
+        self.send_json({"error": "अमान्य पोस्ट रास्ता"}, 404)
+
+
+if __name__ == "__main__":
+    init_db()
+    ensure_pwa_icons_from_html()
+    apply_master_config_to_runtime(load_master_config())
+    _dsm_load_worker_runtime_state()
+    _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
+    _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
+    _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
+    _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
+    print(f"DSM PRIME Cloud VPS v82 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nसर्वर बंद किया गया।")
