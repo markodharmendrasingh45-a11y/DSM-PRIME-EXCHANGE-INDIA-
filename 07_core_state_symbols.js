@@ -835,10 +835,13 @@
     function updateInspectAt(rx, ry) {
       if (!candles.length) return;
       var b = getPlotBounds();
-      var fullW = activeCtxPaneUid ? b.plotW : (window.innerWidth || b.plotW);
-      var fullH = activeCtxPaneUid ? b.plotH : (window.innerHeight || b.plotH);
-      xh.rawX = Math.max(6, Math.min(fullW - 6, rx));
-      xh.rawY = Math.max(6, Math.min(fullH - 6, ry));
+      var stRect = (!activeCtxPaneUid && elStage) ? elStage.getBoundingClientRect() : { left: 0, top: 0 };
+      var minX = activeCtxPaneUid ? 6 : (4 - Math.round(stRect.left || 0));
+      var minY = activeCtxPaneUid ? 6 : (4 - Math.round(stRect.top || 0));
+      var fullW = activeCtxPaneUid ? b.plotW : ((window.innerWidth || b.plotW) - Math.round(stRect.left || 0));
+      var fullH = activeCtxPaneUid ? b.plotH : ((window.innerHeight || b.plotH) - Math.round(stRect.top || 0));
+      xh.rawX = Math.max(minX, Math.min(fullW - 6, rx));
+      xh.rawY = Math.max(minY, Math.min(fullH - 6, ry));
 
       var clampedPlotX = Math.max(8, Math.min(b.plotW - 8, xh.rawX));
       var tRaw = xToTime(clampedPlotX);

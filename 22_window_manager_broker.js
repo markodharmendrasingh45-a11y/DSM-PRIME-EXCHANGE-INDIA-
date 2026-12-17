@@ -759,13 +759,14 @@
         ctx.font = '900 9.5px ui-monospace, monospace';
         var tw = ctx.measureText(tag).width + 12;
         var by = Math.max(18, Math.min(b.plotH - 22, ey - 17));
+        var padL = (typeof pattiOpen !== 'undefined' && pattiOpen) ? 54 : 10;
         ctx.fillStyle = '#000000';
-        ctx.fillRect(10, by, tw, 16);
+        ctx.fillRect(padL, by, tw, 16);
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.3;
-        ctx.strokeRect(10, by, tw, 16);
+        ctx.strokeRect(padL, by, tw, 16);
         ctx.fillStyle = col;
-        ctx.fillText(tag, 16, by + 11.5);
+        ctx.fillText(tag, padL + 6, by + 11.5);
         ctx.restore();
       }
     }

@@ -90,24 +90,36 @@
     }
 
     /* ================= FULL-SCREEN MOUSE CURSOR ENGINE FOR CROSSHAIR CENTER ================= */
-    function findClickableAt(vx, vy) {
+    function v91StageToViewport(sx, sy) {
+      try {
+        if (elStage) {
+          var r = elStage.getBoundingClientRect();
+          return { vx: r.left + sx, vy: r.top + sy };
+        }
+      } catch (e) {}
+      return { vx: sx, vy: sy };
+    }
+
+    function findClickableAt(sx, sy) {
       if (!document.elementsFromPoint) return null;
-      var list = document.elementsFromPoint(vx, vy);
+      var vp = v91StageToViewport(sx, sy);
+      var list = document.elementsFromPoint(vp.vx, vp.vy);
       for (var i = 0; i < list.length; i++) {
         var el = list[i];
-        if (!el || el.id === 'xhOverReticle' || el.id === 'drawCanvas' || el.id === 'stage' || el.id === 'lwChart' || el.tagName === 'CANVAS' || el.tagName === 'HTML' || el.tagName === 'BODY') continue;
-        var clk = el.closest('button, a, select, input, [onclick], .wl-fno-head, .wl-click-card, .oc-call-zone, .oc-put-zone, .tqt-mcell');
+        if (!el || el.id === 'xhOverReticle' || (el.closest && el.closest('#xhOverReticle')) || el.id === 'drawCanvas' || el.id === 'stage' || el.id === 'lwChart' || el.tagName === 'CANVAS' || el.tagName === 'HTML' || el.tagName === 'BODY') continue;
+        var clk = el.closest('button, a, select, input, textarea, [onclick], [role="button"], .wl-fno-head, .wl-click-card, .oc-call-zone, .oc-put-zone, .tqt-mcell, .sym-row, .tf-item, .draw-item');
         if (clk && clk.id !== 'stage' && clk.offsetParent !== null) return clk;
       }
       return null;
     }
 
-    function isCrosshairOverAnyUi(vx, vy) {
+    function isCrosshairOverAnyUi(sx, sy) {
       if (!document.elementsFromPoint) return false;
-      var list = document.elementsFromPoint(vx, vy);
+      var vp = v91StageToViewport(sx, sy);
+      var list = document.elementsFromPoint(vp.vx, vp.vy);
       for (var i = 0; i < list.length; i++) {
         var el = list[i];
-        if (!el || el.id === 'xhOverReticle' || el.id === 'drawCanvas' || el.id === 'stage' || el.id === 'lwChart' || el.tagName === 'CANVAS' || el.tagName === 'HTML' || el.tagName === 'BODY') continue;
+        if (!el || el.id === 'xhOverReticle' || (el.closest && el.closest('#xhOverReticle')) || el.id === 'drawCanvas' || el.id === 'stage' || el.id === 'lwChart' || el.tagName === 'CANVAS' || el.tagName === 'HTML' || el.tagName === 'BODY') continue;
         if (isUiElement(el)) return true;
       }
       return false;
@@ -119,11 +131,12 @@
         if (!loState.open) elXhOverReticle.classList.remove('open', 'grabbed', 'mouse-ready');
         return;
       }
+      var vp = v91StageToViewport(xh.x, xh.y);
       var clk = findClickableAt(xh.x, xh.y);
       var overAnyUi = !!(clk || isCrosshairOverAnyUi(xh.x, xh.y));
       if (overAnyUi || loXhCtrl.grabbed) {
-        elXhOverReticle.style.left = Math.round(xh.x) + 'px';
-        elXhOverReticle.style.top = Math.round(xh.y) + 'px';
+        elXhOverReticle.style.left = Math.round(vp.vx) + 'px';
+        elXhOverReticle.style.top = Math.round(vp.vy) + 'px';
         elXhOverReticle.classList.add('open');
         elXhOverReticle.classList.toggle('mouse-ready', !!clk && !loXhCtrl.grabbed);
         elXhOverReticle.classList.toggle('grabbed', !!loXhCtrl.grabbed);

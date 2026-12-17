@@ -203,8 +203,8 @@
         if (isGhostUnfinished) {
           dirNow = fpDir;
         } else if (fpDir === 1) {
-          /* Holding UPTREND: Never flip SELL on a GREEN candle when strictColorLock is ON! */
-          var canFlipSell = opts.strictColorLock ? isRed : true;
+          /* v91 Parity: Regular Candles in Classic mode use 100% PURE standard SuperTrend matching Mumbai VPS! */
+          var canFlipSell = (isRnk || opts.useAdvEngulf) ? (opts.strictColorLock ? isRed : true) : true;
           var wantSell = false;
           if (canFlipSell) {
             if (opts.useAdvEngulf) {
@@ -219,13 +219,15 @@
           }
           dirNow = wantSell ? -1 : 1;
           if (dirNow === -1) {
-            var boxDn = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
-            fUp = Math.max(effHi + 0.14 * boxDn, Math.min(bUpper, effHi + 0.65 * boxDn));
+            if (isRnk) {
+              var boxDn = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
+              fUp = Math.max(effHi + 0.14 * boxDn, Math.min(bUpper, effHi + 0.65 * boxDn));
+            }
             sigKind = isBearEng ? 'BEAR_ENGULF' : 'ST_SELL';
           }
         } else {
-          /* Holding DOWNTREND: Never flip BUY on a RED candle when strictColorLock is ON! */
-          var canFlipBuy = opts.strictColorLock ? isGreen : true;
+          /* v91 Parity: Regular Candles in Classic mode use 100% PURE standard SuperTrend matching Mumbai VPS! */
+          var canFlipBuy = (isRnk || opts.useAdvEngulf) ? (opts.strictColorLock ? isGreen : true) : true;
           var wantBuy = false;
           if (canFlipBuy) {
             if (opts.useAdvEngulf) {
@@ -240,8 +242,10 @@
           }
           dirNow = wantBuy ? 1 : -1;
           if (dirNow === 1) {
-            var boxUp = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
-            fLo = Math.min(effLo - 0.14 * boxUp, Math.max(bLower, effLo - 0.65 * boxUp));
+            if (isRnk) {
+              var boxUp = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
+              fLo = Math.min(effLo - 0.14 * boxUp, Math.max(bLower, effLo - 0.65 * boxUp));
+            }
             sigKind = isBullEng ? 'BULL_ENGULF' : 'ST_BUY';
           }
         }

@@ -2044,23 +2044,20 @@
     /* Crosshair Center Reticle shown visibly ABOVE Order Window when sliding Crosshair onto Window Empty Space */
     #xhOverReticle {
       position: fixed;
-      z-index: 108;
-      width: 22px;
-      height: 22px;
-      transform: translate(-50%, -50%);
+      z-index: 9999 !important;
+      width: 30px;
+      height: 36px;
+      transform: translate(-11px, -3px);
       pointer-events: none;
       display: none;
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.92));
     }
     #xhOverReticle.open { display: block; }
-    #xhOverReticle::before, #xhOverReticle::after {
-      content: '';
-      position: absolute;
-      background: #FFE047;
-      box-shadow: 0 0 6px rgba(0, 0, 0, 0.95);
-    }
-    #xhOverReticle::before { left: 0; right: 0; top: 50%; height: 2px; transform: translateY(-50%); }
-    #xhOverReticle::after  { top: 0; bottom: 0; left: 50%; width: 2px; transform: translateX(-50%); }
-    #xhOverReticle.grabbed::before, #xhOverReticle.grabbed::after { background: #00F5A0; }
+    #xhOverReticle svg { display: block; width: 30px; height: 36px; }
+    #xhOverReticle.mouse-ready svg .v91-cuff { stroke: #00FFAA !important; }
+    #xhOverReticle.mouse-ready svg .v91-ring { stroke: #00FFAA !important; stroke-width: 2.1; }
+    #xhOverReticle.grabbed svg .v91-cuff { stroke: #FFE047 !important; }
+    #xhOverReticle.v91-clicking { transform: translate(-11px, -3px) scale(0.90); }
 
     @media (max-height: 450px) {
       #limitOrderCard { padding: 7px 8px; width: min(278px, calc(100vw - 88px)); }

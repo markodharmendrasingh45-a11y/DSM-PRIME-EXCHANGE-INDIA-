@@ -636,15 +636,104 @@
       };
     }
 
+    /* ================= v91 2-FINGER 4-WAY CHART PAN (UP/DOWN/LEFT/RIGHT) + PINCH ZOOM + 250ms ANTI-DOT GUARD ================= */
+    var v91PinchState = { active: false, lastMidX: 0, lastMidY: 0, lastDist: 0, guardUntil: 0 };
+
+    function v91CanTwoFingerNavNow() {
+      var penLifted = (typeof v75PencilState !== 'undefined' && v75PencilState.active && v75PencilState.mouseMode && !v75PencilState.penDown && !activeCtxPaneUid);
+      var inLineAim = (!!aimMode && !activeCtxPaneUid);
+      return penLifted || inLineAim;
+    }
+
+    function v91StartTwoFingerNav(ev) {
+      if (!ev.touches || ev.touches.length < 2 || !lwChart) return false;
+      var t0 = ev.touches[0], t1 = ev.touches[1];
+      v91PinchState.active = true;
+      v91PinchState.lastMidX = (t0.clientX + t1.clientX) * 0.5;
+      v91PinchState.lastMidY = (t0.clientY + t1.clientY) * 0.5;
+      v91PinchState.lastDist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      v91PinchState.guardUntil = Date.now() + 260;
+      if (typeof v75PencilState !== 'undefined' && v75PencilState.curStroke) {
+        v75PencilState.curStroke = null;
+      }
+      dragState = null;
+      return true;
+    }
+
+    function v91StepTwoFingerNav(ev) {
+      if (!v91PinchState.active || !ev.touches || ev.touches.length < 2 || !lwChart) return false;
+      ev.preventDefault();
+      ev.stopPropagation();
+      var t0 = ev.touches[0], t1 = ev.touches[1];
+      var midX = (t0.clientX + t1.clientX) * 0.5;
+      var midY = (t0.clientY + t1.clientY) * 0.5;
+      var dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      var dx = midX - v91PinchState.lastMidX;
+      var dy = midY - v91PinchState.lastMidY;
+      var ratio = dist / Math.max(10, v91PinchState.lastDist);
+      v91PinchState.lastMidX = midX;
+      v91PinchState.lastMidY = midY;
+      v91PinchState.lastDist = dist;
+      v91PinchState.guardUntil = Date.now() + 260;
+
+      try {
+        var b = getPlotBounds();
+        var plotW = Math.max(120, b.plotW || 320);
+        var plotH = Math.max(120, b.plotH || 360);
+        var ts = lwChart.timeScale();
+        var vr = ts.getVisibleLogicalRange();
+        if (vr && isFinite(vr.from) && isFinite(vr.to)) {
+          var span = Math.max(8, vr.to - vr.from);
+          var pxPerBar = plotW / span;
+          var shiftBars = dx / Math.max(1.5, pxPerBar);
+          var newFrom = vr.from - shiftBars;
+          var newTo = vr.to - shiftBars;
+          if (Math.abs(ratio - 1.0) > 0.004) {
+            var clampedR = Math.max(0.85, Math.min(1.18, ratio));
+            var newSpan = Math.max(10, Math.min(900, (newTo - newFrom) / clampedR));
+            var rect = elStage.getBoundingClientRect();
+            var anchorFrac = Math.max(0.05, Math.min(0.95, (midX - rect.left) / plotW));
+            var anchorLog = newFrom + (newTo - newFrom) * anchorFrac;
+            newFrom = anchorLog - newSpan * anchorFrac;
+            newTo = anchorLog + newSpan * (1.0 - anchorFrac);
+          }
+          ts.setVisibleLogicalRange({ from: newFrom, to: newTo });
+        }
+        /* Smooth 4-Way Vertical Pan (UP & DOWN) via rightPriceScale scaleMargins */
+        if (Math.abs(dy) > 0.4) {
+          var ps = lwChart.priceScale('right');
+          var curM = (ps && ps.options && ps.options().scaleMargins) ? ps.options().scaleMargins : { top: 0.12, bottom: 0.22 };
+          var deltaF = dy / plotH;
+          var curSpanV = Math.max(0.18, 1.0 - (curM.top || 0.12) - (curM.bottom || 0.22));
+          var nextTop = Math.max(0.02, Math.min(1.0 - curSpanV - 0.02, (curM.top || 0.12) + deltaF));
+          var nextBot = Math.max(0.02, Math.min(0.80, 1.0 - curSpanV - nextTop));
+          ps.applyOptions({ autoScale: true, scaleMargins: { top: Number(nextTop.toFixed(4)), bottom: Number(nextBot.toFixed(4)) } });
+        }
+      } catch (e) {}
+      if (typeof window.v90ScheduleDraw === 'function') window.v90ScheduleDraw();
+      return true;
+    }
+
     function onStageDown(ev) {
       if (ev.type.indexOf('touch') === 0) lastTouchTs = Date.now();
       else if (Date.now() - lastTouchTs < 650) return;
 
       if (ev.type === 'mousedown' && ev.button !== 0) return;
       if (ev.touches && ev.touches.length > 1) {
+        if (v91CanTwoFingerNavNow()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          v91StartTwoFingerNav(ev);
+          return;
+        }
         if (aimMode || inspectState.active) { ev.preventDefault(); ev.stopPropagation(); }
         if (inspectState.holdTimer) { clearTimeout(inspectState.holdTimer); inspectState.holdTimer = null; }
         dragState = null;
+        return;
+      }
+      if (Date.now() < v91PinchState.guardUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
         return;
       }
       if (isUiElement(ev.target)) return;
@@ -851,6 +940,21 @@
     }
 
     function onStageMove(ev) {
+      if (v91PinchState.active) {
+        if (ev.touches && ev.touches.length >= 2) {
+          v91StepTwoFingerNav(ev);
+          return;
+        }
+        v91PinchState.active = false;
+        v91PinchState.guardUntil = Date.now() + 250;
+        return;
+      }
+      if (ev.touches && ev.touches.length >= 2 && v91CanTwoFingerNavNow()) {
+        v91StartTwoFingerNav(ev);
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
       if (!dragState || (activeEpDragPane && !activeCtxPaneUid)) return;
       if (ev.type.indexOf('touch') === 0) lastTouchTs = Date.now();
       else if (Date.now() - lastTouchTs < 650) return;
@@ -969,6 +1073,13 @@
     }
 
     function onStageUp(ev) {
+      if (v91PinchState.active) {
+        if (!ev.touches || ev.touches.length < 2) {
+          v91PinchState.active = false;
+          v91PinchState.guardUntil = Date.now() + 250;
+        }
+        return;
+      }
       if (activeEpDragPane && !activeCtxPaneUid) return;
       if (inspectState.holdTimer) { clearTimeout(inspectState.holdTimer); inspectState.holdTimer = null; }
       if (!dragState) return;
@@ -1005,17 +1116,40 @@
           markXhStopped();
           return;
         }
-        /* Mouse-Click Mode: If quick tap while crosshair center is over ANY button/tab/close/icon -> click it like a mouse! */
+        /* v91 Full Universal Hand-Mouse Click: click ANY button/tab/input OR select ANY chart drawing under fingertip! */
         var onHeaderAtUp = loState.open && isPointOnLoHeader(xh.x, xh.y);
         if (!st.fromHold && !st.moved && !onHeaderAtUp) {
+          window.__v90ClickPulseTs = Date.now();
           var mouseTgt = (!activeCtxPaneUid && typeof findClickableAt === 'function') ? findClickableAt(xh.x, xh.y) : null;
           if (mouseTgt) {
-            try { mouseTgt.click(); } catch (e) {}
+            try {
+              if (elXhOverReticle) {
+                elXhOverReticle.classList.add('v91-clicking');
+                setTimeout(function() { if (elXhOverReticle) elXhOverReticle.classList.remove('v91-clicking'); }, 150);
+              }
+              if (mouseTgt.tagName === 'INPUT' || mouseTgt.tagName === 'TEXTAREA' || mouseTgt.tagName === 'SELECT') {
+                mouseTgt.focus();
+              }
+              mouseTgt.click();
+            } catch (e) {}
             if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
             markXhStopped();
-            if (typeof updateMouseCursorVisual === 'function') updateMouseCursorVisual();
+            if (typeof updateMouseCursorVisual === 'function') setTimeout(updateMouseCursorVisual, 60);
           } else {
-            stopInspectMode();
+            var drawHit = (typeof hitTestDrawings === 'function') ? hitTestDrawings(xh.x, xh.y) : null;
+            if (drawHit && drawHit.drawing) {
+              selectedId = drawHit.drawing.id;
+              if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+              stopInspectMode();
+              if (drawHit.kind === 'handle' && typeof enterEditCrosshairFor === 'function') {
+                enterEditCrosshairFor(drawHit.handleIdx);
+              } else {
+                renderDrawings();
+                if (typeof positionFloatBar === 'function') positionFloatBar(true);
+              }
+            } else {
+              stopInspectMode();
+            }
           }
         } else {
           markXhStopped();

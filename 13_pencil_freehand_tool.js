@@ -260,7 +260,12 @@
     window.v86TogglePencilPenLift = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       v75PencilState.penDown = !v75PencilState.penDown;
-      if (!v75PencilState.penDown) v75OnPencilUp(false);
+      if (!v75PencilState.penDown) {
+        v75OnPencilUp(false);
+        if (typeof showSmartToast === 'function') showSmartToast('✋ उठा हुआ — 2 उँगली से चार्ट ऊपर-नीचे व दाएँ-बाएँ हिलाएँ, 1 उँगली से माउस चलाएँ');
+      } else {
+        if (typeof showSmartToast === 'function') showSmartToast('✏️ लिख रहा — अब खाली जगह से माउस घुमाकर ड्रॉइंग करें');
+      }
       v75SyncPencilUi();
       renderDrawings();
     };
@@ -337,7 +342,7 @@
       if (v75PencilState.mouseMode && wasQuickTap) {
         v75PencilState.penDown = !v75PencilState.penDown;
         v75SyncPencilUi();
-        if (typeof showSmartToast === 'function') showSmartToast(v75PencilState.penDown ? '✏️ पेंसिल नीचे — अब स्लाइड पर लिखेगी' : '✋ पेंसिल ऊपर — अब केवल कर्सर चलेगा');
+        if (typeof showSmartToast === 'function') showSmartToast(v75PencilState.penDown ? '✏️ लिख रहा — अब खाली जगह से ड्रॉइंग होगी' : '✋ उठा हुआ — 2 उँगली से चार्ट हिलाएँ, 1 उँगली से कर्सर चलाएँ');
       }
       if (v75PencilState.tool === 'erase') {
         v75PencilState.erasePt = null;

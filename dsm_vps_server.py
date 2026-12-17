@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 89
+DSM_VPS_VERSION = 91
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1894,8 +1894,8 @@ def delta_live_close_position(symbol, verify_closed=True):
             closed.append(ord_res)
             target_syms.add(psym)
     if verify_closed and target_syms:
-        for _ in range(3):
-            time.sleep(0.25)
+        for _ in range(4):
+            time.sleep(0.12)
             try:
                 chk = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
                 still_open = [
@@ -1943,7 +1943,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v89 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v91 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2471,14 +2471,18 @@ class DSMDeltaWebSocket:
                             if mp > 0:
                                 DSMAUTOSP_VPS_STATE["ws_live_price"] = mp
                                 # Also update live bar close if in cache
+                                # v91 Strict Closing-Candle Lock: NEVER mutate a candle whose close boundary has passed!
+                                _tf_sec_tk = TF_SECONDS_MAP.get(self.sub_tf, 600)
+                                _now_tk = int(time.time())
                                 with _DSM_WS_BARS_LOCK:
                                     if _DSM_WS_BARS_CACHE["key"] == f"{self.sub_sym}_{self.sub_tf}" and _DSM_WS_BARS_CACHE["bars"]:
                                         lb = _DSM_WS_BARS_CACHE["bars"][-1]
-                                        lb["close"] = mp
-                                        if mp > lb["high"]:
-                                            lb["high"] = mp
-                                        if mp < lb["low"]:
-                                            lb["low"] = mp
+                                        if _now_tk < (int(lb["time"]) + _tf_sec_tk):
+                                            lb["close"] = mp
+                                            if mp > lb["high"]:
+                                                lb["high"] = mp
+                                            if mp < lb["low"]:
+                                                lb["low"] = mp
             except Exception:
                 DSMAUTOSP_VPS_STATE["ws_connected"] = False
                 self.close()
@@ -2775,27 +2779,42 @@ def dsmautosp_vps_worker_loop():
                 except Exception:
                     pass
 
-            bal_inr = _dsm_vps_get_live_inr(ak, sk)
-            if DSMAUTOSP_VPS_STATE.get("bank_alert_enabled", True):
-                if DSMAUTOSP_VPS_STATE["base_inr"] <= 0 and bal_inr > 0:
-                    DSMAUTOSP_VPS_STATE["base_inr"] = bal_inr
-                elif DSMAUTOSP_VPS_STATE["base_inr"] > 0 and (bal_inr - DSMAUTOSP_VPS_STATE["base_inr"]) >= DSMAUTOSP_VPS_STATE["base_inr"]:
-                    gain_inr = round(bal_inr - DSMAUTOSP_VPS_STATE["base_inr"], 2)
-                    bank50 = round(gain_inr * 0.5, 2)
-                    comp50 = round(gain_inr - bank50, 2)
-                    new_base = round(DSMAUTOSP_VPS_STATE["base_inr"] + comp50, 2)
-                    DSMAUTOSP_VPS_STATE["base_inr"] = new_base
-                    DSMAUTOSP_VPS_STATE["pending_bank_alerts"].insert(0, {
-                        "id": f"VPSBNK_{int(time.time())}",
-                        "isReal": True,
-                        "isPreview": False,
-                        "netProfitInr": gain_inr,
-                        "bankShareInr": bank50,
-                        "compShareInr": comp50,
-                        "newBaseInr": new_base,
-                        "timeTxt": time.strftime("%d %b %H:%M"),
-                    })
-                    DSMAUTOSP_VPS_STATE["pending_bank_alerts"] = DSMAUTOSP_VPS_STATE["pending_bank_alerts"][:10]
+            # v91 Ultra-Fast Fixed-Lot Path: place order FIRST, run 50% bank-alert balance check in background!
+            _need_bal_now = (
+                trade_mode in ("options_only", "both")
+                or DSMAUTOSP_VPS_STATE["lot_mode"] != "fixed"
+                or float(DSMAUTOSP_VPS_STATE.get("futures_min_inr") or 0.0) > 0.0
+            )
+            bal_inr = _dsm_vps_get_live_inr(ak, sk) if _need_bal_now else 0.0
+
+            def _v91_post_bank_check(pre_bal, ak_c, sk_c):
+                try:
+                    if not DSMAUTOSP_VPS_STATE.get("bank_alert_enabled", True):
+                        return
+                    b_val = pre_bal if pre_bal > 0 else _dsm_vps_get_live_inr(ak_c, sk_c)
+                    if b_val <= 0:
+                        return
+                    if DSMAUTOSP_VPS_STATE["base_inr"] <= 0:
+                        DSMAUTOSP_VPS_STATE["base_inr"] = b_val
+                    elif (b_val - DSMAUTOSP_VPS_STATE["base_inr"]) >= DSMAUTOSP_VPS_STATE["base_inr"]:
+                        gain_inr = round(b_val - DSMAUTOSP_VPS_STATE["base_inr"], 2)
+                        bank50 = round(gain_inr * 0.5, 2)
+                        comp50 = round(gain_inr - bank50, 2)
+                        new_base = round(DSMAUTOSP_VPS_STATE["base_inr"] + comp50, 2)
+                        DSMAUTOSP_VPS_STATE["base_inr"] = new_base
+                        DSMAUTOSP_VPS_STATE["pending_bank_alerts"].insert(0, {
+                            "id": f"VPSBNK_{int(time.time())}",
+                            "isReal": True,
+                            "isPreview": False,
+                            "netProfitInr": gain_inr,
+                            "bankShareInr": bank50,
+                            "compShareInr": comp50,
+                            "newBaseInr": new_base,
+                            "timeTxt": time.strftime("%d %b %H:%M"),
+                        })
+                        DSMAUTOSP_VPS_STATE["pending_bank_alerts"] = DSMAUTOSP_VPS_STATE["pending_bank_alerts"][:10]
+                except Exception:
+                    pass
 
             if DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] and DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] != sig["side"]:
                 DSMAUTOSP_VPS_STATE["locked_dir_after_spike"] = None
@@ -2875,6 +2894,7 @@ def dsmautosp_vps_worker_loop():
             if notes:
                 DSMAUTOSP_VPS_STATE["last_note"] = " | ".join(notes)
                 _dsm_save_worker_runtime_state()
+                _dsm_threading.Thread(target=_v91_post_bank_check, args=(bal_inr, ak, sk), daemon=True).start()
                 _dsm_trigger_fast_history_sync()
         except Exception as e:
             DSMAUTOSP_VPS_STATE["last_note"] = f"वर्कर जाँच: {e}"
@@ -2896,7 +2916,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/89", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/91", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3190,12 +3210,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v89",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v91",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 89),
+                "app_version": ver.get("version", 91),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3262,7 +3282,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v89",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v91",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3615,7 +3635,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v89 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v91 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
