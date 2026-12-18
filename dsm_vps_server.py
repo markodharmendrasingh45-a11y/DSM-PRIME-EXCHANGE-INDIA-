@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 93
+DSM_VPS_VERSION = 95
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1943,7 +1943,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v93 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v95 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2214,7 +2214,7 @@ def _dsm_send_webpush_now(alert_obj):
                 vapid_private_key=pem_path,
                 vapid_claims={"sub": "https://markodharmendrasingh45-a11y.github.io"},
                 headers={"Urgency": "high"},
-                ttl=300,
+                ttl=86400,
                 timeout=10,
             )
             code = int(getattr(resp, "status_code", 201) or 201)
@@ -2256,7 +2256,7 @@ def _dsm_send_webpush_bg(alert_obj):
 
 def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
                                entry_price=0.0, exit_price=0.0, pnl_usd=0.0,
-                               pnl_inr=0.0, tf="", exec_ms=0, meta=None, sync_push=False):
+                               pnl_inr=0.0, tf="", exec_ms=0, meta=None, sync_push=False, skip_push=False):
     """Persists alert to SQLite trade_alerts (keeps latest 150) & dispatches async Web Push."""
     now_s = int(time.time())
     ist_str = _dsm_ist_hms_str(now_s)
@@ -2293,10 +2293,11 @@ def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
         conn.close()
     except Exception:
         pass
-    if sync_push:
-        alert_obj["push_result"] = _dsm_send_webpush_now(alert_obj)
-    else:
-        _dsm_send_webpush_bg(alert_obj)
+    if not skip_push:
+        if sync_push:
+            alert_obj["push_result"] = _dsm_send_webpush_now(alert_obj)
+        else:
+            _dsm_send_webpush_bg(alert_obj)
     return alert_obj
 
 
@@ -3082,13 +3083,10 @@ def dsmautosp_vps_worker_loop():
             DSMAUTOSP_VPS_STATE["last_sig_key"] = sig_key
             _dsm_save_worker_runtime_state()
             _sig_lbl = "BUY (तेज़ी)" if sig["side"] == "long" else "SELL (मंदी)"
-            _dsm_record_and_push_alert(
-                kind="signal",
-                title=f"⚡ डीएसएम प्राइम · {tf} कैंडल बंद · {_sig_lbl} सिग्नल",
-                body=f"{fut_sym} · सुपरट्रेंड ({DSMAUTOSP_VPS_STATE['st_period']}, {DSMAUTOSP_VPS_STATE['st_mult']}) क्लोज़ ${sig['close']:.2f} · समय {_dsm_ist_hms_str()}",
-                symbol=fut_sym, side=sig["side"], exit_price=float(sig["close"]),
-                tf=tf, exec_ms=max(1, int((time.time() - t_exec0) * 1000)),
-            )
+            _sig_lbl_short = "BUY" if sig["side"] == "long" else "SELL"
+            _sig_ist_ts = _dsm_ist_hms_str()
+            _v95_exit_info = None
+            _v95_entry_info = None
 
             # STEP 1 (STRICT EXIT BEFORE ENTRY): Inspect live open Delta positions first!
             live_pos = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
@@ -3131,14 +3129,11 @@ def dsmautosp_vps_worker_loop():
                     ex_ms = max(1, int((time.time() - t_exec0) * 1000))
                     pnl_sign = "+" if net_i >= 0 else "-"
                     side_hi = "LONG" if p_side == "long" else "SHORT"
-                    _dsm_record_and_push_alert(
-                        kind="exit",
-                        title=f"{'✅' if net_i >= 0 else '🔻'} DSMAUTOSP · ट्रेड एग्ज़िट ({pnl_sign}₹{abs(net_i):.1f})",
-                        body=f"{csym} {side_hi} ({p_lots}L) बंद · एंट्री ${p_ent:.2f} → एग्ज़िट ${p_ex:.2f} · शुद्ध {pnl_sign}${abs(net_u):.2f} ({pnl_sign}₹{abs(net_i):.1f}) · समय {_dsm_ist_hms_str()} ({ex_ms}ms)",
-                        symbol=csym, side=p_side, lots=p_lots,
-                        entry_price=p_ent, exit_price=p_ex,
-                        pnl_usd=net_u, pnl_inr=net_i, tf=tf, exec_ms=ex_ms,
-                    )
+                    _v95_exit_info = {
+                        "sym": csym, "side": p_side, "side_hi": side_hi, "lots": p_lots,
+                        "entry": p_ent, "exit": p_ex, "net_u": net_u, "net_i": net_i,
+                        "pnl_sign": pnl_sign, "ex_ms": ex_ms,
+                    }
                 except Exception:
                     pass
 
@@ -3247,13 +3242,52 @@ def dsmautosp_vps_worker_loop():
                         DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
                         src_tag = "WS⚡" if ws_fresh else "REST"
                         notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{DSMAUTOSP_VPS_STATE['st_mult']}·{sl_txt})")
-                        _dsm_record_and_push_alert(
-                            kind="entry",
-                            title=f"🚀 DSMAUTOSP · नया {sig['side'].upper()} ट्रेड ({lots_f}L)",
-                            body=f"{fut_sym} · एंट्री ${fill_ent:.2f} · {lev}x · {tf} ST ({DSMAUTOSP_VPS_STATE['st_period']}, {DSMAUTOSP_VPS_STATE['st_mult']}) · समय {_dsm_ist_hms_str()} ({exec_ms}ms)",
-                            symbol=fut_sym, side=sig["side"], lots=lots_f,
-                            entry_price=fill_ent, tf=tf, exec_ms=exec_ms,
-                        )
+                        _v95_entry_info = {
+                            "sym": fut_sym, "side": sig["side"], "side_hi": sig["side"].upper(),
+                            "lots": lots_f, "entry": fill_ent, "lev": lev, "exec_ms": exec_ms,
+                        }
+            # v95 CONSOLIDATED 1-PUSH SUPER-NOTIFICATION (Prevents Android Chrome multi-push throttling!)
+            _st_p_n = DSMAUTOSP_VPS_STATE["st_period"]
+            _st_m_n = DSMAUTOSP_VPS_STATE["st_mult"]
+            if _v95_exit_info and _v95_entry_info:
+                _ex = _v95_exit_info
+                _en = _v95_entry_info
+                _dsm_record_and_push_alert(
+                    kind="entry",
+                    title=f"⚡ DSMAUTOSP · {tf} {_sig_lbl_short} फ्लिप · {_ex['side_hi']} बंद ({_ex['pnl_sign']}₹{abs(_ex['net_i']):.1f}) → नया {_en['side_hi']} ({_en['lots']}L)",
+                    body=f"{fut_sym} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एग्ज़िट ${_ex['exit']:.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f}) · नई एंट्री ${_en['entry']:.2f} · {_en['lev']}x · ST({_st_p_n},{_st_m_n}) ({_en['exec_ms']}ms)",
+                    symbol=fut_sym, side=_en["side"], lots=_en["lots"],
+                    entry_price=_en["entry"], exit_price=_ex["exit"],
+                    pnl_usd=_ex["net_u"], pnl_inr=_ex["net_i"], tf=tf, exec_ms=_en["exec_ms"],
+                )
+            elif _v95_entry_info:
+                _en = _v95_entry_info
+                _dsm_record_and_push_alert(
+                    kind="entry",
+                    title=f"🚀 DSMAUTOSP · {tf} {_sig_lbl_short} फ्लिप · नया {_en['side_hi']} ट्रेड ({_en['lots']}L)",
+                    body=f"{fut_sym} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एंट्री ${_en['entry']:.2f} · {_en['lev']}x · ST({_st_p_n},{_st_m_n}) ({_en['exec_ms']}ms)",
+                    symbol=fut_sym, side=_en["side"], lots=_en["lots"],
+                    entry_price=_en["entry"], tf=tf, exec_ms=_en["exec_ms"],
+                )
+            elif _v95_exit_info:
+                _ex = _v95_exit_info
+                _dsm_record_and_push_alert(
+                    kind="exit",
+                    title=f"{'✅' if _ex['net_i'] >= 0 else '🔻'} DSMAUTOSP · {tf} {_sig_lbl_short} सिग्नल · {_ex['side_hi']} बंद ({_ex['pnl_sign']}₹{abs(_ex['net_i']):.1f})",
+                    body=f"{_ex['sym']} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एंट्री ${_ex['entry']:.2f} → एग्ज़िट ${_ex['exit']:.2f} · शुद्ध {_ex['pnl_sign']}${abs(_ex['net_u']):.2f} ({_ex['ex_ms']}ms)",
+                    symbol=_ex["sym"], side=_ex["side"], lots=_ex["lots"],
+                    entry_price=_ex["entry"], exit_price=_ex["exit"],
+                    pnl_usd=_ex["net_u"], pnl_inr=_ex["net_i"], tf=tf, exec_ms=_ex["ex_ms"],
+                )
+            else:
+                _dsm_record_and_push_alert(
+                    kind="signal",
+                    title=f"⚡ डीएसएम प्राइम · {tf} कैंडल बंद · {_sig_lbl} सिग्नल",
+                    body=f"{fut_sym} · सुपरट्रेंड ({_st_p_n}, {_st_m_n}) क्लोज़ ${sig['close']:.2f} · समय {_sig_ist_ts}",
+                    symbol=fut_sym, side=sig["side"], exit_price=float(sig["close"]),
+                    tf=tf, exec_ms=max(1, int((time.time() - t_exec0) * 1000)),
+                )
+
             if notes:
                 DSMAUTOSP_VPS_STATE["last_note"] = " | ".join(notes)
                 _dsm_save_worker_runtime_state()
@@ -3279,7 +3313,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/93", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/95", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3573,12 +3607,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v93",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v95",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 93),
+                "app_version": ver.get("version", 95),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3645,7 +3679,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v93",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v95",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -4137,7 +4171,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v93 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v95 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

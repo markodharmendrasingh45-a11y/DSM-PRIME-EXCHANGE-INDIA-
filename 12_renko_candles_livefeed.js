@@ -2659,7 +2659,10 @@
           if (candleSeries) { candleSeries.update({ time: last.time, open: last.open, high: last.high, low: last.low, close: last.close }); syncMainVolumeBar(last); }
         }
       }
-      if (isNewBarPush) computeSupertrend10_2();
+      if (isNewBarPush) {
+        computeSupertrend10_2();
+        if (typeof window.v95OnLocalCandleClose === 'function') window.v95OnLocalCandleClose(currentSym, currentTf, candles);
+      }
       checkPendingLimitFills(px);
       runPositionAutoTrail();
       if (typeof stepLiveOiDrift === 'function') stepLiveOiDrift();

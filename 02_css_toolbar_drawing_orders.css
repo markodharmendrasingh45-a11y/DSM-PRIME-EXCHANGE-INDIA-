@@ -64,7 +64,7 @@
       width: var(--patti-w);
       background: #000000;
       border-right: 1.5px solid #525E7A;
-      z-index: 40;
+      z-index: 145;
       display: flex;
       flex-direction: column;
       align-items: center;

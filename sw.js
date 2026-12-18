@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v93";
+const CACHE_NAME = "dsm-prime-pwa-v95";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -42,6 +42,7 @@ const STATIC_ASSETS = [
   "./34_calc_usa_news.js",
   "./35_pro_notifications.js",
   "./36_dsm_voice_studio.js",
+  "./37_dsm_yellow_trend_rail.js",
   "./tax_14tf_vps.js"
 ];
 
@@ -184,7 +185,7 @@ self.addEventListener("fetch", (event) => {
 });
 
 
-/* ================= v93 INSTANT HIGH-PRIORITY BACKGROUND WEB PUSH & CLICK HANDLER ================= */
+/* ================= v95 INSTANT 1-SUPER-PUSH + DEDUP + AUTO-RENEW HANDLER ================= */
 self.addEventListener("push", (event) => {
   let data = Object.assign({ title: "⚡ डीएसएम प्राइम अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
   try {
@@ -196,17 +197,41 @@ self.addEventListener("push", (event) => {
     try { if (event.data) data.body = event.data.text(); } catch (e2) {}
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "डीएसएम प्राइम", {
-      body: data.body || "",
-      icon: "./icon-192.png",
-      badge: "./icon-192.png",
-      tag: data.tag || ("dsm_" + Date.now()),
-      renotify: true,
-      silent: false,
-      timestamp: Date.now(),
-      vibrate: [200, 70, 200, 70, 280],
-      data: data
-    })
+    Promise.all([
+      self.registration.showNotification(data.title || "डीएसएम प्राइम", {
+        body: data.body || "",
+        icon: "./icon-192.png",
+        badge: "./icon-192.png",
+        tag: data.tag || ("dsm_" + Date.now()),
+        renotify: true,
+        silent: false,
+        timestamp: Date.now(),
+        vibrate: [200, 70, 200, 70, 280],
+        data: data
+      }),
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+        for (let i = 0; i < list.length; i++) {
+          try { list[i].postMessage({ type: "DSM_PUSH_SHOWN", id: data.id || "" }); } catch (e) {}
+        }
+      }).catch(() => {})
+    ])
+  );
+});
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const oldKey = event.oldSubscription && event.oldSubscription.options && event.oldSubscription.options.applicationServerKey;
+        if (oldKey) {
+          await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: oldKey });
+        }
+        const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (let i = 0; i < list.length; i++) {
+          try { list[i].postMessage({ type: "DSM_PUSH_RESUB_NEEDED" }); } catch (e) {}
+        }
+      } catch (e) {}
+    })()
   );
 });
 

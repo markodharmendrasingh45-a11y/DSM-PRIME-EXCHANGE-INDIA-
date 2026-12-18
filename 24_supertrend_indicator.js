@@ -438,6 +438,7 @@
         st100State.lastDir = last.dir;
         st100State.lastVal = last.val;
         syncSt100Ui();
+        if (typeof window.v94SyncYellowRailOnChart === 'function') window.v94SyncYellowRailOnChart(bars, false);
       }
     }
 
@@ -474,6 +475,7 @@
         st100State.lastDir = last.dir;
         st100State.lastVal = last.val;
         if (dirChanged) syncSt100Ui();
+        if (typeof window.v94SyncYellowRailOnChart === 'function') window.v94SyncYellowRailOnChart(bars, true);
       }
     }
 

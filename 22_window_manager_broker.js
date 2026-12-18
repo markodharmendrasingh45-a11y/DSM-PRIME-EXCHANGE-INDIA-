@@ -6,8 +6,8 @@
     window.dsmCloseAllModalsExcept = function(keep) {
       try {
         if (keep !== 'popovers' && typeof closeAllPopovers === 'function') closeAllPopovers();
-        if (typeof closeDrawSettings === 'function') closeDrawSettings();
-        if (typeof closeAutoStratPop === 'function') closeAutoStratPop();
+        if (keep !== 'drawsettings' && typeof closeDrawSettings === 'function') closeDrawSettings();
+        if (keep !== 'autostrat' && typeof closeAutoStratPop === 'function') closeAutoStratPop();
         if (keep !== 'wallet' && typeof walletOpen !== 'undefined' && walletOpen && typeof closeWalletModal === 'function') closeWalletModal();
         if (keep !== 'broker' && typeof brokerOpen !== 'undefined' && brokerOpen && typeof closeBrokerPanel === 'function') closeBrokerPanel();
         if (keep !== 'notif' && typeof window.closeProNotifPanel === 'function') window.closeProNotifPanel();
@@ -28,8 +28,98 @@
         if (keep !== 'bank' && typeof dsmBankOpen !== 'undefined' && dsmBankOpen && typeof closeDsmBankDrawer === 'function') closeDsmBankDrawer();
         if (keep !== 'replaybank' && typeof rplBot !== 'undefined' && rplBot.bankOpen && typeof closeReplayBankDrawer === 'function') closeReplayBankDrawer();
         if (keep !== 'logoshowcase' && elLogoShowcase && elLogoShowcase.classList.contains('open')) elLogoShowcase.classList.remove('open');
+        if (keep !== 'indsettings' && typeof window.closeIndicatorSettingsModal === 'function') {
+          var isBd = document.getElementById('indSettingsBackdrop');
+          if (isBd && isBd.classList.contains('open')) window.closeIndicatorSettingsModal();
+        }
+        if (keep !== 'barsettings' && typeof window.closeBarSettingsModal === 'function') {
+          var bsBd = document.getElementById('barSettingsBackdrop');
+          if (bsBd && bsBd.classList.contains('open')) window.closeBarSettingsModal();
+        }
+        if (keep !== 'psych' && typeof window.closePsychologyGuard === 'function') {
+          var psOv = document.getElementById('psychOverlay');
+          if (psOv && psOv.classList.contains('open')) window.closePsychologyGuard();
+        }
       } catch (e) {}
     };
+
+    /* ================= v95 UNIVERSAL OPEN-WINDOW DETECTOR & 1 -> 2 -> 3 AUTO-SWITCH MANAGER ================= */
+    window.v95HasAnyOpenWindow = function() {
+      try {
+        var ids = [
+          'brokerBackdrop', 'v89NotifBackdrop', 'v92VoiceBackdrop', 'walletBackdrop',
+          'autoTradeBackdrop', 'optChainBackdrop', 'calcBackdrop', 'newsBackdrop',
+          'rplBotBackdrop', 'dsmV15HubOverlay', 'dsmBankBackdrop', 'dsmReplayBankBackdrop',
+          'logoShowcaseOverlay', 'indSettingsBackdrop', 'barSettingsBackdrop', 'psychOverlay',
+          'limitOrderOverlay', 'tfPopover', 'chartTypePopover', 'symPopover', 'drawPopover',
+          'multiPopover', 'drawSettingsPop', 'autoStratPop'
+        ];
+        for (var i = 0; i < ids.length; i++) {
+          var el = document.getElementById(ids[i]);
+          if (el && el.classList.contains('open')) return true;
+        }
+        if ((typeof walletOpen !== 'undefined' && walletOpen) ||
+            (typeof brokerOpen !== 'undefined' && brokerOpen) ||
+            (typeof autoTradeOpen !== 'undefined' && autoTradeOpen) ||
+            (typeof optState !== 'undefined' && optState && optState.open) ||
+            (typeof calcOpen !== 'undefined' && calcOpen) ||
+            (typeof newsOpen !== 'undefined' && newsOpen) ||
+            (typeof dsmBankOpen !== 'undefined' && dsmBankOpen) ||
+            (typeof rplBot !== 'undefined' && rplBot && (rplBot.panelOpen || rplBot.bankOpen)) ||
+            (typeof loState !== 'undefined' && loState && loState.open) ||
+            (typeof tfMenuOpen !== 'undefined' && tfMenuOpen) ||
+            (typeof symMenuOpen !== 'undefined' && symMenuOpen) ||
+            (typeof drawMenuOpen !== 'undefined' && drawMenuOpen) ||
+            (typeof chartTypeMenuOpen !== 'undefined' && chartTypeMenuOpen) ||
+            (typeof multiMenuOpen !== 'undefined' && multiMenuOpen) ||
+            (typeof settingsOpen !== 'undefined' && settingsOpen) ||
+            (typeof autoStratOpen !== 'undefined' && autoStratOpen)) {
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    };
+
+    function v95WrapAutoSwitch(fnName, keepKey, isOpenCheckFn) {
+      var orig = window[fnName];
+      if (typeof orig !== 'function' || orig.__v95Wrapped) return;
+      var wrapped = function() {
+        var wasOpen = false;
+        try { wasOpen = (typeof isOpenCheckFn === 'function') ? !!isOpenCheckFn() : false; } catch (e) {}
+        if (!wasOpen && typeof window.dsmCloseAllModalsExcept === 'function') {
+          window.dsmCloseAllModalsExcept(keepKey);
+        }
+        return orig.apply(this, arguments);
+      };
+      wrapped.__v95Wrapped = true;
+      window[fnName] = wrapped;
+    }
+
+    function v95InstallUniversalAutoSwitch() {
+      var elOpen = function(id) {
+        return function() { var e = document.getElementById(id); return !!(e && e.classList.contains('open')); };
+      };
+      v95WrapAutoSwitch('toggleBrokerPanel', 'broker', elOpen('brokerBackdrop'));
+      v95WrapAutoSwitch('toggleWalletModal', 'wallet', elOpen('walletBackdrop'));
+      v95WrapAutoSwitch('toggleOptionChain', 'optchain', elOpen('optChainBackdrop'));
+      v95WrapAutoSwitch('toggleAutoTradePanel', 'autotrade', elOpen('autoTradeBackdrop'));
+      v95WrapAutoSwitch('toggleCalcPanel', 'calc', elOpen('calcBackdrop'));
+      v95WrapAutoSwitch('toggleNewsPanel', 'news', elOpen('newsBackdrop'));
+      v95WrapAutoSwitch('toggleTfMenu', 'popovers', elOpen('tfPopover'));
+      v95WrapAutoSwitch('toggleDrawMenu', 'popovers', elOpen('drawPopover'));
+      v95WrapAutoSwitch('toggleSymMenu', 'popovers', elOpen('symPopover'));
+      v95WrapAutoSwitch('toggleMultiChartMenu', 'popovers', elOpen('multiPopover'));
+      v95WrapAutoSwitch('toggleChartTypeMenu', 'popovers', elOpen('chartTypePopover'));
+      v95WrapAutoSwitch('openIndicatorSettingsModal', 'indsettings', elOpen('indSettingsBackdrop'));
+      v95WrapAutoSwitch('openBarSettingsModal', 'barsettings', elOpen('barSettingsBackdrop'));
+      v95WrapAutoSwitch('openPsychologyGuard', 'psych', elOpen('psychOverlay'));
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function() { setTimeout(v95InstallUniversalAutoSwitch, 80); });
+    } else {
+      setTimeout(v95InstallUniversalAutoSwitch, 80);
+    }
 
     /* Long-Press on Left Patti Candle/Renko Icon opens Renko Settings directly (Tap flips Candle/Renko) */
     (function bindCtLongPress() {
@@ -183,6 +273,10 @@
     window.openLogoShowcase = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (ev && ev.preventDefault) ev.preventDefault();
+      if (elLogoShowcase && elLogoShowcase.classList.contains('open')) {
+        window.closeLogoShowcase(ev);
+        return;
+      }
       if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept('logoshowcase');
       var imgEl = document.getElementById('logoShowcaseImg');
       if (imgEl && !imgEl.src) imgEl.src = DSM_FULL_CREST_SRC;

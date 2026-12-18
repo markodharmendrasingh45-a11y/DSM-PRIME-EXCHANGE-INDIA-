@@ -1222,18 +1222,8 @@
 
       if (st.kind === 'empty') {
         if (!st.moved && (Date.now() - st.startTime < 350)) {
-          var _anyWinOpen = !!(
-            (typeof rplBot !== 'undefined' && rplBot && rplBot.panelOpen) ||
-            (typeof walletOpen !== 'undefined' && walletOpen) ||
-            (typeof brokerOpen !== 'undefined' && brokerOpen) ||
-            (typeof autoTradeOpen !== 'undefined' && autoTradeOpen) ||
-            (typeof optState !== 'undefined' && optState && optState.open) ||
-            (typeof calcOpen !== 'undefined' && calcOpen) ||
-            (typeof newsOpen !== 'undefined' && newsOpen) ||
-            (typeof dsmBankOpen !== 'undefined' && dsmBankOpen) ||
-            (document.getElementById('dsmV15HubOverlay') && document.getElementById('dsmV15HubOverlay').classList.contains('open'))
-          );
-          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || settingsOpen || tfMenuOpen || symMenuOpen || drawMenuOpen || autoStratOpen || chartTypeMenuOpen || _anyWinOpen);
+          var _anyWinOpen = (typeof window.v95HasAnyOpenWindow === 'function') ? window.v95HasAnyOpenWindow() : false;
+          var hadAnything = !!(selectedId || elFloatBar.classList.contains('open') || _anyWinOpen);
           if (hadAnything) {
             if (typeof window.dsmCloseAllModalsExcept === 'function') {
               window.dsmCloseAllModalsExcept(null);
@@ -1245,6 +1235,7 @@
             selectedId = null;
             elFloatBar.classList.remove('open');
             renderDrawings();
+            return;
           } else {
             var tapNow = Date.now();
             var tapPaneKey = activeCtxPaneUid || 'MAIN';

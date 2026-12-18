@@ -27,7 +27,8 @@
       onEntry: true,
       sound: true,
       voice: true,
-      vibrate: true
+      vibrate: true,
+      localOfflineAlert: true
     }
   };
 
@@ -321,7 +322,7 @@
       diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
     }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 फोन नोटिफिकेशन व लॉक-स्क्रीन स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 93</span></div>'
+      + '<div class="v89-row"><strong>📱 फोन नोटिफिकेशन व लॉक-स्क्रीन स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 95</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'
@@ -355,6 +356,8 @@
       + '<div class="v89-row"><div><span>🚀 DSMAUTOSP नया ट्रेड एंट्री रिपोर्ट</span><span class="v89-sub">नई दिशा, लॉट, एंट्री भाव व निष्पादन समय</span></div><button type="button" class="v89-tog ' + (c.onEntry ? "on" : "") + '" onclick="v89ToggleCfg(\'onEntry\',event)">' + (c.onEntry ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>🔔 प्रोफेशनल घंटी आवाज़ · 📳 कंपन</span><span class="v89-sub">हर अलर्ट पर साफ घंटी व हल्का कंपन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔔 ON" : "मूक") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
       + '<div class="v89-row"><div><span>🔊 हिंदी आवाज़ में बोलकर बताएँ</span><span class="v89-sub">ऐप खुले रहने पर ट्रेड व सिग्नल हिंदी में सुनें</span></div><button type="button" class="v89-tog ' + (c.voice ? "on" : "") + '" onclick="v89ToggleCfg(\'voice\',event)">' + (c.voice ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v89-row"><div><span>📡 बिना वीपीएस स्थानीय चार्ट अलर्ट (₹0 मुफ़्त)</span><span class="v89-sub">वीपीएस बंद होने पर भी खुले ऐप में कैंडल क्लोज़ पर सुनहरे लोगो संग अलर्ट</span></div><button type="button" class="v89-tog ' + (c.localOfflineAlert !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'localOfflineAlert\',event)">' + (c.localOfflineAlert !== false ? "ON" : "OFF") + '</button></div>'
+      + '<div style="font-size:8.2px;color:#7CE8FF;background:#030712;border:1px solid #1E293B;border-radius:7px;padding:4px 7px;">⚡ 1 संपूर्ण सुपर-नोटिफिकेशन (सिग्नल + एग्ज़िट + एंट्री एक साथ) · 24 घंटे वैधता सक्रिय</div>'
       + '</div>';
 
     html += '<div class="v89-card">'
@@ -627,6 +630,77 @@
     v89RenderPanel();
     window.v89RefreshAlerts(false);
   };
+
+  /* ================= v95 ₹0 OFFLINE LOCAL CHART CANDLE-CLOSE ALERT + SW DEDUP ================= */
+  var v95LastLocalSigKey = "";
+
+  window.v95OnLocalCandleClose = function(symId, tfId, bars) {
+    try {
+      if (v89State.cfg.localOfflineAlert === false) return;
+      if (typeof brokerState !== "undefined" && brokerState && brokerState.connected && brokerState.url) return;
+      if (typeof replayState !== "undefined" && replayState && replayState.active) return;
+      if (!bars || bars.length < 5 || typeof computeSupertrend100_1 !== "function") return;
+      var closedBars = bars.slice(0, bars.length - 1);
+      if (closedBars.length < 4) return;
+      var stArr = computeSupertrend100_1(closedBars, symId);
+      if (!stArr || stArr.length < 2) return;
+      var cSt = stArr[stArr.length - 1];
+      var pSt = stArr[stArr.length - 2];
+      if (!cSt || !pSt || cSt.dir === pSt.dir) return;
+      var side = (cSt.dir === 1) ? "long" : "short";
+      var sigKey = String(symId || "ETHUSD") + "_" + String(tfId || "10m") + "_" + String(cSt.time) + "_" + side;
+      if (sigKey === v95LastLocalSigKey) return;
+      v95LastLocalSigKey = sigKey;
+      var lbl = (side === "long") ? "BUY (तेज़ी)" : "SELL (मंदी)";
+      var nowStr = new Date().toLocaleTimeString("hi-IN");
+      var stP = (typeof st100State !== "undefined" && st100State.period) ? st100State.period : 1;
+      var stM = (typeof st100State !== "undefined" && st100State.multiplier !== undefined) ? st100State.multiplier : 1;
+      var localAl = {
+        id: "LOC_" + Date.now(),
+        ts: Math.floor(Date.now() / 1000),
+        ist_time: nowStr,
+        kind: "signal",
+        title: "⚡ डीएसएम प्राइम · " + String(tfId || "10m") + " कैंडल बंद · " + lbl + " सिग्नल (स्थानीय ₹0)",
+        body: String(symId || "ETHUSD") + " · सुपरट्रेंड (" + stP + ", " + stM + ") क्लोज़ $" + Number(cSt.close || 0).toFixed(2) + " · समय " + nowStr,
+        symbol: String(symId || "ETHUSD"),
+        side: side,
+        lots: 0,
+        entry_price: Number(cSt.close || 0),
+        exit_price: Number(cSt.close || 0),
+        pnl_usd: 0,
+        pnl_inr: 0,
+        tf: String(tfId || "10m"),
+        exec_ms: 0
+      };
+      v89State.seenIds[localAl.id] = 1;
+      v89State.alerts.unshift(localAl);
+      if (v89State.alerts.length > 100) v89State.alerts = v89State.alerts.slice(0, 100);
+      v89SaveSeen();
+      v89SaveAlertsCache();
+      if (!v89State.open) {
+        v89State.unread++;
+        v89SyncBadges();
+      } else {
+        v89RenderPanel();
+      }
+      v89DispatchLocalAlert(localAl);
+    } catch (e) {}
+  };
+
+  if ("serviceWorker" in navigator && navigator.serviceWorker.addEventListener) {
+    navigator.serviceWorker.addEventListener("message", function(ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== "object") return;
+      if (d.type === "DSM_PUSH_SHOWN" && d.id) {
+        v89State.seenIds[d.id] = 1;
+        v89SaveSeen();
+      } else if (d.type === "DSM_PUSH_RESUB_NEEDED") {
+        if ("Notification" in window && Notification.permission === "granted") {
+          v89SubscribePushToVps(false);
+        }
+      }
+    });
+  }
 
   v89LoadStore();
   setTimeout(function() {
