@@ -420,7 +420,8 @@
       coin: 'ETH',
       trade_mode: 'futures_only',
       tf: '1h',
-      lot_mode: 'fixed',
+      lot_mode: 'auto_pct',
+      smart_tsl_limit_mode: true,
       fixed_lots: 1,
       auto_pct: 100,
       leverage: 25,
@@ -688,10 +689,11 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 104</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 105</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')
+        + ((brokerState.tslPlan && brokerState.tslPlan.tsl_px) ? ('<br><span style="color:#38BDF8;font-weight:800;">🎯 एक्सचेंज टीएसएल: $' + Number(brokerState.tslPlan.tsl_px).toFixed(2) + (brokerState.tslPlan.tsl_order_id ? ' (सक्रिय)' : ' (प्रतीक्षा)') + ' · अगला ' + (brokerState.tslPlan.next_side === 'long' ? 'लॉन्ग' : 'शॉर्ट') + ': ' + brokerState.tslPlan.next_lots + 'L (100% फंड ₹' + Number(brokerState.tslPlan.est_post_fund_inr || 0).toFixed(0) + ')</span>') : '')
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')
         + '</div>'
         + '<div class="mc-grid-2">'

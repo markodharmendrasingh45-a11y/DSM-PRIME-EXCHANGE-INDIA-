@@ -575,6 +575,18 @@
         if (j.vps_updater && typeof j.vps_updater === 'object') brokerState.vpsUpdater = j.vps_updater;
         if (j.dsmautosp_note) brokerState.lastBotNote = String(j.dsmautosp_note);
         brokerState.renkoLiveInfo = j.renko_live_info ? String(j.renko_live_info) : '';
+        if (j.tsl_plan && typeof j.tsl_plan === 'object') brokerState.tslPlan = j.tsl_plan;
+        if (j.renko_bricks && Array.isArray(j.renko_bricks.bricks) && j.renko_bricks.bricks.length >= 4) {
+          var _prevSig105 = window.__v105VpsRenkoSig || '';
+          var _newSig105 = String(j.renko_bricks.cfg_key || '') + '|' + j.renko_bricks.last_close + '|' + j.renko_bricks.dir + '|' + j.renko_bricks.bricks.length;
+          window.__v105VpsRenkoSnap = j.renko_bricks;
+          if (_newSig105 !== _prevSig105) {
+            window.__v105VpsRenkoSig = _newSig105;
+            if (window.__DSM_APP_MODE === 'real' && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof renderMainChartFromRaw === 'function') {
+              setTimeout(function() { try { renderMainChartFromRaw(true); } catch (e) {} }, 40);
+            }
+          }
+        }
         if (j.st_telemetry && typeof j.st_telemetry === 'object') brokerState.stTelemetry = j.st_telemetry;
         if (typeof j.gh_token_saved === 'boolean') brokerState.ghTokenSaved = j.gh_token_saved;
         if (j.master_config && typeof window.v74AdoptMasterConfigFromVps === 'function') {

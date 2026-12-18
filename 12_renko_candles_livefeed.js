@@ -266,6 +266,34 @@
     function dsmResolveRenkoBoxSize(ohlcBars, symObj, rCfg) {
       var cfg = rCfg || chartTypeState;
       var dec = (symObj && typeof symObj.dec === 'number') ? symObj.dec : 1;
+      /* v105 Direct Mumbai VPS Renko Parity: in Real Delta mode render the EXACT live SQLite bricks that Mumbai VPS trades on! */
+      var _vpsR = (window.__DSM_APP_MODE === 'real' && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
+      if (_vpsR && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
+        var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
+        var _vOut = [];
+        if (outOrigMap) { for (var _mk in outOrigMap) { if (Object.prototype.hasOwnProperty.call(outOrigMap, _mk)) delete outOrigMap[_mk]; } }
+        for (var _vi = 0; _vi < _vpsR.bricks.length; _vi++) {
+          var _vb = _vpsR.bricks[_vi];
+          var _nbV = { time: Number(_vb.time), origTime: Number(_vb.orig_time || _vb.time), open: Number(_vb.open), high: Number(_vb.high), low: Number(_vb.low), close: Number(_vb.close), volume: 100, isRenko: true, isGhost: false, isLiveForming: false, isEngulfingReversal: !!_vb.is_engulfing_reversal, brickBox: _vBox, brickDir: Number(_vb.brick_dir || (Number(_vb.close) >= Number(_vb.open) ? 1 : -1)) };
+          if (outOrigMap) outOrigMap[_nbV.time] = _nbV.origTime;
+          _vOut.push(_nbV);
+        }
+        var _vLc = Number(_vpsR.last_close || _vOut[_vOut.length - 1].close);
+        var _vDir = Number(_vpsR.dir || _vOut[_vOut.length - 1].brickDir || 1);
+        var _vTs = Number(_vOut[_vOut.length - 1].time);
+        var _vLivePx = Number((ohlcBars[ohlcBars.length - 1] && ohlcBars[ohlcBars.length - 1].close) || _vLc);
+        var _vLiveT = Math.floor(Number((ohlcBars[ohlcBars.length - 1] && ohlcBars[ohlcBars.length - 1].time) || _vTs));
+        var _vForm = dsmMakeLiveFormingRenkoBrick(_vLc, _vTs, _vLivePx, _vLiveT, _vBox, dec, Math.max(_vLc, _vLivePx), Math.min(_vLc, _vLivePx), 100);
+        if (outOrigMap) outOrigMap[_vForm.time] = _vForm.origTime;
+        _vOut.push(_vForm);
+        if (outMeta) {
+          outMeta.box = _vBox; outMeta.dec = dec; outMeta.lastClose = _vLc; outMeta.dir = _vDir; outMeta.lastTs = _vTs;
+          outMeta.confirmedLastClose = _vLc; outMeta.confirmedDir = _vDir; outMeta.confirmedLastTs = _vTs;
+          outMeta.pendingHigh = _vLivePx; outMeta.pendingLow = _vLivePx; outMeta.ghostCount = 0; outMeta.ghostSig = '0|0';
+          outMeta.formingHigh = _vLivePx; outMeta.formingLow = _vLivePx; outMeta.livePx = _vLivePx; outMeta.liveTime = _vLiveT;
+        }
+        return _vOut;
+      }
       var minTick = Math.pow(10, -dec);
       var box;
       if (cfg.renkoMethod === 'atr') {
@@ -492,6 +520,7 @@
       var pendHi = Number(closedSlice[0].high || closedSlice[0].close);
       var pendLo = Number(closedSlice[0].low || closedSlice[0].close);
 
+      var _isPurePtMode = ((cfg.closeMode || 'box_close') !== 'tf_close');
       for (var i = 0; i < closedSlice.length; i++) {
         var b = closedSlice[i];
         if (!b || !isFinite(b.close)) continue;
@@ -500,18 +529,26 @@
         if (b.high > pendHi) pendHi = b.high;
         if (b.low < pendLo) pendLo = b.low;
 
-        var step = dsmEmitRenkoStepsFromState(lastClose, dir, lastTs, p, origT, box, dec, showWicks, pendHi, pendLo, b.volume, false, (cfg.renkoStyle !== 'original'));
-        if (step.bricks.length) {
-          for (var k = 0; k < step.bricks.length; k++) {
-            var nb = step.bricks[k];
-            if (outOrigMap) outOrigMap[nb.time] = nb.origTime;
-            bricks.push(nb);
+        /* v105 100% Chart = VPS Parity: in Pure Point-Close (No-TF) mode trace O -> L/H -> C touches so intra-hour 10pt bricks NEVER vanish! */
+        var _pts105 = _isPurePtMode
+          ? ((Number(b.close) >= Number(b.open)) ? [Number(b.low || p), Number(b.high || p), p] : [Number(b.high || p), Number(b.low || p), p])
+          : [p];
+        for (var _pi = 0; _pi < _pts105.length; _pi++) {
+          var _ptVal = _pts105[_pi];
+          if (!isFinite(_ptVal)) continue;
+          var step = dsmEmitRenkoStepsFromState(lastClose, dir, lastTs, _ptVal, origT, box, dec, showWicks, pendHi, pendLo, b.volume, false, (cfg.renkoStyle !== 'original'));
+          if (step.bricks.length) {
+            for (var k = 0; k < step.bricks.length; k++) {
+              var nb = step.bricks[k];
+              if (outOrigMap) outOrigMap[nb.time] = nb.origTime;
+              bricks.push(nb);
+            }
+            lastClose = step.lastClose;
+            dir = step.dir;
+            lastTs = step.lastTs;
+            pendHi = lastClose;
+            pendLo = lastClose;
           }
-          lastClose = step.lastClose;
-          dir = step.dir;
-          lastTs = step.lastTs;
-          pendHi = lastClose;
-          pendLo = lastClose;
         }
         /* v44 Intelligent 1h/TF Exact Close Mode: Wherever the timeframe candle closes, lock the closing brick RIGHT THERE
            so the very next candle opens immediately from that exact closing price! */
@@ -695,13 +732,24 @@
           return false;
         }
 
-        /* Full Ghost box completed or retracted -> Rebuild tail cleanly & open fresh Live Forming Ghost Candle! */
+        /* v105 Pure Point-Close: Lock completed 10pt/20pt bricks PERMANENTLY (0% repaint when 1h candle closes!) */
         var prevGhostCount = Number(rMeta.ghostCount || 0);
+        var _lockNow105 = ((rCfg.closeMode || 'box_close') !== 'tf_close');
         dsmStripTailGhosts(dispArr, rMap);
         for (var gi = 0; gi < gLen; gi++) {
           var gb = gRes.bricks[gi];
+          if (_lockNow105) gb.isGhost = false;
           if (rMap) rMap[gb.time] = gb.origTime;
           dispArr.push(gb);
+        }
+        if (_lockNow105 && gLen > 0) {
+          rMeta.confirmedLastClose = gRes.lastClose;
+          rMeta.confirmedDir = gRes.dir;
+          rMeta.confirmedLastTs = gRes.lastTs;
+          rMeta.pendingHigh = pNow;
+          rMeta.pendingLow = pNow;
+          gLen = 0;
+          nextSig = '0|0';
         }
         rMeta.formingHigh = pNow;
         rMeta.formingLow = pNow;

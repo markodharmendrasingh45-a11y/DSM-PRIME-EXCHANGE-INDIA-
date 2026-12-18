@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 104
+DSM_VPS_VERSION = 105
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1422,9 +1422,10 @@ MASTER_CONFIG_DEFAULT = {
     "coin": "ETH",
     "trade_mode": "futures_only",
     "tf": "10m",
-    "lot_mode": "fixed",
+    "lot_mode": "auto_pct",
     "fixed_lots": 1,
     "auto_pct": 100.0,
+    "smart_tsl_limit_mode": True,
     "leverage": 25,
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
@@ -1473,8 +1474,9 @@ def sanitize_master_config(raw):
     cfg["trade_mode"] = tm if tm in ("futures_only", "options_only", "both") else "futures_only"
     tf = str(cfg.get("tf", "5m"))
     cfg["tf"] = tf if tf in TF_SECONDS_MAP else "10m"
-    lm = str(cfg.get("lot_mode", "fixed")).lower()
-    cfg["lot_mode"] = lm if lm in ("fixed", "auto_pct") else "fixed"
+    lm = str(cfg.get("lot_mode", "auto_pct")).lower()
+    cfg["lot_mode"] = lm if lm in ("fixed", "auto_pct") else "auto_pct"
+    cfg["smart_tsl_limit_mode"] = bool(cfg.get("smart_tsl_limit_mode", True))
     try:
         cfg["fixed_lots"] = max(1, min(100000, int(float(cfg.get("fixed_lots", 1)))))
     except Exception:
@@ -1587,6 +1589,7 @@ def apply_master_config_to_runtime(cfg):
     DSMAUTOSP_VPS_STATE["trade_mode"] = cfg["trade_mode"]
     DSMAUTOSP_VPS_STATE["tf"] = cfg["tf"]
     DSMAUTOSP_VPS_STATE["lot_mode"] = cfg["lot_mode"]
+    DSMAUTOSP_VPS_STATE["smart_tsl_limit_mode"] = bool(cfg.get("smart_tsl_limit_mode", True))
     DSMAUTOSP_VPS_STATE["fixed_lots"] = cfg["fixed_lots"]
     DSMAUTOSP_VPS_STATE["auto_pct"] = cfg["auto_pct"]
     DSMAUTOSP_VPS_STATE["leverage"] = cfg["leverage"]
@@ -1814,6 +1817,8 @@ def delta_live_get_state():
         "push_status": _dsm_get_push_status(),
         "dsmautosp_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
         "renko_live_info": DSMAUTOSP_VPS_STATE.get("renko_live_info", ""),
+        "renko_bricks": _dsm_get_renko_bricks_snapshot(140),
+        "tsl_plan": dict(DSMAUTOSP_VPS_STATE.get("tsl_plan") or {}),
         "vps_updater": dict(DSM_VPS_UPDATER_STATE),
         "st_telemetry": {
             "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
@@ -1950,9 +1955,10 @@ DSMAUTOSP_VPS_STATE = {
     "coin": "ETH",
     "trade_mode": "futures_only",
     "tf": "10m",
-    "lot_mode": "fixed",
+    "lot_mode": "auto_pct",
     "fixed_lots": 1,
     "auto_pct": 100.0,
+    "smart_tsl_limit_mode": True,
     "leverage": 25,
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
@@ -1976,13 +1982,15 @@ DSMAUTOSP_VPS_STATE = {
     "renko_box_size": 10.0,
     "renko_atr_len": 14,
     "renko_live_info": "",
+    "tsl_plan": {},
+    "tsl_order_meta": {},
     "config": dict(MASTER_CONFIG_DEFAULT),
     "last_sig_key": "",
     "owned_syms": set(),
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v104 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v105 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2089,6 +2097,31 @@ def _dsm_apply_v104_default_renko_once():
         cur["tf"] = "1h"
         save_master_config(cur)
         set_state("v104_default_renko_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v105_smart_tsl_fullfund_once():
+    """One-time v105 upgrade: switches to 100% Full-Fund Auto Lots (25x) + Intelligent 20pt Exchange TSL + Hybrid Limit Entry."""
+    try:
+        if get_state("v105_smart_tsl_fullfund_applied", False):
+            return
+        cur = load_master_config()
+        cur["lot_mode"] = "auto_pct"
+        cur["auto_pct"] = 100.0
+        cur["leverage"] = 25
+        cur["spike_sl_pct"] = 0.0
+        cur["smart_tsl_limit_mode"] = True
+        cur["chart_type"] = "renko"
+        cur["renko_style"] = "engulfing"
+        cur["renko_close_mode"] = "box_close"
+        cur["renko_method"] = "traditional"
+        cur["renko_box_size"] = 10.0
+        cur["st_period"] = 1
+        cur["st_mult"] = 1.0
+        cur["tf"] = "1h"
+        save_master_config(cur)
+        set_state("v105_smart_tsl_fullfund_applied", True)
     except Exception:
         pass
 
@@ -3727,9 +3760,17 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
                 lts = int(closed_bars[0]["time"]) - 1
                 bricks = []
                 for b in closed_bars:
-                    nb_list, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, float(b["close"]), int(b["time"]), box, dec, engulfing=use_engulf)
-                    if nb_list:
-                        bricks.extend(nb_list)
+                    if not is_tf_close:
+                        _b_bull = float(b["close"]) >= float(b["open"])
+                        _pts = [float(b["low"]), float(b["high"]), float(b["close"])] if _b_bull else [float(b["high"]), float(b["low"]), float(b["close"])]
+                        for _pt in _pts:
+                            nb_list, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, _pt, int(b["time"]), box, dec, engulfing=use_engulf)
+                            if nb_list:
+                                bricks.extend(nb_list)
+                    else:
+                        nb_list, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, float(b["close"]), int(b["time"]), box, dec, engulfing=use_engulf)
+                        if nb_list:
+                            bricks.extend(nb_list)
                     if is_tf_close:
                         pc_f = round(float(b["close"]), dec)
                         if abs(pc_f - lc) >= (10.0 ** (-dec)) * 0.5:
@@ -3868,6 +3909,373 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
         "is_engulfing_reversal": bool(fb.get("is_engulfing_reversal")),
         "cfg_key": cfg_key,
     }
+
+
+
+
+def _dsm_get_renko_bricks_snapshot(limit=140):
+    with _DSM_RENKO_LOCK:
+        arr = list(_DSM_RENKO_LIVE_STATE.get("bricks") or [])[-int(limit):]
+        box = float(_DSM_RENKO_LIVE_STATE.get("box") or 10.0)
+        lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0.0)
+        dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+        dec = int(_DSM_RENKO_LIVE_STATE.get("dec") or 2)
+        ck = str(_DSM_RENKO_LIVE_STATE.get("cfg_key") or "")
+    return {"cfg_key": ck, "box": box, "dec": dec, "last_close": lc, "dir": dr, "bricks": arr}
+
+
+def _dsm_round_tick_px(sym, px):
+    s = str(sym or "").upper()
+    tick = 0.05 if "ETH" in s else 0.5
+    dec = 2 if "ETH" in s else 1
+    return round(round(float(px) / tick) * tick, dec)
+
+
+def _dsm_calc_max_lots_for_fund(fund_inr, entry_px, lev, sym, usd_inr, use_maker=True):
+    """Exact Delta Exchange India Futures Lot Calculator (Initial Margin + 2-Leg Fee + 18% GST)."""
+    if fund_inr <= 0 or entry_px <= 0:
+        return 0, 0.0
+    csize = 0.01 if "ETH" in str(sym or "").upper() else 0.001
+    notional_usd = float(entry_px) * csize
+    im_usd = notional_usd / float(max(1, int(lev)))
+    # Use small safety buffer (taker 2-leg + 18% GST + 0.35% slip buffer) so limit/market fallback never fails unexpectedly
+    fee_rate = 0.0002 if use_maker else 0.0005
+    fee_2leg_usd = notional_usd * fee_rate * 2.0 * (1.0 + GST_RATE)
+    per_lot_usd = im_usd + fee_2leg_usd + (notional_usd * 0.0003)
+    per_lot_inr = per_lot_usd * float(usd_inr or 85.0)
+    lots = int(float(fund_inr) // max(0.01, per_lot_inr))
+    return max(0, lots), round(per_lot_inr, 2)
+
+
+def _dsm_precalc_next_flip_plan(sym, open_pos, bal_inr_total, anchor_px, renko_dir, box, lev, usd_inr):
+    """Pre-calculates exact post-TSL-exit wallet balance, Maker fee savings & next 100% full-fund opposite lots BEFORE flip hits!"""
+    if anchor_px <= 0 or box <= 0:
+        return {}
+    csize = 0.01 if "ETH" in str(sym or "").upper() else 0.001
+    rate = float(usd_inr or 85.0)
+    lev_i = max(1, min(100, int(lev or 25)))
+    use_pct = float(DSMAUTOSP_VPS_STATE.get("auto_pct") or 100.0) / 100.0
+
+    # Determine protective 20pt TSL level
+    if open_pos:
+        pos_side = str(open_pos.get("side") or "long")
+        pos_sz = int(open_pos.get("size") or 0)
+        pos_ent = float(open_pos.get("entry_price") or 0.0)
+        pos_margin_usd = float(open_pos.get("margin") or 0.0)
+        if pos_side == "long":
+            tsl_px = _dsm_round_tick_px(sym, anchor_px - 2.0 * box)
+            next_side = "short"
+        else:
+            tsl_px = _dsm_round_tick_px(sym, anchor_px + 2.0 * box)
+            next_side = "long"
+        gross_usd = ((tsl_px - pos_ent) if pos_side == "long" else (pos_ent - tsl_px)) * pos_sz * csize if pos_ent > 0 else 0.0
+        exit_maker_fee_usd = (tsl_px * pos_sz * csize) * 0.0002 * (1.0 + GST_RATE)
+        exit_taker_fee_usd = (tsl_px * pos_sz * csize) * 0.0005 * (1.0 + GST_RATE)
+        net_exit_usd = gross_usd - exit_maker_fee_usd
+        # Wallet total equity = available + position margin + expected net exit PnL
+        est_post_fund_inr = max(0.0, float(bal_inr_total) + (pos_margin_usd + net_exit_usd) * rate)
+    else:
+        pos_side = ""
+        pos_sz = 0
+        pos_ent = 0.0
+        tsl_px = _dsm_round_tick_px(sym, (anchor_px - 2.0 * box) if renko_dir == 1 else (anchor_px + 2.0 * box))
+        next_side = "short" if renko_dir == 1 else "long"
+        net_exit_usd = 0.0
+        exit_maker_fee_usd = 0.0
+        exit_taker_fee_usd = 0.0
+        est_post_fund_inr = max(0.0, float(bal_inr_total))
+
+    if DSMAUTOSP_VPS_STATE.get("lot_mode") == "fixed":
+        next_lots = max(1, int(DSMAUTOSP_VPS_STATE.get("fixed_lots") or 1))
+        _, per_lot_inr = _dsm_calc_max_lots_for_fund(est_post_fund_inr, tsl_px, lev_i, sym, rate, use_maker=True)
+    else:
+        next_lots, per_lot_inr = _dsm_calc_max_lots_for_fund(est_post_fund_inr * use_pct, tsl_px, lev_i, sym, rate, use_maker=True)
+
+    plan = {
+        "symbol": sym,
+        "anchor_px": round(float(anchor_px), 2),
+        "renko_dir": int(renko_dir),
+        "box": float(box),
+        "tsl_px": float(tsl_px),
+        "open_side": pos_side,
+        "open_lots": int(pos_sz),
+        "open_entry": round(float(pos_ent), 2),
+        "est_exit_net_usd": round(net_exit_usd, 4),
+        "est_exit_net_inr": round(net_exit_usd * rate, 2),
+        "est_maker_fee_inr": round(exit_maker_fee_usd * rate, 2),
+        "est_taker_fee_inr": round(exit_taker_fee_usd * rate, 2),
+        "est_post_fund_inr": round(est_post_fund_inr, 2),
+        "next_side": next_side,
+        "next_lots": int(next_lots),
+        "per_lot_inr": float(per_lot_inr),
+        "leverage": lev_i,
+        "lot_mode": str(DSMAUTOSP_VPS_STATE.get("lot_mode") or "auto_pct"),
+        "smart_tsl_active": bool(DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True)),
+        "tsl_order_id": (DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}).get("order_id"),
+        "tsl_order_px": (DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}).get("tsl_px"),
+        "updated_at": _dsm_ist_hms_str(),
+    }
+    DSMAUTOSP_VPS_STATE["tsl_plan"] = plan
+    return plan
+
+
+_DSM_LAST_TSL_SYNC_TS = 0.0
+
+
+def _dsm_sync_renko_exchange_tsl(ak, sk, sym, live_px, force=False):
+    """
+    24x7 Intelligent Exchange Trailing Stop-Limit Synchronizer:
+    - Places Reduce-Only Stop-Limit TSL on Delta Exchange India right at the exact 20pt opposite Engulfing level!
+    - Automatically shifts TSL every time a new 10pt Renko brick locks (so 20pt move shifts TSL full 20pt, always exact 20pt gap!).
+    - Simultaneously updates pre-calculated 100% Full-Fund Next-Flip Lot Plan!
+    """
+    global _DSM_LAST_TSL_SYNC_TS
+    if not DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True):
+        return
+    if DSMAUTOSP_VPS_STATE.get("chart_type") != "renko":
+        return
+    now_t = time.time()
+    if (not force) and (now_t - _DSM_LAST_TSL_SYNC_TS) < 12.0:
+        return
+    _DSM_LAST_TSL_SYNC_TS = now_t
+
+    with _DSM_RENKO_LOCK:
+        box = float(_DSM_RENKO_LIVE_STATE.get("box") or 10.0)
+        lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0.0)
+        dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+    if lc <= 0 or box <= 0 or dr == 0:
+        return
+
+    try:
+        pos_raw = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+        open_pos = None
+        for p in pos_raw:
+            psym = str(p.get("product_symbol") or "").upper()
+            sz = int(float(p.get("size") or 0))
+            if psym == sym and sz != 0:
+                open_pos = {
+                    "symbol": psym,
+                    "product_id": int(p.get("product_id") or 0) or delta_get_product_id(psym),
+                    "side": "long" if sz > 0 else "short",
+                    "size": abs(sz),
+                    "entry_price": float(p.get("entry_price") or 0),
+                    "margin": float(p.get("margin") or 0),
+                }
+                break
+
+        bal_avail_inr = _dsm_vps_get_live_inr(ak, sk)
+        lev = int(DSMAUTOSP_VPS_STATE.get("leverage") or 25)
+        usd_inr = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+        plan = _dsm_precalc_next_flip_plan(sym, open_pos, bal_avail_inr, lc, dr, box, lev, usd_inr)
+
+        if not open_pos:
+            DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
+            return
+
+        # Safety check: Only place/shift Exchange TSL if open position matches Renko direction AND TSL is strictly on protective side of live_px!
+        p_side = open_pos["side"]
+        want_tsl_px = float(plan.get("tsl_px") or 0)
+        if want_tsl_px <= 0:
+            return
+        if (p_side == "long" and dr != 1) or (p_side == "short" and dr != -1):
+            return
+        if live_px and float(live_px) > 0:
+            if p_side == "long" and want_tsl_px >= float(live_px) - 0.5:
+                return
+            if p_side == "short" and want_tsl_px <= float(live_px) + 0.5:
+                return
+
+        meta = DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}
+        if (
+            meta.get("symbol") == sym
+            and meta.get("side") == p_side
+            and int(meta.get("size") or 0) == int(open_pos["size"])
+            and abs(float(meta.get("tsl_px") or 0) - want_tsl_px) < 0.01
+            and meta.get("order_id")
+        ):
+            # Already placed at exact right TSL price & size — check open orders periodically to make sure it's still alive
+            if (now_t - float(meta.get("verified_at") or 0)) < 60.0:
+                return
+
+        # Inspect existing open stop orders for this symbol
+        ords = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+        sl_side = "sell" if p_side == "long" else "buy"
+        matched_oid = None
+        for o in ords:
+            if str(o.get("product_symbol") or "").upper() != sym:
+                continue
+            if "stop_loss" in str(o.get("stop_order_type") or "").lower():
+                o_px = float(o.get("stop_price") or 0)
+                o_sz = int(float(o.get("unfilled_size") or o.get("size") or 0))
+                if (not matched_oid) and o_sz == int(open_pos["size"]) and str(o.get("side") or "").lower() == sl_side and abs(o_px - want_tsl_px) < 0.06:
+                    matched_oid = int(o.get("id") or 0)
+                else:
+                    try:
+                        delta_signed_request(ak, sk, "DELETE", "/v2/orders", {
+                            "id": int(o.get("id") or 0),
+                            "product_id": int(o.get("product_id") or open_pos["product_id"]),
+                        })
+                    except Exception:
+                        pass
+
+        if matched_oid:
+            DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {
+                "symbol": sym, "side": p_side, "size": int(open_pos["size"]),
+                "tsl_px": want_tsl_px, "order_id": matched_oid, "verified_at": now_t,
+            }
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_id"] = matched_oid
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_px"] = want_tsl_px
+            return
+
+        # Place fresh Reduce-Only Stop-Limit TSL right at exact 20pt Engulfing price (fallback to Stop-Market if rejected!)
+        pid = open_pos["product_id"]
+        tsl_order_res = None
+        try:
+            tsl_order_res = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                "product_id": pid,
+                "size": int(open_pos["size"]),
+                "side": sl_side,
+                "order_type": "limit_order",
+                "limit_price": str(want_tsl_px),
+                "stop_order_type": "stop_loss_order",
+                "stop_price": str(want_tsl_px),
+                "reduce_only": True,
+            })
+        except Exception:
+            try:
+                tsl_order_res = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                    "product_id": pid,
+                    "size": int(open_pos["size"]),
+                    "side": sl_side,
+                    "order_type": "market_order",
+                    "stop_order_type": "stop_loss_order",
+                    "stop_price": str(want_tsl_px),
+                    "reduce_only": True,
+                })
+            except Exception:
+                tsl_order_res = None
+
+        oid_new = int(((tsl_order_res or {}).get("result") or {}).get("id") or 0)
+        if oid_new:
+            DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {
+                "symbol": sym, "side": p_side, "size": int(open_pos["size"]),
+                "tsl_px": want_tsl_px, "order_id": oid_new, "verified_at": now_t,
+            }
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_id"] = oid_new
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_px"] = want_tsl_px
+    except Exception:
+        pass
+
+
+def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, limit_px=None, wait_limit_sec=3.0):
+    """
+    v105 Hybrid Smart Limit Entry + Automatic Margin-Decrement Retry:
+    1. Tries Limit Order right at exact Engulfing closing price (saves 60% Maker fee: 0.02% vs 0.05%)!
+    2. Monitors fill for up to `wait_limit_sec` (3.0s). If price runs away before filling, cancels unfilled qty & immediately executes Market fallback!
+    3. If Delta rejects due to insufficient margin on 100% fund (₹1-2 slippage), automatically decrements lots (N -> N-1 -> ... >= 1) so NO flip is ever missed!
+    """
+    pid = delta_get_product_id(sym)
+    if not pid:
+        return {"ok": False, "error": f"सिंबल नहीं मिला: {sym}", "filled_lots": 0, "fill_price": 0.0, "used_maker": False}
+    side_api = "buy" if str(side).lower() in ("buy", "long") else "sell"
+    lev_i = max(1, min(100, int(lev or 25)))
+    lev_cache_key = (pid, lev_i)
+    if _DSM_LEV_CACHE.get("key") != lev_cache_key or (time.time() - _DSM_LEV_CACHE.get("ts", 0)) > 1800:
+        try:
+            delta_signed_request(ak, sk, "POST", f"/v2/products/{pid}/orders/leverage", {"leverage": str(lev_i)})
+            _DSM_LEV_CACHE["key"] = lev_cache_key
+            _DSM_LEV_CACHE["ts"] = time.time()
+        except Exception:
+            pass
+
+    lots_try = max(1, int(desired_lots))
+    use_limit = bool(limit_px and float(limit_px) > 0 and DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True))
+    lim_p = _dsm_round_tick_px(sym, float(limit_px)) if use_limit else 0.0
+
+    # Step 1: Attempt Limit Order at exact Engulfing close price (with margin-decrement retry)
+    if use_limit and lim_p > 0:
+        lim_oid = 0
+        placed_lots = 0
+        for _attempt in range(min(5, lots_try)):
+            try:
+                r_lim = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                    "product_id": pid,
+                    "size": lots_try,
+                    "side": side_api,
+                    "order_type": "limit_order",
+                    "limit_price": str(lim_p),
+                })
+                ord_o = (r_lim or {}).get("result") or {}
+                lim_oid = int(ord_o.get("id") or 0)
+                placed_lots = lots_try
+                break
+            except Exception as e:
+                emsg = str(e).lower()
+                if lots_try > 1 and ("margin" in emsg or "balance" in emsg or "insufficient" in emsg or "400" in emsg):
+                    lots_try -= 1
+                    continue
+                lim_oid = 0
+                break
+
+        if lim_oid > 0:
+            # Wait up to 3.0s for Limit fill (poll every 0.5s)
+            filled_sz = 0
+            avg_px = lim_p
+            deadline = time.time() + max(1.0, float(wait_limit_sec))
+            while time.time() < deadline:
+                time.sleep(0.5)
+                try:
+                    st_o = delta_signed_get(ak, sk, f"/v2/orders/{lim_oid}").get("result") or {}
+                    ost = str(st_o.get("state") or "").lower()
+                    unf = int(float(st_o.get("unfilled_size") or 0))
+                    filled_sz = max(0, placed_lots - unf)
+                    if float(st_o.get("average_fill_price") or 0) > 0:
+                        avg_px = float(st_o.get("average_fill_price"))
+                    if ost in ("closed", "filled") or unf == 0:
+                        return {"ok": True, "filled_lots": placed_lots, "fill_price": avg_px, "used_maker": True, "order": st_o}
+                    if ost == "cancelled":
+                        break
+                except Exception:
+                    break
+            # Still unfilled after 3.0s -> cancel unfilled remainder & market-fill remaining qty!
+            try:
+                delta_signed_request(ak, sk, "DELETE", "/v2/orders", {"id": lim_oid, "product_id": pid})
+                time.sleep(0.15)
+            except Exception:
+                pass
+            rem_lots = max(0, placed_lots - filled_sz)
+            if rem_lots == 0:
+                return {"ok": True, "filled_lots": filled_sz, "fill_price": avg_px, "used_maker": True}
+            lots_try = rem_lots
+        else:
+            filled_sz = 0
+            avg_px = 0.0
+    else:
+        filled_sz = 0
+        avg_px = 0.0
+
+    # Step 2: Guaranteed Market Order Fallback with Automatic Margin-Decrement Retry!
+    for _m_try in range(min(6, lots_try)):
+        try:
+            r_mkt = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                "product_id": pid,
+                "size": lots_try,
+                "side": side_api,
+                "order_type": "market_order",
+            })
+            ord_m = (r_mkt or {}).get("result") or {}
+            m_px = float(ord_m.get("average_fill_price") or ord_m.get("limit_price") or lim_p or 0)
+            tot_l = filled_sz + lots_try
+            return {"ok": True, "filled_lots": tot_l, "fill_price": m_px if m_px > 0 else avg_px, "used_maker": (filled_sz > 0 and lots_try == 0), "order": ord_m}
+        except Exception as e:
+            emsg = str(e).lower()
+            if lots_try > 1 and ("margin" in emsg or "balance" in emsg or "insufficient" in emsg or "400" in emsg):
+                lots_try -= 1
+                continue
+            if filled_sz > 0:
+                return {"ok": True, "filled_lots": filled_sz, "fill_price": avg_px, "used_maker": True}
+            return {"ok": False, "error": str(e), "filled_lots": 0, "fill_price": 0.0, "used_maker": False}
+    return {"ok": filled_sz > 0, "filled_lots": filled_sz, "fill_price": avg_px, "used_maker": filled_sz > 0}
 
 
 def _dsm_calc_supertrend_flip(bars, tf_sec=600, now_s=None, period=1, mult=1.0, engine="classic", source="hl2", atr_method="rma"):
@@ -4026,6 +4434,8 @@ def dsmautosp_vps_worker_loop():
                     atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
                 )
             if not sig:
+                if _is_renko_mode and trade_mode in ("futures_only", "both"):
+                    _dsm_sync_renko_exchange_tsl(ak, sk, fut_sym, _live_px_rnk, force=False)
                 continue
             if sig.get("is_renko"):
                 sig_key = f"RNK_{sig.get('cfg_key','')}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig.get('brick_close', sig['close'])}_{sig['side']}"
@@ -4059,7 +4469,46 @@ def dsmautosp_vps_worker_loop():
                 elif psym in DSMAUTOSP_VPS_STATE["owned_syms"]:
                     syms_to_close.add(psym)
 
-            # Cut opposite position FIRST and verify closure BEFORE opening new side!
+            # Cut opposite position FIRST (if Exchange Stop-Limit TSL already closed it, 0ms Maker exit! Else 2s wait -> Market guarantee!)
+            if syms_to_close and DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True) and sig.get("is_renko"):
+                # Give Exchange Stop-Limit TSL up to 2.0s to fill at exact Maker price before forcing Market close
+                _tsl_wait_end = time.time() + 2.0
+                while time.time() < _tsl_wait_end and syms_to_close:
+                    time.sleep(0.4)
+                    try:
+                        _chk_p = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+                        _still = set(str(x.get("product_symbol") or "").upper() for x in _chk_p if int(float(x.get("size") or 0)) != 0)
+                        for _cs in list(syms_to_close):
+                            if _cs not in _still:
+                                syms_to_close.discard(_cs)
+                                DSMAUTOSP_VPS_STATE["owned_syms"].discard(_cs)
+                                _pm_tsl = DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(_cs, None) or {}
+                                _ex_ts_t = int(time.time())
+                                _ent_ts_t = int(_pm_tsl.get("entry_ts") or 0)
+                                _p_side_t = str(_pm_tsl.get("side") or ("short" if sig["side"] == "long" else "long"))
+                                _p_lots_t = int(_pm_tsl.get("size") or 1)
+                                _p_ent_t = float(_pm_tsl.get("entry") or 0)
+                                _p_ex_t = float(sig.get("brick_close") or sig["close"] or 0)
+                                _cval_t = 0.01 if "ETH" in _cs else 0.001
+                                _usd_t = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+                                _gr_u = ((_p_ex_t - _p_ent_t) if _p_side_t == "long" else (_p_ent_t - _p_ex_t)) * _p_lots_t * _cval_t if _p_ent_t > 0 else 0.0
+                                _fe_u = ((_p_ent_t + _p_ex_t) * _p_lots_t * _cval_t * 0.0002 * (1.0 + GST_RATE)) if _p_ent_t > 0 else 0.0
+                                _ne_u = _gr_u - _fe_u
+                                _ne_i = _ne_u * _usd_t
+                                _v95_exit_info = {
+                                    "sym": _cs, "side": _p_side_t, "side_hi": ("LONG" if _p_side_t == "long" else "SHORT"),
+                                    "lots": _p_lots_t, "entry": _p_ent_t, "exit": _p_ex_t,
+                                    "net_u": _ne_u, "net_i": _ne_i, "fee_u": _fe_u, "fee_i": _fe_u * _usd_t,
+                                    "entry_ist": str(_pm_tsl.get("entry_ist") or "पूर्व-सक्रिय"),
+                                    "exit_ist": _dsm_ist_hms_str(_ex_ts_t),
+                                    "duration_hi": _dsm_fmt_duration_hi(_ex_ts_t - _ent_ts_t) if _ent_ts_t > 0 else "पूर्व-सक्रिय ट्रेड",
+                                    "pnl_sign": ("+" if _ne_i >= 0 else "-"),
+                                    "ex_ms": max(1, int((time.time() - t_exec0) * 1000)),
+                                }
+                    except Exception:
+                        break
+
+            # If opposite position STILL open after 2.0s (price gapped past Stop-Limit), force instant Market close!
             for csym in syms_to_close:
                 try:
                     c_res = delta_live_close_position(csym, verify_closed=True)
@@ -4100,13 +4549,46 @@ def dsmautosp_vps_worker_loop():
                 except Exception:
                     pass
 
-            # v91 Ultra-Fast Fixed-Lot Path: place order FIRST, run 50% bank-alert balance check in background!
+            # Also check if Exchange TSL had already closed our tracked position slightly earlier!
+            if (not _v95_exit_info) and (fut_sym in DSMAUTOSP_VPS_STATE["active_trade_meta"]) and (not already_same_fut):
+                _pm_prev = DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(fut_sym, None) or {}
+                if _pm_prev.get("side") and _pm_prev.get("side") != sig["side"]:
+                    _ex_ts_p = int(time.time())
+                    _ent_ts_p = int(_pm_prev.get("entry_ts") or 0)
+                    _ps_p = str(_pm_prev.get("side"))
+                    _pl_p = int(_pm_prev.get("size") or 1)
+                    _pe_p = float(_pm_prev.get("entry") or 0)
+                    _px_p = float(sig.get("brick_close") or sig["close"] or 0)
+                    _cv_p = 0.01 if "ETH" in fut_sym else 0.001
+                    _ur_p = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+                    _gu_p = ((_px_p - _pe_p) if _ps_p == "long" else (_pe_p - _px_p)) * _pl_p * _cv_p if _pe_p > 0 else 0.0
+                    _fu_p = ((_pe_p + _px_p) * _pl_p * _cv_p * 0.0002 * (1.0 + GST_RATE)) if _pe_p > 0 else 0.0
+                    _nu_p = _gu_p - _fu_p
+                    _ni_p = _nu_p * _ur_p
+                    _v95_exit_info = {
+                        "sym": fut_sym, "side": _ps_p, "side_hi": ("LONG" if _ps_p == "long" else "SHORT"),
+                        "lots": _pl_p, "entry": _pe_p, "exit": _px_p,
+                        "net_u": _nu_p, "net_i": _ni_p, "fee_u": _fu_p, "fee_i": _fu_p * _ur_p,
+                        "entry_ist": str(_pm_prev.get("entry_ist") or "पूर्व-सक्रिय"),
+                        "exit_ist": _dsm_ist_hms_str(_ex_ts_p),
+                        "duration_hi": _dsm_fmt_duration_hi(_ex_ts_p - _ent_ts_p) if _ent_ts_p > 0 else "पूर्व-सक्रिय ट्रेड",
+                        "pnl_sign": ("+" if _ni_p >= 0 else "-"),
+                        "ex_ms": max(1, int((time.time() - t_exec0) * 1000)),
+                    }
+
+            # Wait 0.35s after exit confirmation so Delta India releases 100% freed margin into available_balance!
+            if _v95_exit_info:
+                time.sleep(0.35)
+                DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
+
             _need_bal_now = (
                 trade_mode in ("options_only", "both")
                 or DSMAUTOSP_VPS_STATE["lot_mode"] != "fixed"
                 or float(DSMAUTOSP_VPS_STATE.get("futures_min_inr") or 0.0) > 0.0
             )
             bal_inr = _dsm_vps_get_live_inr(ak, sk) if _need_bal_now else 0.0
+            if bal_inr <= 0 and (DSMAUTOSP_VPS_STATE.get("tsl_plan") or {}).get("est_post_fund_inr"):
+                bal_inr = float(DSMAUTOSP_VPS_STATE["tsl_plan"]["est_post_fund_inr"])
 
             def _v91_post_bank_check(pre_bal, ak_c, sk_c):
                 try:
@@ -4157,7 +4639,7 @@ def dsmautosp_vps_worker_loop():
                         DSMAUTOSP_VPS_STATE["owned_syms"].add(pick["symbol"])
                         notes.append(f"ऑप्शन {pick['symbol']} ({lots_o}L)")
 
-            # STEP 2B: Futures execution
+            # STEP 2B: Futures 100% Full-Fund Hybrid Limit Entry + Instant Fresh 20pt Exchange TSL!
             if trade_mode in ("futures_only", "both"):
                 dir_blocked = DSMAUTOSP_VPS_STATE.get("same_dir_lock", False) and (DSMAUTOSP_VPS_STATE.get("locked_dir_after_spike") == sig["side"])
                 min_inr = float(DSMAUTOSP_VPS_STATE.get("futures_min_inr") or 0.0)
@@ -4169,48 +4651,43 @@ def dsmautosp_vps_worker_loop():
                     notes.append(f"फंड ₹{int(bal_inr)} < ताला ₹{int(min_inr)}")
                 else:
                     lev = max(1, min(100, int(DSMAUTOSP_VPS_STATE["leverage"])))
-                    csize_f = 0.01 if coin == "ETH" else 0.001
                     usd_inr = float(DSMAUTOSP_VPS_STATE["usd_inr"] or 85.0)
+                    ref_px = float(sig.get("brick_close") or sig["close"])
                     if DSMAUTOSP_VPS_STATE["lot_mode"] == "fixed":
                         lots_f = max(1, int(DSMAUTOSP_VPS_STATE["fixed_lots"]))
                     else:
                         use_bal = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("auto_pct") or 100.0) / 100.0)
-                        per_lot_inr = (sig["close"] * csize_f / lev + sig["close"] * csize_f * 0.00118) * usd_inr
-                        lots_f = int(use_bal // max(1.0, per_lot_inr))
+                        lots_f, _ = _dsm_calc_max_lots_for_fund(use_bal, ref_px, lev, fut_sym, usd_inr, use_maker=True)
                     if lots_f >= 1:
-                        order_req = {
-                            "symbol": fut_sym,
-                            "side": "buy" if sig["side"] == "long" else "sell",
-                            "size": lots_f,
-                            "leverage": lev,
-                        }
-                        sl_pct = float(DSMAUTOSP_VPS_STATE.get("spike_sl_pct") or 0.0)
-                        sl_txt = "केवल ST फ्लिप"
-                        if sl_pct > 0:
-                            allowed_pct = max(0.0018, (sl_pct - 0.118 * lev) / (lev * 100.0))
-                            sl_px = round(sig["close"] * (1.0 - allowed_pct) if sig["side"] == "long" else sig["close"] * (1.0 + allowed_pct), 2)
-                            order_req["stop_loss_price"] = sl_px
-                            sl_txt = f"SL {sl_px}"
-                        ord_f_res = delta_live_place_order(order_req)
-                        ord_f_obj = (ord_f_res or {}).get("order") or {}
-                        fill_ent = float(ord_f_obj.get("average_fill_price") or ord_f_obj.get("limit_price") or sig["close"] or 0)
-                        if fill_ent <= 0:
-                            fill_ent = float(sig["close"] or 0)
-                        DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
-                        _now_ent_ts = int(time.time())
-                        DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
-                            "side": sig["side"], "entry": fill_ent, "lev": lev,
-                            "size": lots_f, "peak_roi": 0.0, "last_sl_px": None,
-                            "entry_ts": _now_ent_ts, "entry_ist": _dsm_ist_hms_str(_now_ent_ts),
-                        }
-                        exec_ms = max(1, int((time.time() - t_exec0) * 1000))
-                        DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
-                        src_tag = "WS⚡" if ws_fresh else "REST"
-                        notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({lots_f}L·{lev}x·{tf}·{src_tag} {exec_ms}ms·ST {DSMAUTOSP_VPS_STATE['st_period']},{DSMAUTOSP_VPS_STATE['st_mult']}·{sl_txt})")
-                        _v95_entry_info = {
-                            "sym": fut_sym, "side": sig["side"], "side_hi": sig["side"].upper(),
-                            "lots": lots_f, "entry": fill_ent, "lev": lev, "exec_ms": exec_ms,
-                        }
+                        ent_res = _dsm_place_order_with_margin_retry(
+                            ak, sk, fut_sym, sig["side"], lots_f, lev,
+                            limit_px=ref_px if sig.get("is_renko") else None,
+                            wait_limit_sec=3.0,
+                        )
+                        actual_lots = int(ent_res.get("filled_lots") or 0)
+                        if actual_lots >= 1:
+                            fill_ent = float(ent_res.get("fill_price") or ref_px or sig["close"])
+                            used_mk = bool(ent_res.get("used_maker"))
+                            DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
+                            _now_ent_ts = int(time.time())
+                            DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
+                                "side": sig["side"], "entry": fill_ent, "lev": lev,
+                                "size": actual_lots, "peak_roi": 0.0, "last_sl_px": None,
+                                "entry_ts": _now_ent_ts, "entry_ist": _dsm_ist_hms_str(_now_ent_ts),
+                            }
+                            # Immediately place fresh 20pt Exchange Stop-Limit TSL & pre-calculate next flip!
+                            if _is_renko_mode:
+                                _dsm_sync_renko_exchange_tsl(ak, sk, fut_sym, fill_ent, force=True)
+                            exec_ms = max(1, int((time.time() - t_exec0) * 1000))
+                            DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
+                            src_tag = "LIMIT⚡" if used_mk else ("WS⚡" if ws_fresh else "REST")
+                            notes.append(f"⚡ {fut_sym} {sig['side'].upper()} ({actual_lots}L·{lev}x·100%फंड·{src_tag} {exec_ms}ms·TSL 20pt)")
+                            _v95_entry_info = {
+                                "sym": fut_sym, "side": sig["side"], "side_hi": sig["side"].upper(),
+                                "lots": actual_lots, "entry": fill_ent, "lev": lev, "exec_ms": exec_ms,
+                                "used_maker": used_mk,
+                            }
+
             # v96 DSM PRIME EXCHANGE INDIA — EXPANDABLE 6-POINT PRO REPORT + CANDLE PATTERN + FULL CHARGES + CUSTOM TEMPLATE
             _st_p_n = DSMAUTOSP_VPS_STATE["st_period"]
             _st_m_n = DSMAUTOSP_VPS_STATE["st_mult"]
@@ -4341,7 +4818,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/104", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/105", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -4635,12 +5112,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v104",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v105",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 104),
+                "app_version": ver.get("version", 105),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -4710,7 +5187,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v104",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v105",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5301,6 +5778,7 @@ if __name__ == "__main__":
     ensure_pwa_icons_from_html()
     _dsm_apply_v86_default_10m_once()
     _dsm_apply_v104_default_renko_once()
+    _dsm_apply_v105_smart_tsl_fullfund_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -5308,7 +5786,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v104 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v105 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
