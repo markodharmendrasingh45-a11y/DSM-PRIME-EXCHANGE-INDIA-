@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 97
+DSM_VPS_VERSION = 98
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1945,7 +1945,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v97 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v98 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2358,10 +2358,11 @@ V96_DEFAULT_TEMPLATES = {
         "body": (
             "1. लाभ/हानि: {लाभ}\n"
             "2. एंट्री/एग्ज़िट: {एग्ज़िट} | नई एंट्री: {एंट्री} ({लॉट}L, {लीवरेज}x)\n"
-            "3. कुल शुल्क (जीएसटी सहित): {शुल्क}\n"
-            "4. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n"
-            "5. कैंडल: {कैंडल}\n"
-            "6. कारण: {कारण}"
+            "3. समय व अवधि: लगा {एंट्री_समय} | बंद {एग्ज़िट_समय} | चला {कुल_अवधि}\n"
+            "4. कुल शुल्क (जीएसटी सहित): {शुल्क}\n"
+            "5. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n"
+            "6. कैंडल: {कैंडल}\n"
+            "7. कारण: {कारण}"
         ),
     },
     "custom_candle": {
@@ -2398,6 +2399,36 @@ def _dsm_ist_full_date_hi(epoch_s=None):
     wd = V96_WEEKDAYS_HI[dt.weekday()]
     mo = V96_MONTHS_HI[dt.month - 1]
     return f"{wd}, {dt.day} {mo} {dt.year}", f"{dt.strftime('%H:%M:%S')} IST"
+
+
+def _dsm_fmt_duration_hi(elapsed_sec):
+    sec = max(0, int(round(float(elapsed_sec or 0))))
+    if sec <= 0:
+        return "तुरंत (0 सेकंड)"
+    days = sec // 86400
+    rem = sec % 86400
+    hrs = rem // 3600
+    rem = rem % 3600
+    mins = rem // 60
+    secs = rem % 60
+    parts = []
+    if days > 0:
+        parts.append(f"{days} दिन")
+    if hrs > 0:
+        parts.append(f"{hrs} घंटे")
+    if mins > 0:
+        parts.append(f"{mins} मिनट")
+    if secs > 0 or not parts:
+        parts.append(f"{secs} सेकंड")
+    return " ".join(parts)
+
+
+def _dsm_split_candle_hi(candle_str):
+    s = str(candle_str or "").strip()
+    if " (O:" in s:
+        p1, p2 = s.split(" (O:", 1)
+        return p1.strip(), ("O:" + p2.rstrip(")")).strip()
+    return s, ""
 
 
 def _dsm_detect_candle_pattern_hi(bar, prev_bar=None):
@@ -2508,16 +2539,31 @@ def _dsm_build_v97_card(style_key, vals, rendered_body="", pnl_inr=None):
     if cur_tpl_b.strip() != def_b.strip() and rendered_body:
         custom_note = str(rendered_body).replace("\n", " | ")[:140]
 
+    c_pat, c_ohlc = _dsm_split_candle_hi(can_t)
+    ent_tm = str(v.get("एंट्री_समय") or "")[:26]
+    ex_tm = str(v.get("एग्ज़िट_समय") or v.get("समय") or "")[:26]
+    tot_dur = str(v.get("कुल_अवधि") or "")[:36]
+    dur_summary = ""
+    if ent_tm and tot_dur:
+        dur_summary = f"लगा: {ent_tm} | बंद: {ex_tm} | चला: {tot_dur}"
+    elif tot_dur:
+        dur_summary = f"कुल अवधि: {tot_dur} | बंद: {ex_tm}"
     return {
         "style": sk,
         "pnl_ok": pnl_ok,
         "badge": badge_t[:36],
         "sym": str(v.get("कॉइन") or "ETHUSD")[:16],
         "pnl": pnl_t[:44],
-        "exit_line": ex_t[:54],
-        "entry_line": en_t[:54],
-        "fee_line": fee_t[:48],
-        "candle_line": can_t[:72],
+        "exit_line": ex_t[:56],
+        "entry_line": en_t[:56],
+        "fee_line": fee_t[:50],
+        "candle_line": can_t[:84],
+        "candle_pat": c_pat[:46],
+        "candle_ohlc": c_ohlc[:48],
+        "entry_time": ent_tm,
+        "exit_time": ex_tm,
+        "duration_hi": tot_dur,
+        "dur_line": dur_summary[:96],
         "reason_line": (custom_note or rsn_t)[:125],
         "date_hi": str(v.get("दिन_महीना") or "")[:36],
         "time_hi": str(v.get("समय") or "")[:20],
@@ -2619,6 +2665,7 @@ def _dsm_fire_style_test_alert(style_key="trade_flip", custom_title="", custom_b
             "एंट्री": "नया LONG $1428.10",
             "लॉट": "1", "लीवरेज": "25",
             "शुल्क": "₹1.43 ($0.0168 · ब्रोकरेज + 18% GST)",
+            "एंट्री_समय": "10:10:02 IST", "एग्ज़िट_समय": hms_hi, "कुल_अवधि": "1 घंटा 40 मिनट 18 सेकंड",
             "दिन_महीना": day_hi, "समय": hms_hi, "रफ़्तार": "640ms",
             "कैंडल": "हरी तेज़ी कैंडल · बुलिश एंगल्फिंग (O:1424.50 H:1429.00 L:1423.80 C:1428.10)",
             "कारण": "10m सुपरट्रेंड (1,1.0) BUY सिग्नल + पक्की कैंडल क्लोज़िंग | पहले SHORT एग्ज़िट फिर नया LONG",
@@ -3567,7 +3614,14 @@ def dsmautosp_vps_worker_loop():
                 try:
                     c_res = delta_live_close_position(csym, verify_closed=True)
                     DSMAUTOSP_VPS_STATE["owned_syms"].discard(csym)
-                    DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None)
+                    _prev_meta_x = DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None) or {}
+                    _ent_ts_x = int(_prev_meta_x.get("entry_ts") or 0)
+                    _ent_ist_x = str(_prev_meta_x.get("entry_ist") or "")
+                    _ex_ts_x = int(time.time())
+                    _ex_ist_x = _dsm_ist_hms_str(_ex_ts_x)
+                    _dur_hi_x = _dsm_fmt_duration_hi(_ex_ts_x - _ent_ts_x) if _ent_ts_x > 0 else "पूर्व-सक्रिय ट्रेड"
+                    if not _ent_ist_x:
+                        _ent_ist_x = "पूर्व-सक्रिय"
                     c_list = (c_res or {}).get("closed") or []
                     c_ord = c_list[0] if c_list and isinstance(c_list[0], dict) else {}
                     p_side = str(c_ord.get("_prev_side") or ("short" if sig["side"] == "long" else "long"))
@@ -3590,6 +3644,7 @@ def dsmautosp_vps_worker_loop():
                         "sym": csym, "side": p_side, "side_hi": side_hi, "lots": p_lots,
                         "entry": p_ent, "exit": p_ex, "net_u": net_u, "net_i": net_i,
                         "fee_u": fee_u, "fee_i": fee_i_x,
+                        "entry_ist": _ent_ist_x, "exit_ist": _ex_ist_x, "duration_hi": _dur_hi_x,
                         "pnl_sign": pnl_sign, "ex_ms": ex_ms,
                     }
                 except Exception:
@@ -3692,9 +3747,11 @@ def dsmautosp_vps_worker_loop():
                         if fill_ent <= 0:
                             fill_ent = float(sig["close"] or 0)
                         DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
+                        _now_ent_ts = int(time.time())
                         DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
                             "side": sig["side"], "entry": fill_ent, "lev": lev,
                             "size": lots_f, "peak_roi": 0.0, "last_sl_px": None,
+                            "entry_ts": _now_ent_ts, "entry_ist": _dsm_ist_hms_str(_now_ent_ts),
                         }
                         exec_ms = max(1, int((time.time() - t_exec0) * 1000))
                         DSMAUTOSP_VPS_STATE["last_exec_ms"] = exec_ms
@@ -3726,6 +3783,8 @@ def dsmautosp_vps_worker_loop():
                     "एंट्री": f"नया {_en['side_hi']} ${_en['entry']:.2f}",
                     "लॉट": str(_en["lots"]), "लीवरेज": str(_en["lev"]),
                     "शुल्क": f"₹{_tot_fee_i:.2f} (${_tot_fee_u:.4f} · ब्रोकरेज + 18% GST)",
+                    "एंट्री_समय": _ex.get("entry_ist") or "पूर्व-सक्रिय", "एग्ज़िट_समय": _ex.get("exit_ist") or _hms_hi_w, "कुल_अवधि": _ex.get("duration_hi") or "ताज़ा फ्लिप",
+                    "एंट्री_समय": _hms_hi_w, "एग्ज़िट_समय": "--", "कुल_अवधि": "अभी शुरू हुआ",
                     "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_en['exec_ms']}ms",
                     "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
                     "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की कैंडल क्लोज़िंग | पहले {_ex['side_hi']} एग्ज़िट फिर नया {_en['side_hi']}",
@@ -3769,6 +3828,7 @@ def dsmautosp_vps_worker_loop():
                     "एंट्री": "कोई नई एंट्री नहीं",
                     "लॉट": str(_ex["lots"]), "लीवरेज": str(DSMAUTOSP_VPS_STATE.get("leverage", 25)),
                     "शुल्क": f"₹{float(_ex.get('fee_i') or 0):.2f} (${float(_ex.get('fee_u') or 0):.4f} · कुल शुल्क + 18% GST)",
+                    "एंट्री_समय": _ex.get("entry_ist") or "पूर्व-सक्रिय", "एग्ज़िट_समय": _ex.get("exit_ist") or _hms_hi_w, "कुल_अवधि": _ex.get("duration_hi") or "पूर्ण",
                     "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_ex['ex_ms']}ms",
                     "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
                     "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} क्लोज़ | {_ex['side_hi']} एग्ज़िट",
@@ -3821,7 +3881,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/97", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/98", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -4115,12 +4175,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v97",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v98",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 97),
+                "app_version": ver.get("version", 98),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -4187,7 +4247,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v97",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v98",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -4459,6 +4519,10 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 for co in ((cres or {}).get("closed") or []):
                     if isinstance(co, dict):
                         psym_m = str(co.get("_prev_sym") or payload.get("symbol", "")).upper()
+                        _pm_m = DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(psym_m, None) or {}
+                        _ets_m = int(_pm_m.get("entry_ts") or 0)
+                        _dur_m = _dsm_fmt_duration_hi(int(time.time()) - _ets_m) if _ets_m > 0 else "पूर्व-सक्रिय"
+                        _eist_m = str(_pm_m.get("entry_ist") or "पूर्व-सक्रिय")
                         pside_m = str(co.get("_prev_side") or "long")
                         plots_m = int(co.get("_prev_size") or 1)
                         pent_m = float(co.get("_prev_entry") or 0)
@@ -4471,7 +4535,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                         _dsm_record_and_push_alert(
                             kind="exit",
                             title=f"{'✅' if net_im >= 0 else '🔻'} मैनुअल ट्रेड एग्ज़िट ({sg_m}₹{abs(net_im):.1f})",
-                            body=f"{psym_m} {pside_m.upper()} ({plots_m}L) बंद · एंट्री ${pent_m:.2f} से एग्ज़िट ${pex_m:.2f} · शुद्ध {sg_m}${abs(net_um):.2f} ({sg_m}₹{abs(net_im):.1f}) · समय {_dsm_ist_hms_str()}",
+                            body=f"{psym_m} {pside_m.upper()} ({plots_m}L) बंद · एंट्री ${pent_m:.2f} से एग्ज़िट ${pex_m:.2f} · लगा {_eist_m} | चला {_dur_m} · शुद्ध {sg_m}${abs(net_um):.2f} ({sg_m}₹{abs(net_im):.1f}) · समय {_dsm_ist_hms_str()}",
                             symbol=psym_m, side=pside_m, lots=plots_m,
                             entry_price=pent_m, exit_price=pex_m, pnl_usd=net_um, pnl_inr=net_im,
                             tf=str(DSMAUTOSP_VPS_STATE.get("tf") or "10m"),
@@ -4527,26 +4591,39 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 delay_s = max(0, min(15, int(payload.get("delay_sec") or 0)))
                 tf_now = str(DSMAUTOSP_VPS_STATE.get("tf") or "10m")
                 coin_now = "ETHUSD" if DSMAUTOSP_VPS_STATE.get("coin", "ETH") == "ETH" else "BTCUSD"
-                def _fire_test():
-                    if delay_s > 0:
-                        time.sleep(delay_s)
-                    _dsm_record_and_push_alert(
+                def _build_rich_test(sync_flag):
+                    d_hi_t, h_hi_t = _dsm_ist_full_date_hi()
+                    px_now = _dsm_fetch_ticker_mark(coin_now) or 1428.10
+                    vals_t = {
+                        "कॉइन": coin_now, "टाइमफ्रेम": tf_now, "सिग्नल": "परीक्षण सक्रिय",
+                        "लाभ": "24x7 पुश 100% सक्रिय",
+                        "एग्ज़िट": f"लाइव भाव: ${px_now:.2f} (डेल्टा इंडिया)",
+                        "एंट्री": f"ऑटो-बॉट तैयार · {tf_now} ST(1,1.0) · 25x",
+                        "लॉट": str(DSMAUTOSP_VPS_STATE.get("fixed_lots") or 1),
+                        "लीवरेज": str(DSMAUTOSP_VPS_STATE.get("leverage") or 25),
+                        "शुल्क": "0.05% + 18% GST (सटीक गणना चालू)",
+                        "एंट्री_समय": h_hi_t, "एग्ज़िट_समय": h_hi_t, "कुल_अवधि": "तुरंत बैकग्राउंड जांच",
+                        "दिन_महीना": d_hi_t, "समय": h_hi_t, "रफ़्तार": "42ms",
+                        "कैंडल": f"लाइव कनेक्शन सफल (O:{px_now:.2f} H:{px_now:.2f} L:{px_now:.2f} C:{px_now:.2f})",
+                        "कारण": "DSM PRIME EXCHANGE INDIA का 24x7 बैकग्राउंड व लॉक-स्क्रीन नोटिफिकेशन 100% सक्रिय है",
+                    }
+                    card_t = _dsm_build_v97_card("trade_flip", vals_t, "", pnl_inr=1.0)
+                    card_t["badge"] = f"{tf_now} परीक्षण सफल"
+                    return _dsm_record_and_push_alert(
                         kind="test",
-                        title=f"🔔 DSM PRIME EXCHANGE INDIA · परीक्षण अलर्ट ({tf_now} ST 1,1)",
-                        body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
-                        symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
+                        title=f"🔔 DSM PRIME EXCHANGE INDIA | परीक्षण सफल ({tf_now} ST 1,1)",
+                        body=f"{coin_now} | लाइव भाव ${px_now:.2f} | आपका 24x7 बैकग्राउंड व लॉक-स्क्रीन नोटिफिकेशन 100% सक्रिय है | {d_hi_t} {h_hi_t}",
+                        symbol=coin_now, side="long", lots=1, entry_price=px_now, exit_price=px_now,
+                        tf=tf_now, exec_ms=42, meta={"style": "trade_flip", "card": card_t}, sync_push=sync_flag,
                     )
                 if delay_s > 0:
-                    _dsm_threading.Thread(target=_fire_test, daemon=True).start()
-                    self.send_json({"ok": True, "scheduled_sec": delay_s, "message": f"{delay_s} सेकंड बाद लॉक-स्क्रीन परीक्षण अलर्ट बजेगा — अब फोन लॉक कर दें", "push_status": _dsm_get_push_status()})
+                    def _fire_delayed():
+                        time.sleep(delay_s)
+                        _build_rich_test(False)
+                    _dsm_threading.Thread(target=_fire_delayed, daemon=True).start()
+                    self.send_json({"ok": True, "scheduled_sec": delay_s, "message": f"{delay_s} सेकंड बाद बैकग्राउंड/लॉक-स्क्रीन परीक्षण बैनर बजेगा — अब दूसरे ऐप में जाएँ या फोन लॉक करें", "push_status": _dsm_get_push_status()})
                 else:
-                    al = _dsm_record_and_push_alert(
-                        kind="test",
-                        title=f"🔔 DSM PRIME EXCHANGE INDIA · परीक्षण अलर्ट ({tf_now} ST 1,1)",
-                        body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
-                        symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
-                        sync_push=True,
-                    )
+                    al = _build_rich_test(True)
                     self.send_json({"ok": True, "alert": al, "push_status": _dsm_get_push_status()})
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
@@ -4764,7 +4841,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v97 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v98 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

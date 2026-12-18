@@ -579,6 +579,10 @@
 
     function speakHindiText(text) {
       if (!text) return;
+      if (typeof window.v98IsVoiceMuted === "function" && window.v98IsVoiceMuted()) {
+        if (typeof showSmartToast === "function") showSmartToast("🔇 मास्टर आवाज़ शांत है — बाईं पट्टी से 🔇 चालू करें");
+        return;
+      }
       if (!('speechSynthesis' in window)) {
         showSmartToast('🔇 इस ब्राउज़र में स्पीकर सपोर्ट उपलब्ध नहीं है');
         return;

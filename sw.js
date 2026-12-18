@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v97";
+const CACHE_NAME = "dsm-prime-pwa-v98";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -187,9 +187,10 @@ self.addEventListener("fetch", (event) => {
 });
 
 
-/* ================= v97 ON-DEVICE 800x400 LIVE DATA BANNER CARD + PREF SYNC + DEDUP ================= */
+/* ================= v98 ALL-DEVICE AUTO-DPI FULL-BLEED LIVE BANNER CARD + DURATION + DEDUP ================= */
 const V97_PREF_CACHE = "dsm-v97-prefs";
 const V97_PREF_URL = "/__v97_banner_pref__";
+const V98_DEV_URL = "/__v98_device_metrics__";
 
 async function v97IsBannerCardEnabled() {
   try {
@@ -207,6 +208,29 @@ async function v97SetBannerCardEnabled(flag) {
   try {
     const c = await caches.open(V97_PREF_CACHE);
     await c.put(V97_PREF_URL, new Response(JSON.stringify({ bannerCard: !!flag }), {
+      headers: { "Content-Type": "application/json" }
+    }));
+  } catch (e) {}
+}
+
+async function v98GetDeviceMetrics() {
+  const defM = Object.assign({ dpW: 360, dpH: 800, dpr: 2, bannerW: 800, bannerH: 400, fontBoost: 1.0 });
+  try {
+    const c = await caches.open(V97_PREF_CACHE);
+    const r = await c.match(V98_DEV_URL);
+    if (r) {
+      const j = await r.json();
+      if (j && Number(j.bannerW) >= 640 && Number(j.bannerH) >= 320) return Object.assign(defM, j);
+    }
+  } catch (e) {}
+  return defM;
+}
+
+async function v98SetDeviceMetrics(m) {
+  try {
+    if (!m || typeof m !== "object") return;
+    const c = await caches.open(V97_PREF_CACHE);
+    await c.put(V98_DEV_URL, new Response(JSON.stringify(m), {
       headers: { "Content-Type": "application/json" }
     }));
   } catch (e) {}
@@ -255,11 +279,13 @@ function v97BuildFallbackCard(data) {
     badge: "DSM LIVE ALERT",
     sym: "ETHUSD",
     pnl: String(data.title || "DSM PRIME EXCHANGE INDIA").slice(0, 44),
-    exit_line: bodyLines[0] || "",
-    entry_line: bodyLines[1] || "",
-    fee_line: bodyLines[2] || "24x7 प्रोफेशनल अलर्ट",
-    candle_line: bodyLines[4] || bodyLines[3] || "",
-    reason_line: bodyLines[5] || bodyLines[0] || String(data.body || "").slice(0, 110),
+    exit_line: bodyLines[0] || "लाइव सिस्टम अपडेट",
+    entry_line: bodyLines[1] || "24x7 ऑटो-ट्रेड सक्रिय",
+    fee_line: bodyLines[2] || "0.05% + 18% GST",
+    candle_pat: bodyLines[4] || "पक्की बंद कैंडल",
+    candle_ohlc: "",
+    dur_line: "",
+    reason_line: bodyLines[5] || bodyLines[0] || String(data.body || "").slice(0, 120),
     date_hi: String(data.ist_time || ""),
     time_hi: "",
     speed: "24x7 लाइव"
@@ -283,81 +309,89 @@ async function v97LoadCrestBitmap() {
 async function v97RenderLiveBannerDataUrl(data) {
   if (typeof OffscreenCanvas === "undefined") return null;
   try {
-    const W = 800, H = 400;
-    const canvas = new OffscreenCanvas(W, H);
+    const devM = await v98GetDeviceMetrics();
+    const outW = Math.max(720, Math.min(1080, Math.round(Number(devM.bannerW) || 800)));
+    const outH = Math.round(outW * 0.5);
+    const fb = Math.max(0.95, Math.min(1.10, Number(devM.fontBoost) || 1.0));
+    const fs = (px) => (Math.round(px * fb * 10) / 10);
+
+    const canvas = new OffscreenCanvas(outW, outH);
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
+
+    ctx.scale(outW / 800, outH / 400);
+    const W = 800, H = 400;
 
     const card = (data && data.card && typeof data.card === "object") ? data.card : v97BuildFallbackCard(data || {});
     const style = String(card.style || "trade_flip");
 
     let accent = "#FFE047";
-    let accentBg = "rgba(255,224,71,0.14)";
+    let accentBg = "rgba(255,224,71,0.15)";
     if (style === "trade_flip") {
-      if (card.pnl_ok === true) { accent = "#00FFAA"; accentBg = "rgba(0,255,170,0.14)"; }
-      else if (card.pnl_ok === false) { accent = "#FF4D6A"; accentBg = "rgba(255,77,106,0.16)"; }
+      if (card.pnl_ok === true) { accent = "#00FFAA"; accentBg = "rgba(0,255,170,0.15)"; }
+      else if (card.pnl_ok === false) { accent = "#FF4D6A"; accentBg = "rgba(255,77,106,0.17)"; }
     } else if (style === "custom_candle") {
-      accent = "#00E5FF"; accentBg = "rgba(0,229,255,0.14)";
+      accent = "#00E5FF"; accentBg = "rgba(0,229,255,0.15)";
     } else if (style === "custom_price") {
-      accent = "#C084FC"; accentBg = "rgba(192,132,252,0.16)";
+      accent = "#C084FC"; accentBg = "rgba(192,132,252,0.17)";
     }
 
     const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-    bgGrad.addColorStop(0, "#02050C");
-    bgGrad.addColorStop(0.5, "#070D1B");
-    bgGrad.addColorStop(1, "#02050C");
+    bgGrad.addColorStop(0, "#02050D");
+    bgGrad.addColorStop(0.5, "#081022");
+    bgGrad.addColorStop(1, "#02050D");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = "rgba(212,175,55,0.07)";
+    ctx.strokeStyle = "rgba(212,175,55,0.08)";
     ctx.lineWidth = 1;
-    for (let gx = 48; gx < W - 40; gx += 64) {
-      ctx.beginPath(); ctx.moveTo(gx, 20); ctx.lineTo(gx, H - 20); ctx.stroke();
+    for (let gx = 28; gx < W - 16; gx += 64) {
+      ctx.beginPath(); ctx.moveTo(gx, 10); ctx.lineTo(gx, H - 10); ctx.stroke();
     }
-    for (let gy = 36; gy < H - 24; gy += 52) {
-      ctx.beginPath(); ctx.moveTo(36, gy); ctx.lineTo(W - 36, gy); ctx.stroke();
+    for (let gy = 26; gy < H - 12; gy += 52) {
+      ctx.beginPath(); ctx.moveTo(10, gy); ctx.lineTo(W - 10, gy); ctx.stroke();
     }
 
-    v97RoundRect(ctx, 26, 14, W - 52, H - 28, 18);
+    v97RoundRect(ctx, 5, 5, W - 10, H - 10, 16);
     ctx.strokeStyle = "#D4AF37";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.stroke();
 
-    v97RoundRect(ctx, 34, 22, W - 68, H - 44, 13);
+    v97RoundRect(ctx, 11, 11, W - 22, H - 22, 12);
     ctx.strokeStyle = "rgba(255,224,71,0.28)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    const L = 48, R = W - 48, IW = R - L;
+    const L = 22, R = W - 22, IW = R - L;
 
     const crestBmp = await v97LoadCrestBitmap();
     if (crestBmp) {
       ctx.save();
       ctx.beginPath();
-      ctx.arc(L + 26, 57, 25, 0, Math.PI * 2);
+      ctx.arc(L + 24, 44, 23, 0, Math.PI * 2);
       ctx.closePath();
       ctx.clip();
-      ctx.drawImage(crestBmp, L + 1, 32, 50, 50);
+      ctx.drawImage(crestBmp, L + 1, 21, 46, 46);
       ctx.restore();
       ctx.beginPath();
-      ctx.arc(L + 26, 57, 26, 0, Math.PI * 2);
+      ctx.arc(L + 24, 44, 24, 0, Math.PI * 2);
       ctx.strokeStyle = "#FFE047";
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    const brandX = crestBmp ? (L + 64) : L;
+    const brandX = crestBmp ? (L + 58) : L;
     ctx.fillStyle = "#FFE047";
-    ctx.font = "900 22px sans-serif";
-    ctx.fillText("DSM PRIME EXCHANGE INDIA", brandX, 54);
+    ctx.font = "900 " + fs(22) + "px sans-serif";
+    ctx.fillText("DSM PRIME EXCHANGE INDIA", brandX, 41);
     ctx.fillStyle = "#94A3B8";
-    ctx.font = "700 12px sans-serif";
-    ctx.fillText("DS MARKO RBMTH5S COMPANY  |  24x7 VERIFIED REPORT", brandX, 74);
+    ctx.font = "700 " + fs(11.5) + "px sans-serif";
+    ctx.fillText("DS MARKO RBMTH5S COMPANY  |  24x7 VERIFIED REPORT", brandX, 59);
 
     const badgeTxt = String(card.badge || "LIVE ALERT");
-    ctx.font = "900 14px sans-serif";
-    const bw = Math.min(220, Math.max(120, ctx.measureText(badgeTxt).width + 26));
-    v97RoundRect(ctx, R - bw, 38, bw, 34, 17);
+    ctx.font = "900 " + fs(14) + "px sans-serif";
+    const bw = Math.min(230, Math.max(128, ctx.measureText(badgeTxt).width + 28));
+    v97RoundRect(ctx, R - bw, 26, bw, 33, 16);
     ctx.fillStyle = accentBg;
     ctx.fill();
     ctx.strokeStyle = accent;
@@ -365,120 +399,150 @@ async function v97RenderLiveBannerDataUrl(data) {
     ctx.stroke();
     ctx.fillStyle = accent;
     ctx.textAlign = "center";
-    ctx.fillText(v97FitText(ctx, badgeTxt, bw - 16), R - bw * 0.5, 60);
+    ctx.fillText(v97FitText(ctx, badgeTxt, bw - 16), R - bw * 0.5, 47);
     ctx.textAlign = "left";
 
-    ctx.strokeStyle = "rgba(212,175,55,0.45)";
+    ctx.strokeStyle = "rgba(212,175,55,0.48)";
     ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(L, 90); ctx.lineTo(R, 90); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L, 74); ctx.lineTo(R, 74); ctx.stroke();
 
-    const gap = 12;
-    const leftW = Math.round(IW * 0.44);
+    const gap = 10;
+    const leftW = Math.round(IW * 0.43);
     const rightW = IW - leftW - gap;
-    const r2Y = 100, r2H = 82;
+    const r2Y = 82, r2H = 78;
 
-    v97RoundRect(ctx, L, r2Y, leftW, r2H, 11);
-    ctx.fillStyle = "rgba(4,10,22,0.92)";
+    v97RoundRect(ctx, L, r2Y, leftW, r2H, 10);
+    ctx.fillStyle = "rgba(4,10,22,0.94)";
     ctx.fill();
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
     ctx.fillStyle = "#94A3B8";
-    ctx.font = "700 12px sans-serif";
-    ctx.fillText(style === "trade_flip" ? "1. शुद्ध लाभ / हानि (शुल्क सहित)" : "1. मुख्य सिग्नल व लाइव भाव", L + 12, r2Y + 22);
+    ctx.font = "700 " + fs(11.5) + "px sans-serif";
+    ctx.fillText(style === "trade_flip" ? "1. शुद्ध लाभ / हानि (शुल्क सहित)" : "1. मुख्य सिग्नल व लाइव भाव", L + 12, r2Y + 20);
     ctx.fillStyle = accent;
-    ctx.font = "900 22px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.pnl || "--", leftW - 24), L + 12, r2Y + 55);
+    ctx.font = "900 " + fs(22) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, card.pnl || "--", leftW - 22), L + 12, r2Y + 51);
     ctx.fillStyle = "#CBD5E1";
-    ctx.font = "700 11.5px sans-serif";
-    ctx.fillText(v97FitText(ctx, String(card.sym || "ETHUSD") + " · डेल्टा एक्सचेंज इंडिया", leftW - 24), L + 12, r2Y + 74);
+    ctx.font = "700 " + fs(11) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, String(card.sym || "ETHUSD") + " · डेल्टा एक्सचेंज इंडिया", leftW - 22), L + 12, r2Y + 70);
 
     const rx = L + leftW + gap;
-    v97RoundRect(ctx, rx, r2Y, rightW, r2H, 11);
-    ctx.fillStyle = "rgba(4,10,22,0.92)";
+    v97RoundRect(ctx, rx, r2Y, rightW, r2H, 10);
+    ctx.fillStyle = "rgba(4,10,22,0.94)";
     ctx.fill();
     ctx.strokeStyle = "#263449";
     ctx.lineWidth = 1.3;
     ctx.stroke();
 
     ctx.fillStyle = "#7CE8FF";
-    ctx.font = "700 12px sans-serif";
-    ctx.fillText("2. एंट्री व एग्ज़िट विवरण", rx + 12, r2Y + 22);
+    ctx.font = "700 " + fs(11.5) + "px sans-serif";
+    ctx.fillText("2. एंट्री व एग्ज़िट विवरण", rx + 12, r2Y + 20);
     ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 14.5px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.exit_line || "--", rightW - 24), rx + 12, r2Y + 46);
+    ctx.font = "800 " + fs(14) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, card.exit_line || "सिस्टम सक्रिय", rightW - 22), rx + 12, r2Y + 44);
     ctx.fillStyle = "#00FFAA";
-    ctx.font = "800 14.5px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.entry_line || "--", rightW - 24), rx + 12, r2Y + 70);
+    ctx.font = "800 " + fs(14) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, card.entry_line || "नया ट्रेड तैयार", rightW - 22), rx + 12, r2Y + 67);
 
-    const r3Y = 192, r3H = 70;
-    const feeW = Math.round(IW * 0.40);
+    const r3Y = 168, r3H = 74;
+    const feeW = Math.round(IW * 0.39);
     const canW = IW - feeW - gap;
 
     v97RoundRect(ctx, L, r3Y, feeW, r3H, 10);
-    ctx.fillStyle = "rgba(4,10,22,0.92)";
+    ctx.fillStyle = "rgba(4,10,22,0.94)";
     ctx.fill();
     ctx.strokeStyle = "#263449";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
     ctx.fillStyle = "#FFE047";
-    ctx.font = "700 12px sans-serif";
-    ctx.fillText("3. कुल शुल्क (ब्रोकरेज + 18% GST)", L + 12, r3Y + 22);
+    ctx.font = "700 " + fs(11.5) + "px sans-serif";
+    ctx.fillText("3. कुल शुल्क (ब्रोकरेज + 18% GST)", L + 12, r3Y + 20);
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = "800 15px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.fee_line || "0.05% + 18% GST", feeW - 24), L + 12, r3Y + 50);
+    ctx.font = "800 " + fs(14.5) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, card.fee_line || "0.05% + 18% GST", feeW - 22), L + 12, r3Y + 47);
+    ctx.fillStyle = "#94A3B8";
+    ctx.font = "700 " + fs(10.5) + "px sans-serif";
+    ctx.fillText("सटीक डेल्टा इंडिया दर", L + 12, r3Y + 65);
 
     const cx = L + feeW + gap;
     v97RoundRect(ctx, cx, r3Y, canW, r3H, 10);
-    ctx.fillStyle = "rgba(4,10,22,0.92)";
+    ctx.fillStyle = "rgba(4,10,22,0.94)";
     ctx.fill();
     ctx.strokeStyle = "#263449";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
+    let cPat = String(card.candle_pat || "");
+    let cOhlc = String(card.candle_ohlc || "");
+    if (!cPat && card.candle_line) {
+      const spC = String(card.candle_line).split(" (O:");
+      cPat = spC[0] || String(card.candle_line);
+      cOhlc = spC[1] ? ("O:" + spC[1].replace(/\)$/, "")) : "";
+    }
     ctx.fillStyle = "#00E5FF";
-    ctx.font = "700 12px sans-serif";
-    ctx.fillText("4. बंद कैंडल पहचान व भाव", cx + 12, r3Y + 22);
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 13.5px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.candle_line || "पक्की बंद कैंडल", canW - 24), cx + 12, r3Y + 50);
+    ctx.font = "700 " + fs(11.5) + "px sans-serif";
+    ctx.fillText("4. बंद कैंडल पहचान व संपूर्ण भाव (O/H/L/C)", cx + 12, r3Y + 20);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "800 " + fs(13.5) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, cPat || "पक्की बंद कैंडल", canW - 22), cx + 12, r3Y + 43);
+    ctx.fillStyle = "#FFE047";
+    ctx.font = "700 " + fs(12.2) + "px monospace";
+    ctx.fillText(v97FitText(ctx, cOhlc || ("क्लोज़: " + (card.sym || "ETHUSD")), canW - 22), cx + 12, r3Y + 64);
 
-    const r4Y = 272, r4H = 56;
-    v97RoundRect(ctx, L, r4Y, IW, r4H, 10);
-    ctx.fillStyle = "rgba(18,16,8,0.88)";
+    const r4Y = 250, r4H = 44;
+    v97RoundRect(ctx, L, r4Y, IW, r4H, 9);
+    ctx.fillStyle = "rgba(6,24,36,0.92)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,229,255,0.45)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    const durTxt = String(card.dur_line || "").trim()
+      || (card.entry_time ? ("ट्रेड लगा: " + card.entry_time + " | बंद: " + (card.exit_time || card.time_hi || "") + " | चला: " + (card.duration_hi || "पूर्ण")) : ("सिग्नल समय: " + (card.time_hi || data.ist_time || "") + " | 24x7 स्वचालित मॉनिटर"));
+    ctx.fillStyle = "#7CE8FF";
+    ctx.font = "700 " + fs(10.5) + "px sans-serif";
+    ctx.fillText("5. ट्रेड समय व कुल अवधि (दिन · घंटे · मिनट · सेकंड)", L + 12, r4Y + 16);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "800 " + fs(13.2) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, durTxt, IW - 24), L + 12, r4Y + 35);
+
+    const r5Y = 302, r5H = 44;
+    v97RoundRect(ctx, L, r5Y, IW, r5H, 9);
+    ctx.fillStyle = "rgba(20,17,8,0.90)";
     ctx.fill();
     ctx.strokeStyle = "rgba(255,224,71,0.45)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
     ctx.fillStyle = "#FFE047";
-    ctx.font = "700 11.5px sans-serif";
-    ctx.fillText("5. ट्रेड कारण / कस्टम संदेश", L + 12, r4Y + 19);
+    ctx.font = "700 " + fs(10.5) + "px sans-serif";
+    ctx.fillText("6. ट्रेड कारण / कस्टम संदेश", L + 12, r5Y + 16);
     ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 14px sans-serif";
-    ctx.fillText(v97FitText(ctx, card.reason_line || data.body || "", IW - 24), L + 12, r4Y + 43);
+    ctx.font = "800 " + fs(13) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, card.reason_line || data.body || "", IW - 24), L + 12, r5Y + 35);
 
-    const r5Y = 338, r5H = 30;
-    v97RoundRect(ctx, L, r5Y, IW, r5H, 8);
-    ctx.fillStyle = "rgba(6,14,28,0.95)";
+    const r6Y = 354, r6H = 28;
+    v97RoundRect(ctx, L, r6Y, IW, r6H, 7);
+    ctx.fillStyle = "rgba(5,12,24,0.96)";
     ctx.fill();
     ctx.strokeStyle = "#1E293B";
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.fillStyle = "#FFE047";
-    ctx.font = "800 13px sans-serif";
-    ctx.fillText(v97FitText(ctx, "दिन व तारीख: " + (card.date_hi || data.ist_time || ""), IW * 0.48), L + 12, r5Y + 20);
+    ctx.font = "800 " + fs(12.5) + "px sans-serif";
+    ctx.fillText(v97FitText(ctx, "दिन व तारीख: " + (card.date_hi || data.ist_time || ""), IW * 0.48), L + 12, r6Y + 19);
 
     ctx.fillStyle = "#7CE8FF";
     ctx.textAlign = "center";
-    ctx.fillText(v97FitText(ctx, card.time_hi ? ("समय: " + card.time_hi) : "", IW * 0.28), L + IW * 0.64, r5Y + 20);
+    ctx.fillText(v97FitText(ctx, card.time_hi ? ("समय: " + card.time_hi) : "", IW * 0.28), L + IW * 0.64, r6Y + 19);
 
     ctx.fillStyle = "#00FFAA";
     ctx.textAlign = "right";
-    ctx.fillText(v97FitText(ctx, "रफ़्तार: " + (card.speed || "24x7"), IW * 0.24), R - 12, r5Y + 20);
+    ctx.fillText(v97FitText(ctx, "रफ़्तार: " + (card.speed || "24x7"), IW * 0.24), R - 12, r6Y + 19);
     ctx.textAlign = "left";
 
     const blob = await canvas.convertToBlob({ type: "image/png" });
@@ -491,8 +555,11 @@ async function v97RenderLiveBannerDataUrl(data) {
 
 self.addEventListener("message", (event) => {
   const d = event && event.data;
-  if (d && d.type === "DSM_SET_BANNER_PREF") {
+  if (!d || typeof d !== "object") return;
+  if (d.type === "DSM_SET_BANNER_PREF") {
     event.waitUntil(v97SetBannerCardEnabled(!!d.enabled));
+  } else if (d.type === "DSM_SET_DEVICE_METRICS" && d.metrics) {
+    event.waitUntil(v98SetDeviceMetrics(d.metrics));
   }
 });
 

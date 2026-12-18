@@ -9,6 +9,43 @@
     var v83SpeechTimer = null;
     var v83SpeechQueue = [];
     var v83VoicesReady = [];
+    var V98_MUTE_KEY = "dsm_v98_master_voice_mute_v1";
+
+    window.v98IsVoiceMuted = function() {
+      try {
+        return !!(window.__dsmLS && window.__dsmLS.getItem(V98_MUTE_KEY) === "1");
+      } catch (e) { return false; }
+    };
+
+    window.v98SyncMasterMuteBtn = function() {
+      var btn = document.getElementById("v98MasterMuteBtn");
+      if (!btn) return;
+      var muted = window.v98IsVoiceMuted();
+      btn.style.borderColor = muted ? "#FF4D6A" : "#00FFAA";
+      btn.style.background = muted ? "rgba(255,77,106,0.18)" : "rgba(0,255,170,0.12)";
+      var ico = btn.querySelector(".v98-mute-ico");
+      var lbl = btn.querySelector(".patti-mini-lbl");
+      if (ico) ico.textContent = muted ? "🔇" : "🔊";
+      if (lbl) {
+        lbl.textContent = muted ? "शांत" : "बोल:ON";
+        lbl.style.color = muted ? "#FF6B85" : "#00FFAA";
+      }
+      btn.title = muted ? "आवाज़ अभी बंद है — चालू करने हेतु 1 टैप करें" : "आवाज़ चालू है — सफ़र/मीटिंग में तुरंत शांत करने हेतु 1 टैप करें";
+    };
+
+    window.v98ToggleMasterVoiceMute = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var nextMuted = !window.v98IsVoiceMuted();
+      try { if (window.__dsmLS) window.__dsmLS.setItem(V98_MUTE_KEY, nextMuted ? "1" : "0"); } catch (e) {}
+      if (nextMuted) {
+        if (typeof window.dsmStopSpeech === "function") window.dsmStopSpeech();
+        if (typeof stopNewsSpeech === "function") { try { stopNewsSpeech(); } catch (e) {} }
+      }
+      window.v98SyncMasterMuteBtn();
+      if (typeof window.showSmartToast === "function") {
+        window.showSmartToast(nextMuted ? "🔇 मास्टर आवाज़ बंद (शांत मोड) — अब ऐप खुद कुछ नहीं बोलेगा" : "🔊 मास्टर आवाज़ चालू — हिंदी स्पीकर व अलर्ट आवाज़ सक्रिय");
+      }
+    };
 
     function v83RefreshVoices() {
       try {
@@ -124,6 +161,13 @@
     }
 
     window.dsmSpeakText = function(text, btnEl) {
+      if (typeof window.v98IsVoiceMuted === "function" && window.v98IsVoiceMuted()) {
+        window.dsmStopSpeech();
+        if (btnEl && typeof window.showSmartToast === "function") {
+          window.showSmartToast("🔇 मास्टर आवाज़ शांत है — सुनने हेतु बाईं पट्टी पर 🔇 बटन दबाएँ");
+        }
+        return;
+      }
       if (!("speechSynthesis" in window)) {
         if (typeof window.showSmartToast === "function") window.showSmartToast("इस ब्राउज़र में आवाज़ सुविधा उपलब्ध नहीं है");
         return;
@@ -240,6 +284,5 @@
         window.v76AttachAllSpeakers(document);
       } catch (e) {}
     }, 300);
-  })();
-
-
+      setTimeout(function() { if (typeof window.v98SyncMasterMuteBtn === 'function') window.v98SyncMasterMuteBtn(); }, 250);
+})();

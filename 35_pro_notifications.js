@@ -21,7 +21,7 @@
     templates: {
       trade_flip: {
         title: "⚡ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} {सिग्नल} फ्लिप | {लाभ}",
-        body: "1. लाभ/हानि: {लाभ}\n2. एंट्री/एग्ज़िट: {एग्ज़िट} | नई एंट्री: {एंट्री} ({लॉट}L, {लीवरेज}x)\n3. कुल शुल्क (जीएसटी सहित): {शुल्क}\n4. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n5. कैंडल: {कैंडल}\n6. कारण: {कारण}"
+        body: "1. लाभ/हानि: {लाभ}\n2. एंट्री/एग्ज़िट: {एग्ज़िट} | नई एंट्री: {एंट्री} ({लॉट}L, {लीवरेज}x)\n3. समय व अवधि: लगा {एंट्री_समय} | बंद {एग्ज़िट_समय} | चला {कुल_अवधि}\n4. कुल शुल्क (जीएसटी सहित): {शुल्क}\n5. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n6. कैंडल: {कैंडल}\n7. कारण: {कारण}"
       },
       custom_candle: {
         title: "⏰ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} कैंडल बंद | {कॉइन} ({सिग्नल})",
@@ -103,6 +103,12 @@
       if (window.__dsmLS) window.__dsmLS.setItem(V89_CFG_KEY, JSON.stringify(v89State.cfg));
     } catch (e) {}
     v97SyncBannerPrefToSw();
+    window.v98DetectAndSyncDeviceMetrics();
+    var _v98ResT = null;
+    window.addEventListener("resize", function() {
+      clearTimeout(_v98ResT);
+      _v98ResT = setTimeout(function() { window.v98DetectAndSyncDeviceMetrics(); }, 350);
+    });
   }
 
   function v89SaveSeen() {
@@ -244,14 +250,57 @@
     return s + "...";
   }
 
+  window.v98GetDeviceBannerMetrics = function() {
+    var sw = (window.screen && Number(window.screen.width)) || window.innerWidth || 360;
+    var sh = (window.screen && Number(window.screen.height)) || window.innerHeight || 780;
+    var dpr = Math.max(1, Math.min(3.5, Number(window.devicePixelRatio || 1)));
+    var dpW = Math.round(Math.min(sw, sh));
+    var dpH = Math.round(Math.max(sw, sh));
+    var pxW = Math.round(dpW * dpr);
+    var bannerW = 800, fontBoost = 1.04;
+    if (pxW > 1120) { bannerW = 1080; fontBoost = 1.0; }
+    else if (pxW > 760) { bannerW = 960; fontBoost = 1.0; }
+    var bannerH = Math.round(bannerW * 0.5);
+    return {
+      dpW: dpW, dpH: dpH, dpr: Math.round(dpr * 100) / 100, pxW: pxW,
+      bannerW: bannerW, bannerH: bannerH, fontBoost: fontBoost,
+      label: dpW + "×" + dpH + "dp · " + dpr.toFixed(1) + "x DPI → " + bannerW + "×" + bannerH + " फुल-ब्लीड"
+    };
+  };
+
+  window.v98DetectAndSyncDeviceMetrics = function() {
+    var m = window.v98GetDeviceBannerMetrics();
+    v89State.deviceMetrics = m;
+    try {
+      if ("caches" in window) {
+        caches.open("dsm-v97-prefs").then(function(c) {
+          c.put("/__v98_device_metrics__", new Response(JSON.stringify(m), {
+            headers: { "Content-Type": "application/json" }
+          }));
+        }).catch(function() {});
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: "DSM_SET_DEVICE_METRICS", metrics: m });
+      }
+    } catch (e) {}
+    return m;
+  };
+
   window.v97RenderBannerDataUrl = function(al) {
     return v97GetCrestImage().then(function(crest) {
       try {
-        var W = 800, H = 400;
+        var devM = window.v98GetDeviceBannerMetrics();
+        var outW = devM.bannerW || 800;
+        var outH = devM.bannerH || 400;
+        var fb = devM.fontBoost || 1.0;
+        var fs = function(px) { return Math.round(px * fb * 10) / 10; };
+
         var cv = document.createElement("canvas");
-        cv.width = W; cv.height = H;
+        cv.width = outW; cv.height = outH;
         var ctx = cv.getContext("2d");
         if (!ctx) return null;
+        ctx.scale(outW / 800, outH / 400);
+        var W = 800, H = 400;
 
         var bodyLines = String((al && al.body) || "").split("\n").map(function(x) { return x.trim(); }).filter(Boolean);
         var card = (al && al.card && typeof al.card === "object") ? al.card : {
@@ -260,10 +309,12 @@
           badge: ((al && al.tf) ? (al.tf + " ") : "") + "LIVE ALERT",
           sym: String((al && al.symbol) || "ETHUSD"),
           pnl: bodyLines[0] || String((al && al.title) || "DSM PRIME EXCHANGE INDIA"),
-          exit_line: bodyLines[1] || "",
-          entry_line: bodyLines[2] || "",
-          fee_line: bodyLines[2] || "0.05% + 18% GST",
-          candle_line: bodyLines[4] || bodyLines[3] || "",
+          exit_line: bodyLines[1] || "लाइव सिस्टम अपडेट",
+          entry_line: bodyLines[2] || "24x7 ऑटो-ट्रेड सक्रिय",
+          fee_line: "0.05% + 18% GST",
+          candle_pat: bodyLines[4] || "पक्की बंद कैंडल",
+          candle_ohlc: "",
+          dur_line: "",
           reason_line: bodyLines[5] || bodyLines[0] || String((al && al.body) || ""),
           date_hi: String((al && al.ist_time) || ""),
           time_hi: "",
@@ -271,75 +322,91 @@
         };
 
         var style = String(card.style || "trade_flip");
-        var accent = "#FFE047", accentBg = "rgba(255,224,71,0.14)";
+        var accent = "#FFE047", accentBg = "rgba(255,224,71,0.15)";
         if (style === "trade_flip") {
-          if (card.pnl_ok === true) { accent = "#00FFAA"; accentBg = "rgba(0,255,170,0.14)"; }
-          else if (card.pnl_ok === false) { accent = "#FF4D6A"; accentBg = "rgba(255,77,106,0.16)"; }
-        } else if (style === "custom_candle") { accent = "#00E5FF"; accentBg = "rgba(0,229,255,0.14)"; }
-        else if (style === "custom_price") { accent = "#C084FC"; accentBg = "rgba(192,132,252,0.16)"; }
+          if (card.pnl_ok === true) { accent = "#00FFAA"; accentBg = "rgba(0,255,170,0.15)"; }
+          else if (card.pnl_ok === false) { accent = "#FF4D6A"; accentBg = "rgba(255,77,106,0.17)"; }
+        } else if (style === "custom_candle") { accent = "#00E5FF"; accentBg = "rgba(0,229,255,0.15)"; }
+        else if (style === "custom_price") { accent = "#C084FC"; accentBg = "rgba(192,132,252,0.17)"; }
 
         var bg = ctx.createLinearGradient(0, 0, W, H);
-        bg.addColorStop(0, "#02050C"); bg.addColorStop(0.5, "#070D1B"); bg.addColorStop(1, "#02050C");
+        bg.addColorStop(0, "#02050D"); bg.addColorStop(0.5, "#081022"); bg.addColorStop(1, "#02050D");
         ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
-        ctx.strokeStyle = "rgba(212,175,55,0.07)"; ctx.lineWidth = 1;
-        for (var gx = 48; gx < W - 40; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 20); ctx.lineTo(gx, H - 20); ctx.stroke(); }
-        for (var gy = 36; gy < H - 24; gy += 52) { ctx.beginPath(); ctx.moveTo(36, gy); ctx.lineTo(W - 36, gy); ctx.stroke(); }
+        ctx.strokeStyle = "rgba(212,175,55,0.08)"; ctx.lineWidth = 1;
+        for (var gx = 28; gx < W - 16; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 10); ctx.lineTo(gx, H - 10); ctx.stroke(); }
+        for (var gy = 26; gy < H - 12; gy += 52) { ctx.beginPath(); ctx.moveTo(10, gy); ctx.lineTo(W - 10, gy); ctx.stroke(); }
 
-        v97RR(ctx, 26, 14, W - 52, H - 28, 18); ctx.strokeStyle = "#D4AF37"; ctx.lineWidth = 2.5; ctx.stroke();
-        v97RR(ctx, 34, 22, W - 68, H - 44, 13); ctx.strokeStyle = "rgba(255,224,71,0.28)"; ctx.lineWidth = 1; ctx.stroke();
+        v97RR(ctx, 5, 5, W - 10, H - 10, 16); ctx.strokeStyle = "#D4AF37"; ctx.lineWidth = 2.6; ctx.stroke();
+        v97RR(ctx, 11, 11, W - 22, H - 22, 12); ctx.strokeStyle = "rgba(255,224,71,0.28)"; ctx.lineWidth = 1; ctx.stroke();
 
-        var L = 48, R = W - 48, IW = R - L;
+        var L = 22, R = W - 22, IW = R - L;
         if (crest) {
-          ctx.save(); ctx.beginPath(); ctx.arc(L + 26, 57, 25, 0, Math.PI * 2); ctx.closePath(); ctx.clip();
-          ctx.drawImage(crest, L + 1, 32, 50, 50); ctx.restore();
-          ctx.beginPath(); ctx.arc(L + 26, 57, 26, 0, Math.PI * 2); ctx.strokeStyle = "#FFE047"; ctx.lineWidth = 2; ctx.stroke();
+          ctx.save(); ctx.beginPath(); ctx.arc(L + 24, 44, 23, 0, Math.PI * 2); ctx.closePath(); ctx.clip();
+          ctx.drawImage(crest, L + 1, 21, 46, 46); ctx.restore();
+          ctx.beginPath(); ctx.arc(L + 24, 44, 24, 0, Math.PI * 2); ctx.strokeStyle = "#FFE047"; ctx.lineWidth = 2; ctx.stroke();
         }
-        var bx = crest ? (L + 64) : L;
-        ctx.fillStyle = "#FFE047"; ctx.font = "900 22px sans-serif"; ctx.fillText("DSM PRIME EXCHANGE INDIA", bx, 54);
-        ctx.fillStyle = "#94A3B8"; ctx.font = "700 12px sans-serif"; ctx.fillText("DS MARKO RBMTH5S COMPANY  |  24x7 VERIFIED REPORT", bx, 74);
+        var bx = crest ? (L + 58) : L;
+        ctx.fillStyle = "#FFE047"; ctx.font = "900 " + fs(22) + "px sans-serif"; ctx.fillText("DSM PRIME EXCHANGE INDIA", bx, 41);
+        ctx.fillStyle = "#94A3B8"; ctx.font = "700 " + fs(11.5) + "px sans-serif"; ctx.fillText("DS MARKO RBMTH5S COMPANY  |  24x7 VERIFIED REPORT", bx, 59);
 
         var bTxt = String(card.badge || "LIVE ALERT");
-        ctx.font = "900 14px sans-serif";
-        var bw = Math.min(220, Math.max(120, ctx.measureText(bTxt).width + 26));
-        v97RR(ctx, R - bw, 38, bw, 34, 17); ctx.fillStyle = accentBg; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
-        ctx.fillStyle = accent; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, bTxt, bw - 16), R - bw * 0.5, 60); ctx.textAlign = "left";
+        ctx.font = "900 " + fs(14) + "px sans-serif";
+        var bw = Math.min(230, Math.max(128, ctx.measureText(bTxt).width + 28));
+        v97RR(ctx, R - bw, 26, bw, 33, 16); ctx.fillStyle = accentBg; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = accent; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, bTxt, bw - 16), R - bw * 0.5, 47); ctx.textAlign = "left";
 
-        ctx.strokeStyle = "rgba(212,175,55,0.45)"; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(L, 90); ctx.lineTo(R, 90); ctx.stroke();
+        ctx.strokeStyle = "rgba(212,175,55,0.48)"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(L, 74); ctx.lineTo(R, 74); ctx.stroke();
 
-        var gap = 12, leftW = Math.round(IW * 0.44), rightW = IW - leftW - gap, r2Y = 100, r2H = 82;
-        v97RR(ctx, L, r2Y, leftW, r2H, 11); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
-        ctx.fillStyle = "#94A3B8"; ctx.font = "700 12px sans-serif"; ctx.fillText(style === "trade_flip" ? "1. शुद्ध लाभ / हानि (शुल्क सहित)" : "1. मुख्य सिग्नल व लाइव भाव", L + 12, r2Y + 22);
-        ctx.fillStyle = accent; ctx.font = "900 22px sans-serif"; ctx.fillText(v97Fit(ctx, card.pnl || "--", leftW - 24), L + 12, r2Y + 55);
-        ctx.fillStyle = "#CBD5E1"; ctx.font = "700 11.5px sans-serif"; ctx.fillText(v97Fit(ctx, String(card.sym || "ETHUSD") + " · डेल्टा एक्सचेंज इंडिया", leftW - 24), L + 12, r2Y + 74);
+        var gap = 10, leftW = Math.round(IW * 0.43), rightW = IW - leftW - gap, r2Y = 82, r2H = 78;
+        v97RR(ctx, L, r2Y, leftW, r2H, 10); ctx.fillStyle = "rgba(4,10,22,0.94)"; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#94A3B8"; ctx.font = "700 " + fs(11.5) + "px sans-serif"; ctx.fillText(style === "trade_flip" ? "1. शुद्ध लाभ / हानि (शुल्क सहित)" : "1. मुख्य सिग्नल व लाइव भाव", L + 12, r2Y + 20);
+        ctx.fillStyle = accent; ctx.font = "900 " + fs(22) + "px sans-serif"; ctx.fillText(v97Fit(ctx, card.pnl || "--", leftW - 22), L + 12, r2Y + 51);
+        ctx.fillStyle = "#CBD5E1"; ctx.font = "700 " + fs(11) + "px sans-serif"; ctx.fillText(v97Fit(ctx, String(card.sym || "ETHUSD") + " · डेल्टा एक्सचेंज इंडिया", leftW - 22), L + 12, r2Y + 70);
 
         var rx = L + leftW + gap;
-        v97RR(ctx, rx, r2Y, rightW, r2H, 11); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.3; ctx.stroke();
-        ctx.fillStyle = "#7CE8FF"; ctx.font = "700 12px sans-serif"; ctx.fillText("2. एंट्री व एग्ज़िट विवरण", rx + 12, r2Y + 22);
-        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 14.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.exit_line || "--", rightW - 24), rx + 12, r2Y + 46);
-        ctx.fillStyle = "#00FFAA"; ctx.font = "800 14.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.entry_line || "--", rightW - 24), rx + 12, r2Y + 70);
+        v97RR(ctx, rx, r2Y, rightW, r2H, 10); ctx.fillStyle = "rgba(4,10,22,0.94)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.3; ctx.stroke();
+        ctx.fillStyle = "#7CE8FF"; ctx.font = "700 " + fs(11.5) + "px sans-serif"; ctx.fillText("2. एंट्री व एग्ज़िट विवरण", rx + 12, r2Y + 20);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 " + fs(14) + "px sans-serif"; ctx.fillText(v97Fit(ctx, card.exit_line || "सिस्टम सक्रिय", rightW - 22), rx + 12, r2Y + 44);
+        ctx.fillStyle = "#00FFAA"; ctx.font = "800 " + fs(14) + "px sans-serif"; ctx.fillText(v97Fit(ctx, card.entry_line || "नया ट्रेड तैयार", rightW - 22), rx + 12, r2Y + 67);
 
-        var r3Y = 192, r3H = 70, feeW = Math.round(IW * 0.40), canW = IW - feeW - gap;
-        v97RR(ctx, L, r3Y, feeW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
-        ctx.fillStyle = "#FFE047"; ctx.font = "700 12px sans-serif"; ctx.fillText("3. कुल शुल्क (ब्रोकरेज + 18% GST)", L + 12, r3Y + 22);
-        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 15px sans-serif"; ctx.fillText(v97Fit(ctx, card.fee_line || "0.05% + 18% GST", feeW - 24), L + 12, r3Y + 50);
+        var r3Y = 168, r3H = 74, feeW = Math.round(IW * 0.39), canW = IW - feeW - gap;
+        v97RR(ctx, L, r3Y, feeW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.94)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "700 " + fs(11.5) + "px sans-serif"; ctx.fillText("3. कुल शुल्क (ब्रोकरेज + 18% GST)", L + 12, r3Y + 20);
+        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 " + fs(14.5) + "px sans-serif"; ctx.fillText(v97Fit(ctx, card.fee_line || "0.05% + 18% GST", feeW - 22), L + 12, r3Y + 47);
+        ctx.fillStyle = "#94A3B8"; ctx.font = "700 " + fs(10.5) + "px sans-serif"; ctx.fillText("सटीक डेल्टा इंडिया दर", L + 12, r3Y + 65);
 
         var cx = L + feeW + gap;
-        v97RR(ctx, cx, r3Y, canW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
-        ctx.fillStyle = "#00E5FF"; ctx.font = "700 12px sans-serif"; ctx.fillText("4. बंद कैंडल पहचान व भाव", cx + 12, r3Y + 22);
-        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 13.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.candle_line || "पक्की बंद कैंडल", canW - 24), cx + 12, r3Y + 50);
+        v97RR(ctx, cx, r3Y, canW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.94)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
+        var cPat = String(card.candle_pat || "");
+        var cOhlc = String(card.candle_ohlc || "");
+        if (!cPat && card.candle_line) {
+          var spC = String(card.candle_line).split(" (O:");
+          cPat = spC[0] || String(card.candle_line);
+          cOhlc = spC[1] ? ("O:" + spC[1].replace(/\)$/, "")) : "";
+        }
+        ctx.fillStyle = "#00E5FF"; ctx.font = "700 " + fs(11.5) + "px sans-serif"; ctx.fillText("4. बंद कैंडल पहचान व संपूर्ण भाव (O/H/L/C)", cx + 12, r3Y + 20);
+        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 " + fs(13.5) + "px sans-serif"; ctx.fillText(v97Fit(ctx, cPat || "पक्की बंद कैंडल", canW - 22), cx + 12, r3Y + 43);
+        ctx.fillStyle = "#FFE047"; ctx.font = "700 " + fs(12.2) + "px monospace"; ctx.fillText(v97Fit(ctx, cOhlc || ("क्लोज़: " + (card.sym || "ETHUSD")), canW - 22), cx + 12, r3Y + 64);
 
-        var r4Y = 272, r4H = 56;
-        v97RR(ctx, L, r4Y, IW, r4H, 10); ctx.fillStyle = "rgba(18,16,8,0.88)"; ctx.fill(); ctx.strokeStyle = "rgba(255,224,71,0.45)"; ctx.lineWidth = 1.2; ctx.stroke();
-        ctx.fillStyle = "#FFE047"; ctx.font = "700 11.5px sans-serif"; ctx.fillText("5. ट्रेड कारण / कस्टम संदेश", L + 12, r4Y + 19);
-        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 14px sans-serif"; ctx.fillText(v97Fit(ctx, card.reason_line || (al && al.body) || "", IW - 24), L + 12, r4Y + 43);
+        var r4Y = 250, r4H = 44;
+        v97RR(ctx, L, r4Y, IW, r4H, 9); ctx.fillStyle = "rgba(6,24,36,0.92)"; ctx.fill(); ctx.strokeStyle = "rgba(0,229,255,0.45)"; ctx.lineWidth = 1.2; ctx.stroke();
+        var durTxt = String(card.dur_line || "").trim()
+          || (card.entry_time ? ("ट्रेड लगा: " + card.entry_time + " | बंद: " + (card.exit_time || card.time_hi || "") + " | चला: " + (card.duration_hi || "पूर्ण")) : ("सिग्नल समय: " + (card.time_hi || (al && al.ist_time) || "") + " | 24x7 स्वचालित मॉनिटर"));
+        ctx.fillStyle = "#7CE8FF"; ctx.font = "700 " + fs(10.5) + "px sans-serif"; ctx.fillText("5. ट्रेड समय व कुल अवधि (दिन · घंटे · मिनट · सेकंड)", L + 12, r4Y + 16);
+        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 " + fs(13.2) + "px sans-serif"; ctx.fillText(v97Fit(ctx, durTxt, IW - 24), L + 12, r4Y + 35);
 
-        var r5Y = 338, r5H = 30;
-        v97RR(ctx, L, r5Y, IW, r5H, 8); ctx.fillStyle = "rgba(6,14,28,0.95)"; ctx.fill(); ctx.strokeStyle = "#1E293B"; ctx.lineWidth = 1; ctx.stroke();
-        ctx.fillStyle = "#FFE047"; ctx.font = "800 13px sans-serif"; ctx.fillText(v97Fit(ctx, "दिन व तारीख: " + (card.date_hi || (al && al.ist_time) || ""), IW * 0.48), L + 12, r5Y + 20);
-        ctx.fillStyle = "#7CE8FF"; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, card.time_hi ? ("समय: " + card.time_hi) : "", IW * 0.28), L + IW * 0.64, r5Y + 20);
-        ctx.fillStyle = "#00FFAA"; ctx.textAlign = "right"; ctx.fillText(v97Fit(ctx, "रफ़्तार: " + (card.speed || "24x7"), IW * 0.24), R - 12, r5Y + 20); ctx.textAlign = "left";
+        var r5Y = 302, r5H = 44;
+        v97RR(ctx, L, r5Y, IW, r5H, 9); ctx.fillStyle = "rgba(20,17,8,0.90)"; ctx.fill(); ctx.strokeStyle = "rgba(255,224,71,0.45)"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "700 " + fs(10.5) + "px sans-serif"; ctx.fillText("6. ट्रेड कारण / कस्टम संदेश", L + 12, r5Y + 16);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 " + fs(13) + "px sans-serif"; ctx.fillText(v97Fit(ctx, card.reason_line || (al && al.body) || "", IW - 24), L + 12, r5Y + 35);
+
+        var r6Y = 354, r6H = 28;
+        v97RR(ctx, L, r6Y, IW, r6H, 7); ctx.fillStyle = "rgba(5,12,24,0.96)"; ctx.fill(); ctx.strokeStyle = "#1E293B"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "800 " + fs(12.5) + "px sans-serif"; ctx.fillText(v97Fit(ctx, "दिन व तारीख: " + (card.date_hi || (al && al.ist_time) || ""), IW * 0.48), L + 12, r6Y + 19);
+        ctx.fillStyle = "#7CE8FF"; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, card.time_hi ? ("समय: " + card.time_hi) : "", IW * 0.28), L + IW * 0.64, r6Y + 19);
+        ctx.fillStyle = "#00FFAA"; ctx.textAlign = "right"; ctx.fillText(v97Fit(ctx, "रफ़्तार: " + (card.speed || "24x7"), IW * 0.24), R - 12, r6Y + 19); ctx.textAlign = "left";
 
         return cv.toDataURL("image/png");
       } catch (e) { return null; }
@@ -388,12 +455,13 @@
   function v89DispatchLocalAlert(al) {
     if (!al || !v89ShouldNotifyKind(al.kind)) return;
     v89ShowInAppBanner(al);
-    v89PlayChime(al.kind);
+    var _isMasterMuted = (typeof window.v98IsVoiceMuted === "function" && window.v98IsVoiceMuted());
+    if (!_isMasterMuted) v89PlayChime(al.kind);
     if (v89State.cfg.vibrate && navigator.vibrate) {
       try { navigator.vibrate([160, 60, 160]); } catch (e) {}
     }
     v89ShowNativeOsNotif(al);
-    if (v89State.cfg.voice && !document.hidden) {
+    if (v89State.cfg.voice && !document.hidden && !_isMasterMuted) {
       if (typeof window.v92SpeakLiveAlert === "function") {
         try { window.v92SpeakLiveAlert(al); } catch (e) {}
       } else if (typeof window.dsmSpeakText === "function") {
@@ -595,7 +663,7 @@
   function v96RenderStudioTab() {
     var sk = v89State.editStyle || "trade_flip";
     var cur = (v89State.templates && v89State.templates[sk]) || { title: "", body: "" };
-    var chips = ["{लाभ}", "{एंट्री}", "{एग्ज़िट}", "{शुल्क}", "{दिन_महीना}", "{समय}", "{कैंडल}", "{भाव}", "{कॉइन}", "{टाइमफ्रेम}", "{सिग्नल}", "{कारण}", "{रफ़्तार}", "{संदेश}"];
+    var chips = ["{लाभ}", "{एंट्री}", "{एग्ज़िट}", "{एंट्री_समय}", "{एग्ज़िट_समय}", "{कुल_अवधि}", "{शुल्क}", "{दिन_महीना}", "{समय}", "{कैंडल}", "{भाव}", "{कॉइन}", "{टाइमफ्रेम}", "{सिग्नल}", "{कारण}", "{रफ़्तार}", "{संदेश}"];
     var chipHtml = chips.map(function(ch) {
       return '<button type="button" class="v96-chip" data-tok="' + v89Esc(ch) + '" onclick="v96InsertChipEl(this,event)">' + v89Esc(ch) + '</button>';
     }).join("");
@@ -664,7 +732,7 @@
       diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
     }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 97</span></div>'
+      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 98</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'
@@ -699,7 +767,7 @@
       + '<div class="v89-row"><div><span>🔔 घंटी आवाज़ व कंपन</span><span class="v89-sub">सुखद प्रोफेशनल टोन व वाइब्रेशन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔊 ON" : "OFF") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
       + '<div class="v89-row"><div><span>🔊 हिंदी आवाज़ में बोलकर बताएँ</span><span class="v89-sub">ऐप खुले रहने पर ट्रेड व सिग्नल हिंदी में सुनें</span></div><button type="button" class="v89-tog ' + (c.voice ? "on" : "") + '" onclick="v89ToggleCfg(\'voice\',event)">' + (c.voice ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>📡 बिना वीपीएस स्थानीय चार्ट अलर्ट (₹0 मुफ़्त)</span><span class="v89-sub">वीपीएस बंद होने पर भी खुले ऐप में कैंडल क्लोज़ पर सुनहरे लोगो संग अलर्ट</span></div><button type="button" class="v89-tog ' + (c.localOfflineAlert !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'localOfflineAlert\',event)">' + (c.localOfflineAlert !== false ? "ON" : "OFF") + '</button></div>'
-      + '<div class="v89-row"><div><span>🎨 800×400 लाइव डेटा बैनर कार्ड</span><span class="v89-sub">ON = नीचे खींचने पर लाइव 7-बिंदु बैनर कार्ड | OFF = साफ़ 6-पंक्ति टेक्स्ट</span></div><button type="button" class="v89-tog ' + (c.bannerCard !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'bannerCard\',event)">' + (c.bannerCard !== false ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v89-row"><div><span>🎨 ऑटो-डिवाइस फुल-ब्लीड बैनर कार्ड</span><span class="v89-sub">सभी फोन/टैबलेट के DPI व स्क्रीन अनुसार स्वतः समायोजित (' + v89Esc((window.v98GetDeviceBannerMetrics ? window.v98GetDeviceBannerMetrics().label : "800×400")) + ')</span></div><button type="button" class="v89-tog ' + (c.bannerCard !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'bannerCard\',event)">' + (c.bannerCard !== false ? "ON" : "OFF") + '</button></div>'
       + '<div id="v97BannerPreviewWrap" style="display:' + (c.bannerCard !== false ? 'block' : 'none') + ';margin-top:2px;"><img id="v97BannerPreviewImg" alt="Live Banner Preview" style="width:100%;aspect-ratio:2/1;border-radius:8px;border:1px solid rgba(255,224,71,0.45);display:block;background:#02050C;" /></div>'
       + '</div>';
 
@@ -736,7 +804,9 @@
             style: "trade_flip", pnl_ok: true, badge: "10m BUY फ्लिप", sym: "ETHUSD",
             pnl: "+₹18.40 (+$0.22 शुद्ध)", exit_line: "SHORT बंद $1428.10 (एंट्री $1431.40)",
             entry_line: "नया LONG $1428.10 · 1L · 25x", fee_line: "₹1.43 ($0.0168 · ब्रोकरेज + 18% GST)",
-            candle_line: "हरी तेज़ी · बुलिश एंगल्फिंग (O:1424.5 H:1429.0 L:1423.8 C:1428.1)",
+            candle_pat: "हरी तेज़ी · बुलिश एंगल्फिंग",
+            candle_ohlc: "O:1424.50  H:1429.00  L:1423.80  C:1428.10",
+            dur_line: "लगा: 10:10:02 IST | बंद: 11:50:20 IST | चला: 1 घंटा 40 मिनट 18 सेकंड",
             reason_line: "10m सुपरट्रेंड (1,1.0) BUY सिग्नल + पक्की कैंडल क्लोज़िंग | पहले SHORT एग्ज़िट फिर नया LONG",
             date_hi: "शुक्रवार, 18 दिसंबर 2026", time_hi: new Date().toLocaleTimeString("hi-IN") + " IST", speed: "640ms"
           }
