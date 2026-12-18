@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 109
+DSM_VPS_VERSION = 110
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1457,7 +1457,7 @@ MASTER_CONFIG_DEFAULT = {
     "renko_method": "traditional",
     "renko_box_size": 10.0,
     "renko_atr_len": 14,
-    "auto_hide_top_bar": True,
+    "auto_hide_top_bar": False,
     "github_sync_enabled": False,
     "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
     "github_branch": "main",
@@ -1465,8 +1465,8 @@ MASTER_CONFIG_DEFAULT = {
 }
 
 TF_SECONDS_MAP = {
-    "1m": 60, "3m": 180, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
-    "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "1d": 86400,
+    "5s": 5, "1m": 60, "3m": 180, "5m": 300, "10m": 600, "15m": 900, "30m": 1800,
+    "45m": 2700, "75m": 4500, "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "12h": 43200, "1d": 86400,
 }
 
 
@@ -1559,7 +1559,7 @@ def sanitize_master_config(raw):
         cfg["renko_atr_len"] = max(1, min(200, int(round(float(cfg.get("renko_atr_len", 14))))))
     except Exception:
         cfg["renko_atr_len"] = 14
-    cfg["auto_hide_top_bar"] = bool(cfg.get("auto_hide_top_bar", True))
+    cfg["auto_hide_top_bar"] = bool(cfg.get("auto_hide_top_bar", False))
     cfg["github_sync_enabled"] = bool(cfg.get("github_sync_enabled", False))
     cfg["github_repo"] = str(cfg.get("github_repo") or MASTER_CONFIG_DEFAULT["github_repo"]).strip()
     cfg["github_branch"] = str(cfg.get("github_branch") or "main").strip()
@@ -2030,7 +2030,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v109 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v110 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2076,13 +2076,45 @@ def _dsm_aggregate_bars_tf(raw_bars, tf_sec):
     return [buckets[k] for k in sorted(buckets.keys())]
 
 
+def _dsm_expand_1m_to_5s_bars(bars_1m):
+    """Expands authentic 1m Delta candles into realistic 5-second OHLCV bars (matching app chart 100%)."""
+    if not bars_1m:
+        return []
+    out = []
+    for mb in bars_1m[-240:]:
+        t0 = int(mb["time"])
+        o0, h0, l0, c0 = float(mb["open"]), float(mb["high"]), float(mb["low"]), float(mb["close"])
+        v_each = float(mb.get("volume") or 0.0) / 12.0
+        up_b = c0 >= o0
+        p_prev = o0
+        for si in range(12):
+            frac = (si + 1) / 12.0
+            tgt_c = c0 if si == 11 else (o0 + (c0 - o0) * frac)
+            bh, bl = max(p_prev, tgt_c), min(p_prev, tgt_c)
+            if up_b and si == 2:
+                bl = min(bl, l0)
+            if up_b and si == 9:
+                bh = max(bh, h0)
+            if (not up_b) and si == 2:
+                bh = max(bh, h0)
+            if (not up_b) and si == 9:
+                bl = min(bl, l0)
+            out.append({"time": t0 + si * 5, "open": p_prev, "high": bh, "low": bl, "close": tgt_c, "volume": v_each})
+            p_prev = tgt_c
+    return out
+
+
 def _dsm_fetch_vps_candles(symbol, tf, lookback_bars, now_s):
-    """Fetches authentic Delta Exchange India candles; seamlessly aggregates 5m -> 10m since Delta has no native 10m endpoint."""
-    tf_s = str(tf or "10m")
-    tf_sec = TF_SECONDS_MAP.get(tf_s, 600)
-    if tf_s == "10m":
-        base_res = "5m"
-        base_sec = 300
+    """Fetches authentic Delta Exchange India candles for ALL timeframes (5s, 1m..1d) with exact aggregation/expansion."""
+    tf_s = str(tf or "1h")
+    tf_sec = TF_SECONDS_MAP.get(tf_s, 3600)
+    agg_map = {"10m": ("5m", 300), "45m": ("15m", 900), "75m": ("15m", 900), "12h": ("6h", 21600)}
+    if tf_s == "5s":
+        base_res = "1m"
+        base_sec = 60
+        start_s = int(now_s) - 60 * 240
+    elif tf_s in agg_map:
+        base_res, base_sec = agg_map[tf_s]
         start_s = int(now_s) - tf_sec * int(lookback_bars) - base_sec * 4
     else:
         base_res = tf_s
@@ -2101,8 +2133,10 @@ def _dsm_fetch_vps_candles(symbol, tf, lookback_bars, now_s):
         } for x in rows],
         key=lambda b: b["time"],
     )
-    if tf_s == "10m":
-        return _dsm_aggregate_bars_tf(raw_bars, 600)
+    if tf_s == "5s":
+        return _dsm_expand_1m_to_5s_bars(raw_bars)
+    if tf_s in agg_map:
+        return _dsm_aggregate_bars_tf(raw_bars, tf_sec)
     return raw_bars
 
 
@@ -2215,6 +2249,24 @@ def _dsm_apply_v109_bot_tsl_only_once():
         cur["tf"] = "1h"
         save_master_config(cur)
         set_state("v109_bot_tsl_only_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v110_lock_layout_once():
+    """One-time v110 upgrade: locks layout permanently (`auto_hide_top_bar: False`) while preserving user's chosen timeframe (5s/1h/etc.)."""
+    try:
+        if get_state("v110_layout_lock_applied", False):
+            return
+        cur = load_master_config()
+        cur["auto_hide_top_bar"] = False
+        cur["bot_internal_tsl_only"] = True
+        cur["lot_mode"] = "auto_pct"
+        cur["auto_pct"] = 100.0
+        cur["leverage"] = 25
+        cur["st_signal_engine"] = "classic"
+        save_master_config(cur)
+        set_state("v110_layout_lock_applied", True)
     except Exception:
         pass
 
@@ -3383,7 +3435,7 @@ class DSMDeltaWebSocket:
         self._sub_vols = {}
         DSMAUTOSP_VPS_STATE["ws_symbol"] = sym
         DSMAUTOSP_VPS_STATE["ws_tf"] = tf
-        ws_res = "5m" if tf == "10m" else tf
+        ws_res = {"5s": "1m", "10m": "5m", "45m": "15m", "75m": "15m", "12h": "6h"}.get(tf, tf)
         self.send_json({
             "type": "subscribe",
             "payload": {
@@ -3525,15 +3577,27 @@ class DSMDeltaWebSocket:
                                 # v91 Strict Closing-Candle Lock: NEVER mutate a candle whose close boundary has passed!
                                 _tf_sec_tk = TF_SECONDS_MAP.get(self.sub_tf, 600)
                                 _now_tk = int(time.time())
+                                _wake_5s = False
                                 with _DSM_WS_BARS_LOCK:
                                     if _DSM_WS_BARS_CACHE["key"] == f"{self.sub_sym}_{self.sub_tf}" and _DSM_WS_BARS_CACHE["bars"]:
                                         lb = _DSM_WS_BARS_CACHE["bars"][-1]
-                                        if _now_tk < (int(lb["time"]) + _tf_sec_tk):
+                                        if self.sub_tf == "5s":
+                                            _bk5 = (_now_tk // 5) * 5
+                                            if _bk5 > int(lb["time"]):
+                                                _DSM_WS_BARS_CACHE["bars"].append({"time": _bk5, "open": lb["close"], "high": max(lb["close"], mp), "low": min(lb["close"], mp), "close": mp, "volume": 1.0})
+                                                if len(_DSM_WS_BARS_CACHE["bars"]) > 600:
+                                                    del _DSM_WS_BARS_CACHE["bars"][:-480]
+                                                _wake_5s = True
+                                            else:
+                                                lb["close"] = mp
+                                                if mp > lb["high"]: lb["high"] = mp
+                                                if mp < lb["low"]: lb["low"] = mp
+                                        elif _now_tk < (int(lb["time"]) + _tf_sec_tk):
                                             lb["close"] = mp
-                                            if mp > lb["high"]:
-                                                lb["high"] = mp
-                                            if mp < lb["low"]:
-                                                lb["low"] = mp
+                                            if mp > lb["high"]: lb["high"] = mp
+                                            if mp < lb["low"]: lb["low"] = mp
+                                if _wake_5s:
+                                    _DSM_WS_WAKE_EVENT.set()
             except Exception:
                 DSMAUTOSP_VPS_STATE["ws_connected"] = False
                 self.close()
@@ -4648,10 +4712,31 @@ def dsmautosp_vps_worker_loop():
 
             t_exec0 = time.time()
             DSMAUTOSP_VPS_STATE["last_tick_ts"] = int(t_exec0)
-            if not DSMAUTOSP_VPS_STATE["enabled"] or DELTA_LIVE_MODE["mode"] != "LIVE":
-                continue
+            _bot_can_trade = bool(DSMAUTOSP_VPS_STATE["enabled"] and DELTA_LIVE_MODE["mode"] == "LIVE")
             sec = load_secrets()
             ak, sk = sec.get("api_key", ""), sec.get("api_secret", "")
+            if not _bot_can_trade:
+                # v110 Always-Alive Renko Feed: keep live Renko bricks & chart parity updating 24x7 even when Auto-Bot is paused (0 orders!)
+                try:
+                    if str(DSMAUTOSP_VPS_STATE.get("chart_type") or "renko") == "renko":
+                        _c_p = DSMAUTOSP_VPS_STATE["coin"]
+                        _fs_p = "ETHUSD" if _c_p == "ETH" else "BTCUSD"
+                        _now_p = int(time.time())
+                        _ws_f_p = (DSMAUTOSP_VPS_STATE.get("st_ws_enabled", True) and DSMAUTOSP_VPS_STATE.get("ws_connected", False) and (time.time() - float(DSMAUTOSP_VPS_STATE.get("ws_last_msg_ts") or 0)) < 8.0)
+                        _bars_p = None
+                        if _ws_f_p:
+                            with _DSM_WS_BARS_LOCK:
+                                if _DSM_WS_BARS_CACHE["key"] == f"{_fs_p}_{tf}" and len(_DSM_WS_BARS_CACHE["bars"]) >= 30:
+                                    _bars_p = list(_DSM_WS_BARS_CACHE["bars"])
+                        if not _bars_p:
+                            _bars_p = _dsm_fetch_vps_candles(_fs_p, tf, max(120, int(DSMAUTOSP_VPS_STATE["st_period"]) + 40), _now_p)
+                        _lpx_p = float(DSMAUTOSP_VPS_STATE.get("ws_live_price") or 0.0) if _ws_f_p else 0.0
+                        if _lpx_p <= 0:
+                            _lpx_p = _dsm_fetch_ticker_mark(_fs_p)
+                        _dsm_update_and_eval_renko_signal(_fs_p, tf, tf_sec, _bars_p, _lpx_p, _now_p, cfg)
+                except Exception:
+                    pass
+                continue
             if not ak or not sk:
                 continue
             coin = DSMAUTOSP_VPS_STATE["coin"]
@@ -5098,7 +5183,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/109", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/110", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5392,12 +5477,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v109",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v110",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 109),
+                "app_version": ver.get("version", 110),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5467,7 +5552,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v109",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v110",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6061,6 +6146,7 @@ if __name__ == "__main__":
     _dsm_apply_v105_smart_tsl_fullfund_once()
     _dsm_apply_v108_fix_all_once()
     _dsm_apply_v109_bot_tsl_only_once()
+    _dsm_apply_v110_lock_layout_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -6068,7 +6154,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v109 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v110 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

@@ -163,7 +163,7 @@
             '<button class="sp-pill-btn green-act" style="height:30px;" onclick="v65BankWithdraw(event)">निकासी (₹0 शुल्क)</button>' +
             '<button class="sp-pill-btn active" style="height:30px;" onclick="v65BankDeposit(500,event)">+₹500 जमा (₹0)</button>' +
           '</div>' +
-          '<button class="at-opt-btn gold-act" style="width:100%;" onclick="dsmautospPreviewBankNotif(event)">🔔 रियल डेल्टा 50% बैंक अलर्ट पूर्वावलोकन देखें</button>' +
+          '<button class="at-opt-btn" style="width:100%;margin-bottom:5px;border-color:#00FFAA;color:#00FFAA;" onclick="v110ResetAllDemoAccountsTo500(false,event)">🔄 सभी डेमो खाते ₹500 रीसेट करें (रियल खाता सुरक्षित)</button><button class="at-opt-btn gold-act" style="width:100%;" onclick="dsmautospPreviewBankNotif(event)">🔔 रियल डेल्टा 50% बैंक अलर्ट पूर्वावलोकन देखें</button>' +
         '</div>' +
         '<div class="at-card">' +
           '<div class="at-card-lbl"><span>📜 DSMAUTOSP बैंक पासबुक (निकासी/जमा शुल्क ₹0)</span><span>' + uB.ledger.length + ' प्रविष्टि</span></div>' +
@@ -1433,3 +1433,88 @@
     };
 
 
+
+    /* ================= v110 CLEAN ₹500 RESET FOR ALL DEMO ACCOUNTS (REAL DELTA ACCOUNT 100% UNTOUCHED!) ================= */
+    window.v110ResetAllDemoAccountsTo500 = function(silent, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      try {
+        /* 1. Manual Demo Wallet -> ₹500 */
+        if (typeof walletState !== 'undefined' && walletState) {
+          walletState.manualBalanceInr = 500;
+          walletState.fnoBalanceInr = 500;
+          walletState.spotBalanceInr = 0;
+          walletState.manualAutoReloadCount = 0;
+          walletState.autoReloadCount = 0;
+          walletState.history = [{
+            id: 'V110_RST_' + Date.now(), type: 'deposit',
+            title: '🔄 स्वच्छ ₹500 डेमो प्रारंभिक खाता', amountInr: 500, ts: Date.now(),
+            meta: 'रियल डेल्टा इंडिया खाता 100% सुरक्षित व अछूता है'
+          }];
+          if (typeof saveWalletState === 'function') saveWalletState();
+        }
+        /* 2. Demo Auto-Bot Account & Demo Bank -> ₹500 (clears corrupted ₹8.84 Cr fake balance!) */
+        if (typeof dsmautosp !== 'undefined' && dsmautosp) {
+          dsmautosp.futFundInr = 500;
+          dsmautosp.futBaseInr = 500;
+          dsmautosp.futPos = null;
+          dsmautosp.optPos = null;
+          dsmautosp.closedHistory = [];
+          dsmautosp.lockedDirAfterSpike = null;
+          dsmautosp.lastFutSigKey = '';
+          dsmautosp.lastOptSigKey = '';
+          if (typeof dsmautospSave === 'function') dsmautospSave();
+        }
+        if (typeof dsmautospBankState !== 'undefined' && dsmautospBankState && dsmautospBankState.demo) {
+          dsmautospBankState.demo.lockedInr = 500;
+          dsmautospBankState.demo.totalMilestones = 0;
+          dsmautospBankState.demo.ledger = [];
+          if (typeof dsmautospSaveBank === 'function') dsmautospSaveBank();
+        }
+        /* 3. Replay Account -> ₹500 */
+        if (typeof dsmautospRpl !== 'undefined' && dsmautospRpl) {
+          dsmautospRpl.fundInr = 500;
+          dsmautospRpl.baseInr = 500;
+          dsmautospRpl.pocketInr = 500;
+          dsmautospRpl.reloadsUsed = 0;
+          dsmautospRpl.bankReloads = 0;
+          dsmautospRpl.pocketReloads = 0;
+          dsmautospRpl.zeroHits = 0;
+          dsmautospRpl.pos = null;
+          dsmautospRpl.trades = [];
+          dsmautospRpl.lockedDirAfterSpike = null;
+        }
+        /* 4. Unified Demo Bank -> ₹500 */
+        if (typeof dsmautospUnifiedBank !== 'undefined' && dsmautospUnifiedBank) {
+          dsmautospUnifiedBank.balanceInr = 500;
+          dsmautospUnifiedBank.totalDepositedInr = 500;
+          dsmautospUnifiedBank.totalWithdrawnInr = 0;
+          dsmautospUnifiedBank.replayReloadsUsed = 0;
+          dsmautospUnifiedBank.manualUserReloadsUsed = 0;
+          dsmautospUnifiedBank.manualAutoReloadsUsed = 0;
+          dsmautospUnifiedBank.ledger = [{
+            ts: Date.now(), type: 'credit', amountInr: 500,
+            source: 'स्वच्छ ₹500 डेमो प्रारंभिक जमा (सभी डेमो खाते ₹500)',
+            timeTxt: new Date().toLocaleString('hi-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+          }];
+          if (typeof v65SaveUnifiedBank === 'function') v65SaveUnifiedBank();
+        }
+        if (typeof renderWalletModal === 'function' && typeof walletOpen !== 'undefined' && walletOpen) renderWalletModal();
+        if (typeof renderAutoTradePanel === 'function' && typeof autoTradeOpen !== 'undefined' && autoTradeOpen) renderAutoTradePanel();
+        if (typeof renderReplayBotPanel === 'function' && typeof rplBot !== 'undefined' && rplBot && rplBot.panelOpen) renderReplayBotPanel();
+        if (typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
+        var bBody = document.getElementById('dsmBankDrawerBody');
+        if (bBody && typeof window.v65RenderUnifiedDsmautospBank === 'function') window.v65RenderUnifiedDsmautospBank(bBody);
+        if (!silent && typeof showSmartToast === 'function') {
+          showSmartToast('✅ सभी डेमो खाते ₹500 पर स्वच्छ रीसेट हो गए (रियल डेल्टा खाता 100% सुरक्षित)');
+        }
+      } catch (_eRst) {}
+    };
+
+    setTimeout(function() {
+      try {
+        if (!window.__dsmLS.getItem('dsm_v110_demo_500_reset_v1')) {
+          window.v110ResetAllDemoAccountsTo500(true);
+          window.__dsmLS.setItem('dsm_v110_demo_500_reset_v1', '1');
+        }
+      } catch (_eR1) {}
+    }, 650);

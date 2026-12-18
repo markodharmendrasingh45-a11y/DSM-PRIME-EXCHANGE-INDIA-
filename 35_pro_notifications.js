@@ -732,7 +732,7 @@
       diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
     }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 109</span></div>'
+      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 110</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'

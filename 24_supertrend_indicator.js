@@ -42,8 +42,8 @@
         if (typeof savedSt46.bodyOnlyRenko === 'boolean') st100State.bodyOnlyRenko = savedSt46.bodyOnlyRenko;
         if (typeof savedSt46.strictColorLock === 'boolean') st100State.strictColorLock = savedSt46.strictColorLock;
         if (typeof savedSt46.closedOnlySignals === 'boolean') st100State.closedOnlySignals = savedSt46.closedOnlySignals;
-        if (isFinite(Number(savedSt46.period)) && Number(savedSt46.period) >= 2) st100State.period = Math.max(2, Math.min(200, Math.round(Number(savedSt46.period))));
-        if (isFinite(Number(savedSt46.multiplier)) && Number(savedSt46.multiplier) >= 0.5) st100State.multiplier = Math.max(0.5, Math.min(10, Number(savedSt46.multiplier)));
+        if (isFinite(Number(savedSt46.period)) && Number(savedSt46.period) >= 1) st100State.period = Math.max(1, Math.min(500, Math.round(Number(savedSt46.period))));
+        if (isFinite(Number(savedSt46.multiplier)) && Number(savedSt46.multiplier) >= 0) st100State.multiplier = Math.max(0, Math.min(50, Number(savedSt46.multiplier)));
         if (savedSt46.source === 'hl2' || savedSt46.source === 'close' || savedSt46.source === 'hlc3' || savedSt46.source === 'ohlc4') st100State.source = savedSt46.source;
         if (savedSt46.atrMethod === 'rma' || savedSt46.atrMethod === 'sma') st100State.atrMethod = savedSt46.atrMethod;
         if (savedSt46.upColor) st100State.upColor = savedSt46.upColor;
@@ -220,7 +220,7 @@
           }
           dirNow = wantSell ? -1 : 1;
           if (dirNow === -1) {
-            if (isRnk) {
+            if (isRnk && opts.useAdvEngulf) {
               var boxDn = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
               fUp = Math.max(effHi + 0.14 * boxDn, Math.min(bUpper, effHi + 0.65 * boxDn));
             }
@@ -244,7 +244,7 @@
           }
           dirNow = wantBuy ? 1 : -1;
           if (dirNow === 1) {
-            if (isRnk) {
+            if (isRnk && opts.useAdvEngulf) {
               var boxUp = Math.max(0.0001, Number(c.brickBox) || atrVal || (effHi - effLo));
               fLo = Math.min(effLo - 0.14 * boxUp, Math.max(bLower, effLo - 0.65 * boxUp));
             }
@@ -376,9 +376,12 @@
       if (!st100State.showSignals || !arr || arr.length < 2) return markers;
       var upC = st100State.upColor || '#00FF66';
       var dnC = st100State.downColor || '#FF0040';
+      var _lastMkSig = '';
       for (var i = 1; i < arr.length; i++) {
         var it = arr[i];
         if (!it.signal) continue;
+        if (it.signal === _lastMkSig) continue;
+        _lastMkSig = it.signal;
         var isBuy = it.signal === 'BUY';
         markers.push({
           time: it.time,

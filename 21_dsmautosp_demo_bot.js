@@ -459,6 +459,13 @@
     function dsmautospCloseFuturesPos(exitPx, reasonTxt) {
       var pos = dsmautosp.futPos;
       if (!pos) return;
+      /* v110 Cross-Coin Sanity Guard: NEVER subtract BTC price from ETH entry or vice-versa! */
+      var safeEx = Number(exitPx);
+      if (!isFinite(safeEx) || safeEx <= 0 || (pos.entry > 0 && Math.abs(safeEx - pos.entry) > pos.entry * 0.45)) {
+        var liveOwn = (typeof SYMBOLS !== 'undefined' && SYMBOLS[pos.symId] && isFinite(Number(SYMBOLS[pos.symId].price)) && Number(SYMBOLS[pos.symId].price) > 0) ? Number(SYMBOLS[pos.symId].price) : pos.entry;
+        safeEx = (pos.entry > 0 && Math.abs(liveOwn - pos.entry) <= pos.entry * 0.45) ? liveOwn : pos.entry;
+      }
+      exitPx = safeEx;
       var diff = (pos.side === 'long') ? (exitPx - pos.entry) : (pos.entry - exitPx);
       var grossUsd = diff * pos.lots * (pos.contractSize || 0.001);
       var feeUsd = (pos.entry + exitPx) * pos.lots * (pos.contractSize || 0.001) * 0.00059;
@@ -678,7 +685,13 @@
 
     window.dsmautospSetCoin = function(coin, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      dsmautosp.coin = (coin === 'ETH') ? 'ETH' : 'BTC';
+      var nextC = (coin === 'ETH') ? 'ETH' : 'BTC';
+      var nextSym = (nextC === 'ETH') ? 'ETHUSD' : 'BTCUSD';
+      if (dsmautosp.futPos && dsmautosp.futPos.symId && dsmautosp.futPos.symId !== nextSym) {
+        var ownPx = (typeof SYMBOLS !== 'undefined' && SYMBOLS[dsmautosp.futPos.symId] && SYMBOLS[dsmautosp.futPos.symId].price) ? SYMBOLS[dsmautosp.futPos.symId].price : dsmautosp.futPos.entry;
+        dsmautospCloseFuturesPos(ownPx, 'कॉइन बदलाव क्लोज़');
+      }
+      dsmautosp.coin = nextC;
       dsmautospSave();
       if (autoTradeOpen) renderAutoTradePanel();
     };
@@ -770,9 +783,9 @@
                 '<div><div style="color:#FFFFFF;font-weight:800;">' + row.status + '</div><div style="color:#94A3B8;font-size:8.4px;">' + row.timeTxt + '</div></div>' +
                 '<div style="text-align:right;"><div style="color:#FFE047;font-weight:900;">+₹' + Math.round(row.bankInr) + ' बैंक</div><div style="color:#00FFAA;font-size:8.4px;">+₹' + Math.round(row.compInr) + ' कंपाउंड</div></div>' +
               '</div>';
-      v85SafePaintDom(container, _v85H);
             }).join('') : '<div style="font-size:9.8px;color:#94A3B8;text-align:center;padding:8px 0;">अभी तक कोई 100% लाभ चक्र दर्ज नहीं हुआ है।</div>') +
           '</div>';
+        v85SafePaintDom(container, _v85H);
         return;
       }
 
@@ -801,18 +814,32 @@
 
       if (tab === 'weekly') {
         var hist = dsmautosp.closedHistory || [];
+        var realOrdsW = (typeof brokerState !== 'undefined' && brokerState && Array.isArray(brokerState.orderHistory)) ? brokerState.orderHistory : [];
         var _v85H =
-          '<div class="at-card">' +
-            '<div class="at-card-lbl"><span>📋 DSMAUTOSP बंद ट्रेड इतिहास</span><span>' + hist.length + ' ट्रेड</span></div>' +
-            (hist.length ? hist.slice(0, 20).map(function(h) {
+          '<div class="at-card" style="border-color:#00FFAA;">' +
+            '<div class="at-card-lbl"><span>📋 डेमो ऑटो-बॉट के सभी ट्रेड</span><span>' + hist.length + ' ट्रेड</span></div>' +
+            (hist.length ? hist.slice(0, 40).map(function(h) {
               var up = h.pnlInr >= 0;
-      v85SafePaintDom(container, _v85H);
-              return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1E293B;font-size:9.5px;">' +
-                '<div><strong style="color:#FFFFFF;">' + h.type + ' · ' + h.sym + ' (' + h.side + ')</strong><div style="color:#94A3B8;font-size:8.4px;">' + h.reason + ' · ' + h.lots + 'L</div></div>' +
-                '<strong style="color:' + (up ? '#00FFAA' : '#FF4D6A') + ';">' + (up ? '+' : '') + '₹' + Math.round(h.pnlInr) + '</strong>' +
+              var tStr = h.ts ? new Date(h.ts).toLocaleTimeString('hi-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+              return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1E293B;font-size:9.4px;">' +
+                '<div><strong style="color:#FFFFFF;">' + h.type + ' · ' + h.sym + ' (' + String(h.side || '').toUpperCase() + ') · ' + h.lots + 'L</strong>' +
+                '<div style="color:#94A3B8;font-size:8.3px;">एंट्री $' + Number(h.entry || 0).toFixed(2) + ' → एग्ज़िट $' + Number(h.exit || 0).toFixed(2) + ' · ' + (h.reason || '') + (tStr ? (' · ' + tStr) : '') + '</div></div>' +
+                '<strong style="color:' + (up ? '#00FFAA' : '#FF4D6A') + ';">' + (up ? '+' : '') + '₹' + Number(h.pnlInr || 0).toFixed(1) + '</strong>' +
               '</div>';
-            }).join('') : '<div style="font-size:9.8px;color:#94A3B8;text-align:center;padding:10px 0;">अभी तक कोई बंद ट्रेड नहीं है।</div>') +
+            }).join('') : '<div style="font-size:9.6px;color:#94A3B8;text-align:center;padding:10px 0;">अभी डेमो ऑटो-बॉट में कोई बंद ट्रेड नहीं है — अगला फ्लिप होते ही यहाँ दिखेगा।</div>') +
+          '</div>' +
+          '<div class="at-card" style="border-color:#FFE047;">' +
+            '<div class="at-card-lbl"><span>🔗 रियल डेल्टा ऑटो-बॉट ऑर्डर इतिहास</span><span>' + realOrdsW.length + ' ऑर्डर</span></div>' +
+            (realOrdsW.length ? realOrdsW.slice(0, 25).map(function(o) {
+              var isB = String(o.side || '').toLowerCase() === 'buy';
+              return '<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid #1E293B;font-size:9.3px;">' +
+                '<div><strong style="color:' + (isB ? '#00FFAA' : '#FF4D6A') + ';">' + (isB ? '▲ BUY' : '▼ SELL') + ' ' + (o.product_symbol || 'ETHUSD') + ' (' + (o.size || 1) + 'L)</strong>' +
+                '<div style="color:#94A3B8;font-size:8.2px;">भाव $' + Number(o.average_fill_price || o.limit_price || 0).toFixed(2) + ' · ' + (o.state || 'filled') + '</div></div>' +
+                '<span style="color:#7CE8FF;font-size:8.2px;">' + String(o.created_at || '').slice(11, 19) + '</span>' +
+              '</div>';
+            }).join('') : '<div style="font-size:9.4px;color:#94A3B8;text-align:center;padding:8px 0;">रियल डेल्टा ऑर्डर सिंक होने पर यहाँ दिखेंगे।</div>') +
           '</div>';
+        v85SafePaintDom(container, _v85H);
         return;
       }
 
@@ -885,6 +912,16 @@
           '<div style="font-size:8.6px;color:#CBD5E1;margin-top:4px;text-align:center;">⏳ ' + (window.dsmautospLiveMeter.dir === 1 ? 'अगले लाल SELL क्लोज़ फ्लिप की प्रतीक्षा — फ्लिप होते ही तुरंत एंट्री लगेगी' : (window.dsmautospLiveMeter.dir === -1 ? 'अगले हरे BUY क्लोज़ फ्लिप की प्रतीक्षा — फ्लिप होते ही तुरंत एंट्री लगेगी' : '5m फ्यूचर्स कैंडल लोड हो रही हैं...')) + '</div>' +
         '</div>' +
         '<div class="at-card"><div class="at-card-lbl"><span>💎 सक्रिय ऑप्शंस (5m फ्यूचर्स सिग्नल · &lt;$100 · 2% नियम)</span></div>' + optCard + '</div>' +
-        '<div class="at-card"><div class="at-card-lbl"><span>📈 सक्रिय फ्यूचर्स (₹2,000+ पर अनलॉक · 100% मार्जिन · 25x)</span></div>' + futCard + '</div>';
+        '<div class="at-card"><div class="at-card-lbl"><span>📈 सक्रिय फ्यूचर्स (100% मार्जिन · 25x)</span></div>' + futCard + '</div>' +
+        (function() {
+          var hArr = (dsmautosp.closedHistory || []).slice(0, 10);
+          var rowsH = hArr.length ? hArr.map(function(h) {
+            var uP = h.pnlInr >= 0;
+            return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid #1E293B;font-size:9.1px;">' +
+              '<div><strong style="color:#FFF;">' + h.sym + ' ' + String(h.side || '').toUpperCase() + ' (' + h.lots + 'L)</strong><div style="color:#94A3B8;font-size:8px;">$' + Number(h.entry || 0).toFixed(2) + ' → $' + Number(h.exit || 0).toFixed(2) + ' · ' + (h.reason || '') + '</div></div>' +
+              '<strong style="color:' + (uP ? '#00FFAA' : '#FF4D6A') + ';">' + (uP ? '+' : '') + '₹' + Number(h.pnlInr || 0).toFixed(1) + '</strong></div>';
+          }).join('') : '<div style="font-size:9px;color:#94A3B8;text-align:center;padding:6px 0;">अभी तक कोई बंद ट्रेड नहीं — ट्रेड लगते ही यहाँ और इतिहास टैब में दिखेगा।</div>';
+          return '<div class="at-card" style="border-color:#38BDF8;"><div class="at-card-lbl"><span>📋 ऑटो-बॉट हालिया ट्रेड (' + (dsmautosp.closedHistory || []).length + ')</span><button type="button" class="sp-pill-btn active" style="height:20px;padding:0 7px;font-size:8.2px;" onclick="setAutoTradeTab(\'weekly\',event)">सभी देखें</button></div>' + rowsH + '</div>';
+        })();
       v85SafePaintDom(container, _v85H);
     };

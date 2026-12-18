@@ -134,7 +134,7 @@
       elTfPopCur.textContent = (typeof multiLayout !== 'undefined' && multiLayout !== '1' && focDescTf) ? (focDescTf.label + ' · ' + activeTfDisp) : activeTfDisp;
       var grid = document.getElementById('tfGrid');
       grid.innerHTML = TIMEFRAMES.map(function(t) {
-        return '<button class="tf-opt ' + (t.id === currentTf ? 'active' : '') + '" onclick="selectTf(\'' + t.id + '\')">' + t.label + '</button>';
+        return '<button class="tf-opt ' + (t.id === activeTfDisp ? 'active' : '') + '" onclick="selectTf(\'' + t.id + '\')">' + t.label + '</button>';
       }).join('');
     }
 
@@ -199,12 +199,15 @@
       var effLev = s.isOpt ? 1 : Math.max(1, Math.min(25, Number(posCfg.leverage) || 10));
       var calc = (typeof calcLotsFor === 'function') ? calcLotsFor(buyPx, Math.min(cfgM, availInr > 0 ? availInr : cfgM), effLev, currentSym) : { lots: 1, perLotTotalInr: cfgM };
       var lots = Math.max(0, calc.lots || 0);
+      if (lots < 1 && availInr >= (calc.perLotTotalInr || 999999)) {
+        lots = Math.max(1, Math.floor(availInr / Math.max(1, calc.perLotTotalInr)));
+      }
       var reqInr = lots > 0 ? (lots * calc.perLotTotalInr) : (calc.perLotTotalInr || cfgM);
       var reqUsd = reqInr / USD_INR;
       var usedPct = totalInr > 0 ? Math.min(100, (reqInr / totalInr) * 100) : 0;
 
       if (elReqM) elReqM.textContent = '₹' + Math.round(reqInr).toLocaleString('en-IN') + ' ($' + reqUsd.toFixed(1) + ')';
-      if (elLots) elLots.textContent = lots + 'L';
+      if (elLots) elLots.textContent = lots > 0 ? (lots + 'L') : '1L (न्यूनतम)';
       if (elLev) elLev.textContent = effLev + 'x';
       if (elPct) {
         elPct.textContent = usedPct.toFixed(1) + '%';
@@ -223,9 +226,13 @@
         elBar.classList.toggle('lifted', rplOpen || aimOpen);
         if (topQuickState.open) updateTopQuickTradeBar();
       }
-      var elNav = document.getElementById('dsmWinNavBar');
-      if (elNav) elNav.classList.toggle('v74-nav-open', topQuickState.open);
-      if (document.body) document.body.classList.toggle('v87-nav-showing', !!topQuickState.open);
+      /* v110 Locked Layout: ONLY toggle top bar if user explicitly enabled auto-hide! Otherwise keep 100% locked! */
+      var _isAutoHide110 = !!(document.body && document.body.classList.contains('v74-autohide-top'));
+      if (_isAutoHide110) {
+        var elNav = document.getElementById('dsmWinNavBar');
+        if (elNav) elNav.classList.toggle('v74-nav-open', topQuickState.open);
+        if (document.body) document.body.classList.toggle('v87-nav-showing', !!topQuickState.open);
+      }
     }
 
     function handleTopQuickBarEmptyTap() {

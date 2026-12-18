@@ -158,6 +158,7 @@
         currentTf = target.tf;
         if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
         if (typeof elTfPopCur !== 'undefined' && elTfPopCur) elTfPopCur.textContent = currentTf;
+        if (typeof renderTfMenu === 'function') renderTfMenu();
         needLiveReload = true;
       }
       if (typeof chartTypeState !== 'undefined') {
@@ -191,6 +192,7 @@
 
       if (typeof renderDrawings === 'function') renderDrawings();
       if (typeof updatePosDock === 'function') updatePosDock();
+      if (typeof renderTfMenu === 'function') renderTfMenu();
       if (typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
 
       var lblMap = { manual: '👤 मैनुअल प्रोफ़ाइल', autobot: '⚡ ऑटो बॉट प्रोफ़ाइल', replay: '⏪ रीप्ले 1Y प्रोफ़ाइल', real: '🔗 रियल डेल्टा प्रोफ़ाइल' };
@@ -449,7 +451,7 @@
       renko_method: 'traditional',
       renko_box_size: 10,
       renko_atr_len: 14,
-      auto_hide_top_bar: true,
+      auto_hide_top_bar: false,
       github_sync_enabled: false,
       github_repo: 'markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-',
       github_branch: 'main',
@@ -466,7 +468,7 @@
       c.mode = (String(c.mode || 'LIVE').toUpperCase() === 'LIVE') ? 'LIVE' : 'TEST';
       c.coin = (String(c.coin || 'ETH').toUpperCase() === 'ETH') ? 'ETH' : 'BTC';
       if (['futures_only', 'options_only', 'both'].indexOf(c.trade_mode) === -1) c.trade_mode = 'futures_only';
-      if (['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'].indexOf(c.tf) === -1) c.tf = '10m';
+      if (['5s','1m','3m','5m','10m','15m','30m','45m','75m','1h','2h','4h','6h','12h','1d'].indexOf(c.tf) === -1) c.tf = '1h';
       c.lot_mode = (c.lot_mode === 'auto_pct') ? 'auto_pct' : 'fixed';
       c.smart_tsl_limit_mode = (c.smart_tsl_limit_mode !== false);
       c.bot_internal_tsl_only = (c.bot_internal_tsl_only !== false);
@@ -494,7 +496,7 @@
       c.renko_method = (String(c.renko_method || 'traditional').toLowerCase() === 'atr') ? 'atr' : 'traditional';
       c.renko_box_size = isFinite(Number(c.renko_box_size)) ? Math.max(0.1, Math.min(50000, Number(c.renko_box_size))) : 10;
       c.renko_atr_len = isFinite(Number(c.renko_atr_len)) ? Math.max(1, Math.min(200, Math.round(Number(c.renko_atr_len)))) : 14;
-      c.auto_hide_top_bar = (c.auto_hide_top_bar !== false);
+      c.auto_hide_top_bar = !!c.auto_hide_top_bar;
       c.github_sync_enabled = !!c.github_sync_enabled;
       c.github_repo = String(c.github_repo || V74_MC_DEFAULT.github_repo).trim();
       c.github_branch = String(c.github_branch || 'main').trim();
@@ -691,10 +693,10 @@
 
     window.v74RenderMasterControlTab = function() {
       var c = v74SanitizeMc(window.dsmMasterCfg);
-      var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
+      var tfs = ['5s','1m','3m','5m','10m','15m','30m','45m','75m','1h','2h','4h','6h','12h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 109</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 110</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')

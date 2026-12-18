@@ -486,7 +486,8 @@
         var _vpsR = (!_isRpl109 && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
         var _wantBox109 = Number(cfg.boxSize || 10);
         var _vpsBoxOk109 = _vpsR ? (Math.abs(Number(_vpsR.box || 10) - _wantBox109) < 0.05) : false;
-        if (_vpsR && _vpsBoxOk109 && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
+        var _curTf110 = (typeof currentTf !== 'undefined' && currentTf) ? String(currentTf) : '1h';
+        if (_vpsR && _vpsBoxOk109 && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|' + _curTf110 + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
           var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
           if (!isFinite(_vBox) || _vBox <= 0) _vBox = 10;
           var _vOut = [];
@@ -2418,6 +2419,15 @@
       }
       loadDeltaCandles();
       subscribeWsForCurrent();
+      /* v110 Auto-Sync Selected Timeframe (including 5s!) to Mumbai VPS when in Real Delta mode */
+      if (window.__DSM_APP_MODE === 'real' && typeof brokerState !== 'undefined' && brokerState && brokerState.url && typeof brokerFetch === 'function') {
+        try {
+          if (window.dsmMasterCfg) window.dsmMasterCfg.tf = tfId;
+          brokerFetch('/api/master-config', 'POST', { config: { tf: tfId } }).then(function(j) {
+            if (j && j.ok && typeof syncBrokerNow === 'function') setTimeout(function() { syncBrokerNow(false); }, 600);
+          }).catch(function() {});
+        } catch (_eTfSync) {}
+      }
     };
 
     /* ================= LIVE PRICE OVERLAY & CHART ENGINE ================= */
@@ -2676,7 +2686,7 @@
       if (tfObj.subSec && tfObj.subSec < 60) {
         var stepS = tfObj.subSec;
         var subCount = Math.max(2, Math.floor(60 / stepS));
-        var recent = raw.slice(-55);
+        var recent = raw.slice(-360);
         var expOut = [];
         for (var ri = 0; ri < recent.length; ri++) {
           var mb = recent[ri];
