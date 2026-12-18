@@ -1,10 +1,12 @@
-const CACHE_NAME = "dsm-prime-pwa-v95";
+const CACHE_NAME = "dsm-prime-pwa-v96";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
+  "./badge-96.png",
+  "./notification_banner.png",
   "./founder_sign.png",
   "./01_css_base_calc_news.css",
   "./02_css_toolbar_drawing_orders.css",
@@ -187,7 +189,7 @@ self.addEventListener("fetch", (event) => {
 
 /* ================= v95 INSTANT 1-SUPER-PUSH + DEDUP + AUTO-RENEW HANDLER ================= */
 self.addEventListener("push", (event) => {
-  let data = Object.assign({ title: "⚡ डीएसएम प्राइम अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
+  let data = Object.assign({ title: "⚡ DSM PRIME EXCHANGE INDIA अलर्ट", body: "नया ट्रेड या सिग्नल अपडेट प्राप्त हुआ", tag: "dsm_live_alert" });
   try {
     if (event.data) {
       const parsed = event.data.json();
@@ -198,10 +200,11 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(data.title || "डीएसएम प्राइम", {
+      self.registration.showNotification(data.title || "DSM PRIME EXCHANGE INDIA", {
         body: data.body || "",
-        icon: "./icon-192.png",
-        badge: "./icon-192.png",
+        icon: data.icon || "./icon-192.png",
+        badge: data.badge || "./badge-96.png",
+        image: data.image || "./notification_banner.png",
         tag: data.tag || ("dsm_" + Date.now()),
         renotify: true,
         silent: false,

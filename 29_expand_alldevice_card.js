@@ -106,7 +106,7 @@
       } catch (e) {}
       var logoEl = document.getElementById("logoShowcaseImg");
       if (logoEl && logoEl.src) return logoEl.src;
-      return "./icon-192.png?v=95";
+      return "./icon-192.png?v=96";
     }
 
     function v77PaintExecCard(rep) {
@@ -124,7 +124,7 @@
       }
       if (vpsEl) {
         var connected = !!(typeof brokerState !== "undefined" && brokerState && brokerState.connected);
-        vpsEl.textContent = connected ? "● मुंबई वीपीएस 24x7 लाइव" : "● डीएसएम प्राइम प्रो";
+        vpsEl.textContent = connected ? "● मुंबई वीपीएस 24x7 लाइव" : "● DSM PRIME EXCHANGE INDIA प्रो";
       }
 
       var fySel = document.getElementById("v77CardFySel");
@@ -231,7 +231,7 @@
         }, 120);
       };
       if (typeof window.v15OpenTab !== "function" && typeof window.v71LazyLoadScript === "function") {
-        window.v71LazyLoadScript("./tax_14tf_vps.js?v=95").then(goTax).catch(goTax);
+        window.v71LazyLoadScript("./tax_14tf_vps.js?v=96").then(goTax).catch(goTax);
       } else {
         goTax();
       }
@@ -301,7 +301,7 @@
 
         ctx.fillStyle = "#E2E8F0";
         ctx.font = "bold 22px sans-serif";
-        ctx.fillText("डीएस मार्को आरबीएमटीएच5एस कंपनी  ·  डीएसएम प्राइम एक्सचेंज इंडिया", 232, 178);
+        ctx.fillText("डीएस मार्को आरबीएमटीएच5एस कंपनी  ·  DSM PRIME EXCHANGE INDIA", 232, 178);
 
         // Officer DSMAUTOSP Banner
         ctx.fillStyle = "rgba(0, 255, 170, 0.10)";
@@ -425,7 +425,7 @@
           // Bottom Footer Stamp
           ctx.fillStyle = "#94A3B8";
           ctx.font = "bold 14px sans-serif";
-          ctx.fillText("डीएसएम प्राइम एक्सचेंज इंडिया  ·  सत्यापित डेल्टा एक्सचेंज इंडिया वॉलेट लेज़र  ·  " + new Date().toLocaleDateString("hi-IN"), 600, 836);
+          ctx.fillText("DSM PRIME EXCHANGE INDIA  ·  सत्यापित डेल्टा एक्सचेंज इंडिया वॉलेट लेज़र  ·  " + new Date().toLocaleDateString("hi-IN"), 600, 836);
 
           var a = document.createElement("a");
           a.href = cv.toDataURL("image/png");
@@ -438,7 +438,7 @@
         sIm.crossOrigin = "anonymous";
         sIm.onload = function() { drawSignaturesAndSave(sIm); };
         sIm.onerror = function() { drawSignaturesAndSave(null); };
-        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=95";
+        sIm.src = (typeof window.v78GetFounderSignSrc === "function") ? window.v78GetFounderSignSrc() : "./founder_sign.png?v=96";
       }
 
       var im = new Image();

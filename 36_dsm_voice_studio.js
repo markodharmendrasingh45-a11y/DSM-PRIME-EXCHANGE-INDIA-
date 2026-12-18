@@ -19,7 +19,7 @@
     { id: "exit_profit",  name: "✅ मुनाफे में एग्ज़िट (₹0 मुफ़्त)",   hint: "जैसे: बधाई हो, ट्रेड मुनाफे में बंद हुआ है" },
     { id: "exit_loss",    name: "🛡️ नुकसान में एग्ज़िट (₹0 मुफ़्त)",  hint: "जैसे: ट्रेड नियम के अनुसार बंद हो गया है" },
     { id: "target_hit",   name: "🏆 100% मुनाफा लक्ष्य (₹0 मुफ़्त)",   hint: "जैसे: शानदार, 100 प्रतिशत लाभ लक्ष्य पूरा हो गया है" },
-    { id: "welcome_app",  name: "👋 ऐप स्वागत संदेश (₹0 मुफ़्त)",     hint: "जैसे: स्वागत है धर्मेंद्र जी, डीएसएम प्राइम तैयार है" },
+    { id: "welcome_app",  name: "👋 ऐप स्वागत संदेश (₹0 मुफ़्त)",     hint: "जैसे: स्वागत है धर्मेंद्र जी, DSM PRIME EXCHANGE INDIA तैयार है" },
     { id: "market_brief", name: "📢 निजी बाज़ार संदेश (₹0 मुफ़्त)",    hint: "कोई भी निजी रिमाइंडर या ट्रेडिंग नियम अपनी आवाज़ में" },
     { id: "sample_clone", name: "🧬 क्लोनिंग नमूना (30-60s · वैकल्पिक)", hint: "केवल इलेवनलैब्स पेड क्लोनिंग के लिए 30-60 सेकंड हिंदी बोलें" }
   ];
@@ -715,7 +715,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 93</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 96</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'

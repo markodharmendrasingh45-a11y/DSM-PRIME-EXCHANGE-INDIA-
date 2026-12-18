@@ -9,10 +9,10 @@
 
     /* 1. Central Auto-Updating Project Registry (Update this single registry on every new version!) */
     window.DSM_PROJECT_REGISTRY = {
-      appVersion: 95,
-      vpsVersion: 95,
+      appVersion: 96,
+      vpsVersion: 96,
       updatedAt: "17-12-2026",
-      stats: { files: 47, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
+      stats: { files: 49, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
       items: [
         /* Engines & VPS */
         { id: "eng_vps_ws", cat: "engine", name: "⚡ अल्ट्रा-फास्ट वेबसॉकेट सुपरट्रेंड इंजन", link: "मुंबई वीपीएस 151.245.191.225 · पोर्ट 8787 · मास्टर कंट्रोल", note: "लाइव वेबसॉकेट धारा से मिलीसेकंड कैंडल क्लोज़ पहचान + शुद्ध शुद्ध सुपरट्रेंड फ्लिप नियम (एडीएक्स, एमटीएफ, अडाप्टिव, वॉल्यूम, मुनाफा रक्षक)।", openFn: "v79OpenMasterTab" },
@@ -145,7 +145,7 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (typeof window.dsmSpeakText !== "function") return;
       var reg = window.DSM_PROJECT_REGISTRY;
-      var txt = "डीएसएम प्राइम एक्सचेंज इंडिया संस्करण " + reg.appVersion + " का मास्टर प्रोजेक्ट मैप। "
+      var txt = "DSM PRIME EXCHANGE INDIA संस्करण " + reg.appVersion + " का मास्टर प्रोजेक्ट मैप। "
         + "इस ऐप में कुल " + reg.stats.files + " मॉड्यूलर फाइलें, " + reg.stats.tools + " बाएँ उपकरण, "
         + reg.stats.windows + " बड़ी होने वाली विंडो, " + reg.stats.profiles + " प्रोफ़ाइलें और मुंबई वीपीएस के "
         + reg.stats.vpsApis + " एपीआई रास्ते जुड़े हुए हैं। मुख्य अफसर डीएसएमऑटोएसपी अब अल्ट्रा-फास्ट वेबसॉकेट और 5 स्तरीय शुद्ध सुपरट्रेंड (1,1) इंजन से जुड़ा है।";

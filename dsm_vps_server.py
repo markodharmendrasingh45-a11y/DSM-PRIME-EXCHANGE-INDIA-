@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 95
+DSM_VPS_VERSION = 96
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -69,6 +69,8 @@ STATIC_MIME = {
     "/sw.js": ("sw.js", "application/javascript; charset=utf-8"),
     "/icon-192.png": ("assets/icon-192.png", "image/png"),
     "/icon-512.png": ("assets/icon-512.png", "image/png"),
+    "/badge-96.png": ("badge-96.png", "image/png"),
+    "/notification_banner.png": ("notification_banner.png", "image/png"),
 }
 
 # 100% Exact Official Delta Exchange India Fee Schedule, Liquidation Fees & Contract Specs (v76)
@@ -1943,7 +1945,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v95 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v96 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2197,10 +2199,14 @@ def _dsm_send_webpush_now(alert_obj):
     payload_s = json.dumps({
         "id": alert_obj.get("id"),
         "kind": alert_obj.get("kind"),
+        "style": alert_obj.get("style") or alert_obj.get("kind") or "trade_flip",
         "title": alert_obj.get("title"),
         "body": alert_obj.get("body"),
         "ist_time": alert_obj.get("ist_time"),
-        "tag": "dsm_" + str(alert_obj.get("id") or int(time.time())),
+        "image": "./notification_banner.png",
+        "badge": "./badge-96.png",
+        "icon": "./icon-192.png",
+        "tag": "dsm_" + str(alert_obj.get("style") or alert_obj.get("kind") or "live") + "_" + str(alert_obj.get("id") or int(time.time())),
     }, ensure_ascii=False)
     dead_eps = []
     sent_now = 0
@@ -2300,6 +2306,353 @@ def _dsm_record_and_push_alert(kind, title, body, symbol="", side="", lots=0,
             _dsm_send_webpush_bg(alert_obj)
     return alert_obj
 
+
+
+
+# ================= v96 DSM PRIME EXCHANGE INDIA — PRO BANNER, 6-POINT REPORT, CUSTOM TEMPLATES & MULTI-RULE SCHEDULER =================
+V96_WEEKDAYS_HI = ["सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार"]
+V96_MONTHS_HI = [
+    "जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
+    "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"
+]
+
+V96_DEFAULT_TEMPLATES = {
+    "trade_flip": {
+        "title": "⚡ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} {सिग्नल} फ्लिप | {लाभ}",
+        "body": (
+            "1. लाभ/हानि: {लाभ}\n"
+            "2. एंट्री/एग्ज़िट: {एग्ज़िट} | नई एंट्री: {एंट्री} ({लॉट}L, {लीवरेज}x)\n"
+            "3. कुल शुल्क (जीएसटी सहित): {शुल्क}\n"
+            "4. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n"
+            "5. कैंडल: {कैंडल}\n"
+            "6. कारण: {कारण}"
+        ),
+    },
+    "custom_candle": {
+        "title": "⏰ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} कैंडल बंद | {कॉइन} ({सिग्नल})",
+        "body": (
+            "1. कॉइन व क्लोज़ भाव: {कॉइन} | क्लोज़ {भाव}\n"
+            "2. कैंडल पहचान: {कैंडल}\n"
+            "3. सुपरट्रेंड दिशा: {सिग्नल} | {कारण}\n"
+            "4. दिन व समय: {दिन_महीना} | {समय}"
+        ),
+    },
+    "custom_schedule": {
+        "title": "🗓️ DSM PRIME EXCHANGE INDIA | समय अलर्ट ({समय})",
+        "body": (
+            "संदेश: {संदेश}\n"
+            "लाइव भाव: {कॉइन} {भाव}\n"
+            "दिन व तारीख: {दिन_महीना} | {समय}"
+        ),
+    },
+    "custom_price": {
+        "title": "🎯 DSM PRIME EXCHANGE INDIA | प्राइस अलर्ट | {कॉइन} {भाव}",
+        "body": (
+            "लक्ष्य भाव पार: {संदेश}\n"
+            "वर्तमान भाव: {कॉइन} {भाव}\n"
+            "दिन व समय: {दिन_महीना} | {समय}"
+        ),
+    },
+}
+
+
+def _dsm_ist_full_date_hi(epoch_s=None):
+    ts_i = int(epoch_s if epoch_s is not None else time.time())
+    dt = datetime.fromtimestamp(ts_i + 19800, tz=timezone.utc)
+    wd = V96_WEEKDAYS_HI[dt.weekday()]
+    mo = V96_MONTHS_HI[dt.month - 1]
+    return f"{wd}, {dt.day} {mo} {dt.year}", f"{dt.strftime('%H:%M:%S')} IST"
+
+
+def _dsm_detect_candle_pattern_hi(bar, prev_bar=None):
+    if not isinstance(bar, dict):
+        return "बंद कैंडल"
+    o = float(bar.get("open") or 0)
+    h = float(bar.get("high") or 0)
+    l = float(bar.get("low") or 0)
+    c = float(bar.get("close") or 0)
+    rng = max(0.0001, h - l)
+    body = abs(c - o)
+    up_w = h - max(o, c)
+    dn_w = min(o, c) - l
+    is_green = c > o
+    is_red = c < o
+    col_lbl = "हरी तेज़ी कैंडल" if is_green else ("लाल मंदी कैंडल" if is_red else "बराबर डोजी कैंडल")
+    pat = "सामान्य कैंडल"
+    if body <= rng * 0.12:
+        pat = "डोजी (अनिर्णय)"
+    elif prev_bar and isinstance(prev_bar, dict):
+        po = float(prev_bar.get("open") or 0)
+        pc = float(prev_bar.get("close") or 0)
+        if is_green and pc < po and c >= po and o <= pc:
+            pat = "बुलिश एंगल्फिंग"
+        elif is_red and pc > po and c <= po and o >= pc:
+            pat = "बेयरिश एंगल्फिंग"
+    if pat == "सामान्य कैंडल":
+        if body >= rng * 0.78:
+            pat = "मारुबोज़ू (मज़बूत गति)"
+        elif dn_w >= body * 2.0 and up_w <= body * 0.6:
+            pat = "हैमर / पिन बार (नीचे से समर्थन)"
+        elif up_w >= body * 2.0 and dn_w <= body * 0.6:
+            pat = "शूटिंग स्टार (ऊपर से दबाव)"
+    return f"{col_lbl} · {pat} (O:{o:.2f} H:{h:.2f} L:{l:.2f} C:{c:.2f})"
+
+
+def _dsm_get_notif_templates():
+    saved = get_state("v96_notif_templates", None)
+    out = {}
+    for k, dv in V96_DEFAULT_TEMPLATES.items():
+        sv = saved.get(k) if isinstance(saved, dict) and isinstance(saved.get(k), dict) else {}
+        out[k] = {
+            "title": str(sv.get("title") or dv["title"]),
+            "body": str(sv.get("body") or dv["body"]),
+        }
+    return out
+
+
+def _dsm_render_notif_template(style_key, vals, custom_title="", custom_body=""):
+    tpls = _dsm_get_notif_templates()
+    base = tpls.get(style_key) or V96_DEFAULT_TEMPLATES["trade_flip"]
+    t_str = str(custom_title or "").strip() or base["title"]
+    b_str = str(custom_body or "").strip() or base["body"]
+    for k, v in (vals or {}).items():
+        tok = "{" + str(k) + "}"
+        v_s = str(v if v is not None else "")
+        t_str = t_str.replace(tok, v_s)
+        b_str = b_str.replace(tok, v_s)
+    t_str = t_str.replace("→", "|")
+    b_str = b_str.replace("→", "|")
+    return t_str[:160], b_str[:650]
+
+
+def _dsm_get_custom_rules():
+    rows = get_state("v96_custom_rules", [])
+    return rows if isinstance(rows, list) else []
+
+
+def _dsm_save_custom_rules(rows):
+    clean = [r for r in (rows or []) if isinstance(r, dict) and r.get("id")][:25]
+    set_state("v96_custom_rules", clean)
+    return clean
+
+
+def _dsm_sanitize_custom_rule(raw):
+    rid = str(raw.get("id") or f"R_{int(time.time())}_{secrets.token_hex(2)}").strip()[:40]
+    rtype = str(raw.get("type") or "candle_close").strip().lower()
+    if rtype not in ("candle_close", "clock_time", "price_cross"):
+        rtype = "candle_close"
+    sym = str(raw.get("symbol") or "ETHUSD").strip().upper()
+    if sym not in ("ETHUSD", "BTCUSD"):
+        sym = "ETHUSD"
+    tf = str(raw.get("tf") or "1h").strip()
+    if tf not in TF_SECONDS_MAP:
+        tf = "1h"
+    trigger = str(raw.get("trigger") or "every_close").strip().lower()
+    if trigger not in ("every_close", "st_flip"):
+        trigger = "every_close"
+    try:
+        st_p = max(1, min(200, int(float(raw.get("st_period", 1)))))
+    except Exception:
+        st_p = 1
+    try:
+        st_m = round(max(0.0, min(20.0, float(raw.get("st_mult", 1.0)))), 2)
+    except Exception:
+        st_m = 1.0
+    hhmm = str(raw.get("time_ist") or "09:00").strip()[:5]
+    if not re.match(r"^\d{2}:\d{2}$", hhmm):
+        hhmm = "09:00"
+    days = str(raw.get("days") or "daily").strip().lower()
+    if days not in ("daily", "weekdays"):
+        days = "daily"
+    direction = "below" if str(raw.get("direction") or "above").lower() == "below" else "above"
+    try:
+        target_px = round(max(0.0, float(raw.get("target_price") or 0.0)), 2)
+    except Exception:
+        target_px = 0.0
+    return {
+        "id": rid,
+        "name": str(raw.get("name") or f"{tf} अलर्ट नियम").strip()[:60],
+        "type": rtype,
+        "enabled": bool(raw.get("enabled", True)),
+        "symbol": sym,
+        "tf": tf,
+        "trigger": trigger,
+        "st_period": st_p,
+        "st_mult": st_m,
+        "time_ist": hhmm,
+        "days": days,
+        "direction": direction,
+        "target_price": target_px,
+        "custom_title": str(raw.get("custom_title") or "").strip()[:140],
+        "custom_body": str(raw.get("custom_body") or "").strip()[:480],
+        "last_fired_key": str(raw.get("last_fired_key") or ""),
+    }
+
+
+def _dsm_fire_style_test_alert(style_key="trade_flip", custom_title="", custom_body="", tf="10m", sym="ETHUSD"):
+    day_hi, hms_hi = _dsm_ist_full_date_hi()
+    if style_key == "custom_candle":
+        vals = {
+            "कॉइन": sym, "टाइमफ्रेम": tf or "1h", "सिग्नल": "BUY (तेज़ी)",
+            "भाव": "$1435.80", "कैंडल": "हरी तेज़ी कैंडल · बुलिश एंगल्फिंग (O:1424.00 H:1438.20 L:1422.10 C:1435.80)",
+            "कारण": f"{tf or '1h'} कैंडल क्लोज़ + सुपरट्रेंड (1, 1.0) तेज़ी दिशा",
+            "दिन_महीना": day_hi, "समय": hms_hi, "संदेश": "कस्टम कैंडल क्लोज़ रिपोर्ट",
+        }
+        kind_use = "signal"
+    elif style_key == "custom_schedule":
+        vals = {
+            "कॉइन": sym, "भाव": "$1435.80", "दिन_महीना": day_hi, "समय": hms_hi,
+            "संदेश": custom_body or "शाम 5:25 एक्सपायरी व बाज़ार जांच रिमाइंडर",
+        }
+        kind_use = "test"
+    elif style_key == "custom_price":
+        vals = {
+            "कॉइन": sym, "भाव": "$1500.25", "दिन_महीना": day_hi, "समय": hms_hi,
+            "संदेश": custom_body or f"{sym} ने लक्ष्य भाव $1500.00 पार किया",
+        }
+        kind_use = "signal"
+    else:
+        vals = {
+            "कॉइन": sym, "टाइमफ्रेम": tf or "10m", "सिग्नल": "BUY",
+            "लाभ": "+₹18.40 (+$0.22 शुद्ध)",
+            "एग्ज़िट": "SHORT बंद $1428.10 (एंट्री $1431.40)",
+            "एंट्री": "नया LONG $1428.10",
+            "लॉट": "1", "लीवरेज": "25",
+            "शुल्क": "₹1.43 ($0.0168 · ब्रोकरेज + 18% GST)",
+            "दिन_महीना": day_hi, "समय": hms_hi, "रफ़्तार": "640ms",
+            "कैंडल": "हरी तेज़ी कैंडल · बुलिश एंगल्फिंग (O:1424.50 H:1429.00 L:1423.80 C:1428.10)",
+            "कारण": "10m सुपरट्रेंड (1,1.0) BUY सिग्नल + पक्की कैंडल क्लोज़िंग | पहले SHORT एग्ज़िट फिर नया LONG",
+            "भाव": "$1428.10",
+        }
+        kind_use = "entry"
+    t_out, b_out = _dsm_render_notif_template(style_key, vals, custom_title, custom_body if style_key in ("trade_flip", "custom_candle") else "")
+    al = _dsm_record_and_push_alert(
+        kind=kind_use, title=t_out, body=b_out, symbol=sym, side="long", lots=1,
+        entry_price=1428.10, exit_price=1428.10, pnl_usd=0.22, pnl_inr=18.40,
+        tf=tf or "10m", exec_ms=640, meta={"style": style_key}, sync_push=True,
+    )
+    al["style"] = style_key
+    return al
+
+
+def dsm_custom_alert_rules_loop():
+    """Ultra-lightweight v96 Custom Notification Rules Loop (1h/15m/4h Candle Close, Clock Time, Price Cross — 0ms impact on live trades!)."""
+    time.sleep(10)
+    while True:
+        try:
+            rules = _dsm_get_custom_rules()
+            if rules:
+                now_s = int(time.time())
+                dt_ist = datetime.fromtimestamp(now_s + 19800, tz=timezone.utc)
+                hhmm_now = dt_ist.strftime("%H:%M")
+                ymd_now = dt_ist.strftime("%Y-%m-%d")
+                day_hi, hms_hi = _dsm_ist_full_date_hi(now_s)
+                dirty = False
+
+                for r in rules:
+                    if not r.get("enabled"):
+                        continue
+                    rtype = r.get("type")
+                    sym = str(r.get("symbol") or "ETHUSD").upper()
+                    try:
+                        if rtype == "clock_time":
+                            if r.get("days") == "weekdays" and dt_ist.weekday() >= 5:
+                                continue
+                            if hhmm_now == r.get("time_ist"):
+                                fkey = f"clk_{ymd_now}_{hhmm_now}"
+                                if r.get("last_fired_key") != fkey:
+                                    r["last_fired_key"] = fkey
+                                    dirty = True
+                                    px = _dsm_fetch_ticker_mark(sym)
+                                    vals = {
+                                        "कॉइन": sym, "भाव": f"${px:.2f}" if px > 0 else "--",
+                                        "दिन_महीना": day_hi, "समय": hms_hi,
+                                        "संदेश": r.get("custom_body") or r.get("name") or "तय समय अलर्ट",
+                                    }
+                                    t_o, b_o = _dsm_render_notif_template("custom_schedule", vals, r.get("custom_title"), "")
+                                    _dsm_record_and_push_alert(
+                                        kind="signal", title=t_o, body=b_o, symbol=sym, tf=hhmm_now,
+                                        meta={"style": "custom_schedule", "rule_id": r["id"]},
+                                    )
+                        elif rtype == "price_cross":
+                            tgt = float(r.get("target_price") or 0)
+                            if tgt <= 0:
+                                continue
+                            px = _dsm_fetch_ticker_mark(sym)
+                            if px <= 0:
+                                continue
+                            hit = (px >= tgt) if r.get("direction") == "above" else (px <= tgt)
+                            if hit:
+                                fkey = f"px_{sym}_{r.get('direction')}_{tgt}"
+                                if r.get("last_fired_key") != fkey:
+                                    r["last_fired_key"] = fkey
+                                    r["enabled"] = False
+                                    dirty = True
+                                    dir_hi = "ऊपर" if r.get("direction") == "above" else "नीचे"
+                                    vals = {
+                                        "कॉइन": sym, "भाव": f"${px:.2f}",
+                                        "दिन_महीना": day_hi, "समय": hms_hi,
+                                        "संदेश": r.get("custom_body") or f"{sym} लक्ष्य भाव ${tgt:.2f} के {dir_hi} गया",
+                                    }
+                                    t_o, b_o = _dsm_render_notif_template("custom_price", vals, r.get("custom_title"), "")
+                                    _dsm_record_and_push_alert(
+                                        kind="signal", title=t_o, body=b_o, symbol=sym, exit_price=px,
+                                        meta={"style": "custom_price", "rule_id": r["id"]},
+                                    )
+                        elif rtype == "candle_close":
+                            tf = str(r.get("tf") or "1h")
+                            tf_sec = TF_SECONDS_MAP.get(tf, 3600)
+                            sec_past = now_s % tf_sec
+                            if sec_past < 3 or sec_past > 50:
+                                continue
+                            last_closed_start = ((now_s // tf_sec) - 1) * tf_sec
+                            fkey = f"cc_{sym}_{tf}_{last_closed_start}"
+                            if r.get("last_fired_key") == fkey:
+                                continue
+                            lookback = max(40, int(r.get("st_period", 1)) + 25)
+                            bars = _dsm_fetch_vps_candles(sym, tf, lookback, now_s)
+                            closed = [b for b in bars if (int(b["time"]) + tf_sec) <= now_s]
+                            if len(closed) < 4:
+                                continue
+                            c_bar = closed[-1]
+                            p_bar = closed[-2]
+                            st_res = _dsm_compute_st_arrays(closed, period=r.get("st_period", 1), mult=r.get("st_mult", 1.0))
+                            if not st_res:
+                                continue
+                            d_now = st_res["direction"][-1]
+                            d_prev = st_res["direction"][-2]
+                            is_flip = (d_now != d_prev)
+                            if r.get("trigger") == "st_flip" and not is_flip:
+                                r["last_fired_key"] = fkey
+                                dirty = True
+                                continue
+                            r["last_fired_key"] = fkey
+                            dirty = True
+                            sig_hi = ("ताज़ा BUY फ्लिप" if d_now == 1 else "ताज़ा SELL फ्लिप") if is_flip else ("तेज़ी जारी (BUY)" if d_now == 1 else "मंदी जारी (SELL)")
+                            pat_hi = _dsm_detect_candle_pattern_hi(c_bar, p_bar)
+                            st_v = st_res["lower"][-1] if d_now == 1 else st_res["upper"][-1]
+                            vals = {
+                                "कॉइन": sym, "टाइमफ्रेम": tf, "सिग्नल": sig_hi,
+                                "भाव": f"${c_bar['close']:.2f}",
+                                "कैंडल": pat_hi,
+                                "कारण": f"{tf} सुपरट्रेंड ({r.get('st_period',1)}, {r.get('st_mult',1.0)}) स्तर ${st_v:.2f}",
+                                "दिन_महीना": day_hi, "समय": hms_hi,
+                                "संदेश": r.get("custom_body") or f"{tf} कैंडल क्लोज़ रिपोर्ट",
+                            }
+                            t_o, b_o = _dsm_render_notif_template("custom_candle", vals, r.get("custom_title"), r.get("custom_body"))
+                            _dsm_record_and_push_alert(
+                                kind="signal", title=t_o, body=b_o, symbol=sym,
+                                side="long" if d_now == 1 else "short",
+                                exit_price=float(c_bar["close"]), tf=tf,
+                                meta={"style": "custom_candle", "rule_id": r["id"]},
+                            )
+                    except Exception:
+                        pass
+                if dirty:
+                    _dsm_save_custom_rules(rules)
+        except Exception:
+            pass
+        time.sleep(15)
 
 
 # ================= v92 DSM VOICE STUDIO BACKEND (FREE NEURAL HINDI AI + RECORDED CLIPS + OPTIONAL CLONE) =================
@@ -3129,9 +3482,11 @@ def dsmautosp_vps_worker_loop():
                     ex_ms = max(1, int((time.time() - t_exec0) * 1000))
                     pnl_sign = "+" if net_i >= 0 else "-"
                     side_hi = "LONG" if p_side == "long" else "SHORT"
+                    fee_i_x = fee_u * usd_r_x
                     _v95_exit_info = {
                         "sym": csym, "side": p_side, "side_hi": side_hi, "lots": p_lots,
                         "entry": p_ent, "exit": p_ex, "net_u": net_u, "net_i": net_i,
+                        "fee_u": fee_u, "fee_i": fee_i_x,
                         "pnl_sign": pnl_sign, "ex_ms": ex_ms,
                     }
                 except Exception:
@@ -3246,46 +3601,96 @@ def dsmautosp_vps_worker_loop():
                             "sym": fut_sym, "side": sig["side"], "side_hi": sig["side"].upper(),
                             "lots": lots_f, "entry": fill_ent, "lev": lev, "exec_ms": exec_ms,
                         }
-            # v95 CONSOLIDATED 1-PUSH SUPER-NOTIFICATION (Prevents Android Chrome multi-push throttling!)
+            # v96 DSM PRIME EXCHANGE INDIA — EXPANDABLE 6-POINT PRO REPORT + CANDLE PATTERN + FULL CHARGES + CUSTOM TEMPLATE
             _st_p_n = DSMAUTOSP_VPS_STATE["st_period"]
             _st_m_n = DSMAUTOSP_VPS_STATE["st_mult"]
+            _day_hi_w, _hms_hi_w = _dsm_ist_full_date_hi()
+            _closed_w = [b for b in (bars or []) if (int(b["time"]) + int(tf_sec)) <= now_s]
+            _pat_w = _dsm_detect_candle_pattern_hi(_closed_w[-1], _closed_w[-2]) if len(_closed_w) >= 2 else f"क्लोज़ ${sig['close']:.2f}"
+            _usd_r_w = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+            _cval_w = 0.01 if "ETH" in fut_sym else 0.001
+
             if _v95_exit_info and _v95_entry_info:
                 _ex = _v95_exit_info
                 _en = _v95_entry_info
+                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * 0.0005 * (1.0 + GST_RATE)
+                _tot_fee_u = float(_ex.get("fee_u") or 0.0) + _ent_fee_u
+                _tot_fee_i = _tot_fee_u * _usd_r_w
+                _vals_w = {
+                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "लाभ": f"{_ex['pnl_sign']}₹{abs(_ex['net_i']):.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f} शुद्ध)",
+                    "एग्ज़िट": f"{_ex['side_hi']} बंद ${_ex['exit']:.2f} (एंट्री ${_ex['entry']:.2f})",
+                    "एंट्री": f"नया {_en['side_hi']} ${_en['entry']:.2f}",
+                    "लॉट": str(_en["lots"]), "लीवरेज": str(_en["lev"]),
+                    "शुल्क": f"₹{_tot_fee_i:.2f} (${_tot_fee_u:.4f} · ब्रोकरेज + 18% GST)",
+                    "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_en['exec_ms']}ms",
+                    "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
+                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की कैंडल क्लोज़िंग | पहले {_ex['side_hi']} एग्ज़िट फिर नया {_en['side_hi']}",
+                }
+                _t_w, _b_w = _dsm_render_notif_template("trade_flip", _vals_w)
                 _dsm_record_and_push_alert(
-                    kind="entry",
-                    title=f"⚡ DSMAUTOSP · {tf} {_sig_lbl_short} फ्लिप · {_ex['side_hi']} बंद ({_ex['pnl_sign']}₹{abs(_ex['net_i']):.1f}) → नया {_en['side_hi']} ({_en['lots']}L)",
-                    body=f"{fut_sym} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एग्ज़िट ${_ex['exit']:.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f}) · नई एंट्री ${_en['entry']:.2f} · {_en['lev']}x · ST({_st_p_n},{_st_m_n}) ({_en['exec_ms']}ms)",
+                    kind="entry", title=_t_w, body=_b_w,
                     symbol=fut_sym, side=_en["side"], lots=_en["lots"],
                     entry_price=_en["entry"], exit_price=_ex["exit"],
                     pnl_usd=_ex["net_u"], pnl_inr=_ex["net_i"], tf=tf, exec_ms=_en["exec_ms"],
+                    meta={"style": "trade_flip", "fee_inr": round(_tot_fee_i, 2), "candle": _pat_w},
                 )
             elif _v95_entry_info:
                 _en = _v95_entry_info
+                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * 0.0005 * (1.0 + GST_RATE)
+                _ent_fee_i = _ent_fee_u * _usd_r_w
+                _vals_w = {
+                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "लाभ": "नया ट्रेड शुरू",
+                    "एग्ज़िट": "कोई पुराना ट्रेड नहीं",
+                    "एंट्री": f"नया {_en['side_hi']} ${_en['entry']:.2f}",
+                    "लॉट": str(_en["lots"]), "लीवरेज": str(_en["lev"]),
+                    "शुल्क": f"₹{_ent_fee_i:.2f} (${_ent_fee_u:.4f} · एंट्री + 18% GST)",
+                    "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_en['exec_ms']}ms",
+                    "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
+                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की कैंडल क्लोज़िंग | नई {_en['side_hi']} एंट्री",
+                }
+                _t_w, _b_w = _dsm_render_notif_template("trade_flip", _vals_w)
                 _dsm_record_and_push_alert(
-                    kind="entry",
-                    title=f"🚀 DSMAUTOSP · {tf} {_sig_lbl_short} फ्लिप · नया {_en['side_hi']} ट्रेड ({_en['lots']}L)",
-                    body=f"{fut_sym} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एंट्री ${_en['entry']:.2f} · {_en['lev']}x · ST({_st_p_n},{_st_m_n}) ({_en['exec_ms']}ms)",
+                    kind="entry", title=_t_w, body=_b_w,
                     symbol=fut_sym, side=_en["side"], lots=_en["lots"],
                     entry_price=_en["entry"], tf=tf, exec_ms=_en["exec_ms"],
+                    meta={"style": "trade_flip", "fee_inr": round(_ent_fee_i, 2), "candle": _pat_w},
                 )
             elif _v95_exit_info:
                 _ex = _v95_exit_info
+                _vals_w = {
+                    "कॉइन": _ex["sym"], "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "लाभ": f"{_ex['pnl_sign']}₹{abs(_ex['net_i']):.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f} शुद्ध)",
+                    "एग्ज़िट": f"{_ex['side_hi']} बंद ${_ex['exit']:.2f} (एंट्री ${_ex['entry']:.2f})",
+                    "एंट्री": "कोई नई एंट्री नहीं",
+                    "लॉट": str(_ex["lots"]), "लीवरेज": str(DSMAUTOSP_VPS_STATE.get("leverage", 25)),
+                    "शुल्क": f"₹{float(_ex.get('fee_i') or 0):.2f} (${float(_ex.get('fee_u') or 0):.4f} · कुल शुल्क + 18% GST)",
+                    "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_ex['ex_ms']}ms",
+                    "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
+                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} क्लोज़ | {_ex['side_hi']} एग्ज़िट",
+                }
+                _t_w, _b_w = _dsm_render_notif_template("trade_flip", _vals_w)
                 _dsm_record_and_push_alert(
-                    kind="exit",
-                    title=f"{'✅' if _ex['net_i'] >= 0 else '🔻'} DSMAUTOSP · {tf} {_sig_lbl_short} सिग्नल · {_ex['side_hi']} बंद ({_ex['pnl_sign']}₹{abs(_ex['net_i']):.1f})",
-                    body=f"{_ex['sym']} · क्लोज़ ${sig['close']:.2f} ({_sig_ist_ts}) · एंट्री ${_ex['entry']:.2f} → एग्ज़िट ${_ex['exit']:.2f} · शुद्ध {_ex['pnl_sign']}${abs(_ex['net_u']):.2f} ({_ex['ex_ms']}ms)",
+                    kind="exit", title=_t_w, body=_b_w,
                     symbol=_ex["sym"], side=_ex["side"], lots=_ex["lots"],
                     entry_price=_ex["entry"], exit_price=_ex["exit"],
                     pnl_usd=_ex["net_u"], pnl_inr=_ex["net_i"], tf=tf, exec_ms=_ex["ex_ms"],
+                    meta={"style": "trade_flip", "candle": _pat_w},
                 )
             else:
+                _vals_w = {
+                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl,
+                    "भाव": f"${sig['close']:.2f}", "कैंडल": _pat_w,
+                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) पक्की कैंडल क्लोज़िंग",
+                    "दिन_महीना": _day_hi_w, "समय": _hms_hi_w,
+                }
+                _t_w, _b_w = _dsm_render_notif_template("custom_candle", _vals_w)
                 _dsm_record_and_push_alert(
-                    kind="signal",
-                    title=f"⚡ डीएसएम प्राइम · {tf} कैंडल बंद · {_sig_lbl} सिग्नल",
-                    body=f"{fut_sym} · सुपरट्रेंड ({_st_p_n}, {_st_m_n}) क्लोज़ ${sig['close']:.2f} · समय {_sig_ist_ts}",
+                    kind="signal", title=_t_w, body=_b_w,
                     symbol=fut_sym, side=sig["side"], exit_price=float(sig["close"]),
                     tf=tf, exec_ms=max(1, int((time.time() - t_exec0) * 1000)),
+                    meta={"style": "custom_candle", "candle": _pat_w},
                 )
 
             if notes:
@@ -3313,7 +3718,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/95", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/96", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -3607,12 +4012,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v95",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v96",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 95),
+                "app_version": ver.get("version", 96),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -3679,7 +4084,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v95",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v96",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -3741,6 +4146,16 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.send_json({
                 "ok": True,
                 "alerts": _dsm_get_recent_alerts(lim),
+                "push_status": _dsm_get_push_status(),
+            })
+            return
+
+        if parsed.path == "/api/notif/studio":
+            self.send_json({
+                "ok": True,
+                "templates": _dsm_get_notif_templates(),
+                "defaults": V96_DEFAULT_TEMPLATES,
+                "rules": _dsm_get_custom_rules(),
                 "push_status": _dsm_get_push_status(),
             })
             return
@@ -3953,7 +4368,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                         _dsm_record_and_push_alert(
                             kind="exit",
                             title=f"{'✅' if net_im >= 0 else '🔻'} मैनुअल ट्रेड एग्ज़िट ({sg_m}₹{abs(net_im):.1f})",
-                            body=f"{psym_m} {pside_m.upper()} ({plots_m}L) बंद · एंट्री ${pent_m:.2f} → एग्ज़िट ${pex_m:.2f} · शुद्ध {sg_m}${abs(net_um):.2f} ({sg_m}₹{abs(net_im):.1f}) · समय {_dsm_ist_hms_str()}",
+                            body=f"{psym_m} {pside_m.upper()} ({plots_m}L) बंद · एंट्री ${pent_m:.2f} से एग्ज़िट ${pex_m:.2f} · शुद्ध {sg_m}${abs(net_um):.2f} ({sg_m}₹{abs(net_im):.1f}) · समय {_dsm_ist_hms_str()}",
                             symbol=psym_m, side=pside_m, lots=plots_m,
                             entry_price=pent_m, exit_price=pex_m, pnl_usd=net_um, pnl_inr=net_im,
                             tf=str(DSMAUTOSP_VPS_STATE.get("tf") or "10m"),
@@ -4014,7 +4429,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                         time.sleep(delay_s)
                     _dsm_record_and_push_alert(
                         kind="test",
-                        title=f"🔔 डीएसएम प्राइम · परीक्षण अलर्ट ({tf_now} ST 1,1)",
+                        title=f"🔔 DSM PRIME EXCHANGE INDIA · परीक्षण अलर्ट ({tf_now} ST 1,1)",
                         body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
                         symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
                     )
@@ -4024,7 +4439,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 else:
                     al = _dsm_record_and_push_alert(
                         kind="test",
-                        title=f"🔔 डीएसएम प्राइम · परीक्षण अलर्ट ({tf_now} ST 1,1)",
+                        title=f"🔔 DSM PRIME EXCHANGE INDIA · परीक्षण अलर्ट ({tf_now} ST 1,1)",
                         body=f"{coin_now} · आपका 24x7 प्रोफेशनल फोन नोटिफिकेशन 100% सक्रिय है · समय {_dsm_ist_hms_str()}",
                         symbol=coin_now, side="long", lots=1, tf=tf_now, exec_ms=42,
                         sync_push=True,
@@ -4041,6 +4456,80 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 conn.commit()
                 conn.close()
                 self.send_json({"ok": True, "message": "नोटिफिकेशन इतिहास साफ़ हो गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/notif/templates":
+            try:
+                if payload.get("reset"):
+                    set_state("v96_notif_templates", V96_DEFAULT_TEMPLATES)
+                else:
+                    cur_t = _dsm_get_notif_templates()
+                    inc_t = payload.get("templates") if isinstance(payload.get("templates"), dict) else {}
+                    for k in V96_DEFAULT_TEMPLATES:
+                        if k in inc_t and isinstance(inc_t[k], dict):
+                            cur_t[k] = {
+                                "title": str(inc_t[k].get("title") or V96_DEFAULT_TEMPLATES[k]["title"])[:160],
+                                "body": str(inc_t[k].get("body") or V96_DEFAULT_TEMPLATES[k]["body"])[:650],
+                            }
+                    set_state("v96_notif_templates", cur_t)
+                self.send_json({"ok": True, "templates": _dsm_get_notif_templates(), "message": "संदेश प्रारूप सुरक्षित सेव हो गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/notif/rules/save":
+            try:
+                rule_obj = _dsm_sanitize_custom_rule(payload.get("rule") if isinstance(payload.get("rule"), dict) else payload)
+                rules = _dsm_get_custom_rules()
+                updated = False
+                for i, ex_r in enumerate(rules):
+                    if ex_r.get("id") == rule_obj["id"]:
+                        rules[i] = rule_obj
+                        updated = True
+                        break
+                if not updated:
+                    rules.insert(0, rule_obj)
+                saved_r = _dsm_save_custom_rules(rules)
+                self.send_json({"ok": True, "rule": rule_obj, "rules": saved_r, "message": "कस्टम अलर्ट नियम सुरक्षित जुड़ गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/notif/rules/toggle":
+            try:
+                rid = str(payload.get("id") or "").strip()
+                rules = _dsm_get_custom_rules()
+                for r in rules:
+                    if r.get("id") == rid:
+                        r["enabled"] = not bool(r.get("enabled", True))
+                saved_r = _dsm_save_custom_rules(rules)
+                self.send_json({"ok": True, "rules": saved_r})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/notif/rules/delete":
+            try:
+                rid = str(payload.get("id") or "").strip()
+                rules = [r for r in _dsm_get_custom_rules() if r.get("id") != rid]
+                saved_r = _dsm_save_custom_rules(rules)
+                self.send_json({"ok": True, "rules": saved_r, "message": "नियम हटा दिया गया"})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/notif/test-style":
+            try:
+                al = _dsm_fire_style_test_alert(
+                    style_key=str(payload.get("style") or "trade_flip"),
+                    custom_title=str(payload.get("custom_title") or ""),
+                    custom_body=str(payload.get("custom_body") or ""),
+                    tf=str(payload.get("tf") or "10m"),
+                    sym=str(payload.get("symbol") or "ETHUSD").upper(),
+                )
+                self.send_json({"ok": True, "alert": al, "push_status": _dsm_get_push_status()})
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
@@ -4171,7 +4660,8 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=_DSM_WS_CLIENT.run_forever, daemon=True).start()
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v95 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
+    print(f"DSM PRIME Cloud VPS v96 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

@@ -14,6 +14,30 @@
   var v89State = {
     open: false,
     full: false,
+    tab: "status",
+    editStyle: "trade_flip",
+    newRuleType: "candle_close",
+    studioLoaded: false,
+    templates: {
+      trade_flip: {
+        title: "⚡ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} {सिग्नल} फ्लिप | {लाभ}",
+        body: "1. लाभ/हानि: {लाभ}\n2. एंट्री/एग्ज़िट: {एग्ज़िट} | नई एंट्री: {एंट्री} ({लॉट}L, {लीवरेज}x)\n3. कुल शुल्क (जीएसटी सहित): {शुल्क}\n4. दिन व समय: {दिन_महीना} | {समय} ({रफ़्तार})\n5. कैंडल: {कैंडल}\n6. कारण: {कारण}"
+      },
+      custom_candle: {
+        title: "⏰ DSM PRIME EXCHANGE INDIA | {टाइमफ्रेम} कैंडल बंद | {कॉइन} ({सिग्नल})",
+        body: "1. कॉइन व क्लोज़ भाव: {कॉइन} | क्लोज़ {भाव}\n2. कैंडल पहचान: {कैंडल}\n3. सुपरट्रेंड दिशा: {सिग्नल} | {कारण}\n4. दिन व समय: {दिन_महीना} | {समय}"
+      },
+      custom_schedule: {
+        title: "🗓️ DSM PRIME EXCHANGE INDIA | समय अलर्ट ({समय})",
+        body: "संदेश: {संदेश}\nलाइव भाव: {कॉइन} {भाव}\nदिन व तारीख: {दिन_महीना} | {समय}"
+      },
+      custom_price: {
+        title: "🎯 DSM PRIME EXCHANGE INDIA | प्राइस अलर्ट | {कॉइन} {भाव}",
+        body: "लक्ष्य भाव पार: {संदेश}\nवर्तमान भाव: {कॉइन} {भाव}\nदिन व समय: {दिन_महीना} | {समय}"
+      }
+    },
+    rules: [],
+    cfUrl: "",
     unread: 0,
     alerts: [],
     pushStatus: { push_ready: false, lib_installed: false, vapid_ready: false, public_key: "", sub_count: 0 },
@@ -152,7 +176,7 @@
     else if (al.kind === "entry") cls = "ent";
     el.className = "open " + cls;
     el.innerHTML = '<div class="v89-bn-top">'
-      + '<strong>' + v89Esc(al.title || "डीएसएम प्राइम अलर्ट") + '</strong>'
+      + '<strong>' + v89Esc(al.title || "DSM PRIME EXCHANGE INDIA अलर्ट") + '</strong>'
       + '<span class="v89-bn-tm">' + v89Esc(al.ist_time || "") + '</span>'
       + '</div>'
       + '<div class="v89-bn-body">' + v89Esc(al.body || "") + '</div>';
@@ -167,20 +191,21 @@
     var opts = {
       body: String(al.body || ""),
       icon: "./icon-192.png",
-      badge: "./icon-192.png",
-      tag: "dsm_" + String(al.id || Date.now()),
+      badge: "./badge-96.png",
+      image: "./notification_banner.png",
+      tag: "dsm_" + String(al.style || al.kind || "live") + "_" + String(al.id || Date.now()),
       renotify: true,
       vibrate: v89State.cfg.vibrate ? [180, 70, 180, 70, 240] : undefined
     };
     try {
       if (navigator.serviceWorker && navigator.serviceWorker.ready) {
         navigator.serviceWorker.ready.then(function(reg) {
-          if (reg && reg.showNotification) reg.showNotification(String(al.title || "डीएसएम प्राइम"), opts);
+          if (reg && reg.showNotification) reg.showNotification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts);
         }).catch(function() {
-          try { new Notification(String(al.title || "डीएसएम प्राइम"), opts); } catch (e) {}
+          try { new Notification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts); } catch (e) {}
         });
       } else {
-        new Notification(String(al.title || "डीएसएम प्राइम"), opts);
+        new Notification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts);
       }
     } catch (e) {}
   }
@@ -267,7 +292,15 @@
         + ".v89-al-tm{font-size:8.2px;color:#7CE8FF;font-family:monospace;white-space:nowrap;}"
         + ".v89-al-txt{font-size:9px;color:#CBD5E1;line-height:1.38;}"
         + ".v89-badge{position:absolute;top:2px;right:2px;min-width:14px;height:14px;padding:0 3px;border-radius:99px;background:#FF2E54;color:#FFFFFF;font-size:8px;font-weight:900;display:none;align-items:center;justify-content:center;line-height:1;pointer-events:none;}"
-        + ".v89-cmd-box{font-family:monospace;font-size:8.3px;color:#FFE047;background:#02050C;border:1px solid rgba(255,224,71,0.42);border-radius:7px;padding:6px 7px;word-break:break-all;line-height:1.4;}";
+        + ".v89-cmd-box{font-family:monospace;font-size:8.3px;color:#FFE047;background:#02050C;border:1px solid rgba(255,224,71,0.42);border-radius:7px;padding:6px 7px;word-break:break-all;line-height:1.4;}"
+        + ".v89-empty{text-align:center;color:#64748B;font-size:9.5px;padding:18px 8px;}"
+        + ".v96-tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:6px 9px 0;background:#070C17;border-bottom:1px solid #1E293B;flex-shrink:0;}"
+        + ".v96-tab{height:28px;border:1px solid #1E293B;border-bottom:none;border-radius:8px 8px 0 0;background:#040812;color:#94A3B8;font-size:8.8px;font-weight:900;cursor:pointer;}"
+        + ".v96-tab.on{background:#0B1324;color:#FFE047;border-color:#FFE047;}"
+        + ".v96-inp{width:100%;min-height:29px;background:#020612;border:1px solid #334155;border-radius:7px;padding:5px 8px;color:#FFFFFF;font-size:9.2px;outline:none;font-family:inherit;}"
+        + ".v96-ta{width:100%;min-height:86px;background:#020612;border:1px solid #334155;border-radius:7px;padding:6px 8px;color:#FFFFFF;font-size:9px;outline:none;line-height:1.45;resize:vertical;font-family:inherit;}"
+        + ".v96-chip{padding:3px 6px;border-radius:6px;border:1px solid #334155;background:#0A1222;color:#7CE8FF;font-size:8.2px;font-weight:800;cursor:pointer;}"
+        + ".v89-it-b{white-space:pre-line;}";
       document.head.appendChild(st);
     }
 
@@ -287,7 +320,7 @@
       bd.id = "v89NotifBackdrop";
       bd.innerHTML = '<div id="v89NotifPanel" role="dialog" aria-label="प्रोफेशनल फोन नोटिफिकेशन केंद्र">'
         + '<div class="v89-hd">'
-        + '  <div class="v89-hd-l"><span>🔔 प्रोफेशनल फोन अलर्ट केंद्र</span></div>'
+        + '  <div class="v89-hd-l"><span>🔔 DSM PRIME EXCHANGE INDIA</span></div>'
         + '  <div class="v89-hd-r">'
         + '    <button type="button" class="wl-icon-act" style="color:#00E5FF;" onclick="toggleVoiceStudioPanel(event)" title="डीएसएम वॉइस स्टूडियो खोलें">🎙️</button>'
         + '    <button type="button" class="wl-icon-act" onclick="v89RefreshAlerts(true,event)" title="ताज़ा अलर्ट खींचें">↻</button>'
@@ -295,17 +328,159 @@
         + '    <button type="button" class="wl-icon-act" onclick="closeProNotifPanel(event)" title="बंद करें">✕</button>'
         + '  </div>'
         + '</div>'
+        + '<div class="v96-tabs">'
+        + '  <button type="button" id="v96Tab_status" class="v96-tab on" onclick="v96SetNotifTab(\'status\',event)">🔔 अलर्ट व इतिहास</button>'
+        + '  <button type="button" id="v96Tab_rules" class="v96-tab" onclick="v96SetNotifTab(\'rules\',event)">🎛️ कस्टम नियम</button>'
+        + '  <button type="button" id="v96Tab_studio" class="v96-tab" onclick="v96SetNotifTab(\'studio\',event)">✍️ संदेश स्टूडियो</button>'
+        + '</div>'
         + '<div id="v89NotifBody" class="v89-body"></div>'
         + '</div>';
       document.body.appendChild(bd);
     }
   }
 
+  function v96SyncTabButtons() {
+    ["status", "rules", "studio"].forEach(function(t) {
+      var b = document.getElementById("v96Tab_" + t);
+      if (b) b.classList.toggle("on", v89State.tab === t);
+    });
+  }
+
+  function v96RenderRulesTab() {
+    var rt = v89State.newRuleType || "candle_close";
+    var rules = Array.isArray(v89State.rules) ? v89State.rules : [];
+    var html = "";
+
+    html += '<div class="v89-card" style="border-color:#00E5FF;">'
+      + '<div class="v89-row"><strong>🎛️ नया कस्टम नोटिफिकेशन नियम जोड़ें</strong><span style="font-size:8.2px;color:#FFE047;">अलग माँग = अलग स्टाइल</span></div>'
+      + '<span class="v89-sub">जैसे 1 घंटा कैंडल क्लोज़, 15 मिनट सुपरट्रेंड, तय समय रिमाइंडर या प्राइस अलर्ट — हर एक का अपना अलग अंदाज़ व संदेश होगा।</span>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">'
+      + '  <button type="button" class="v89-btn ' + (rt === "candle_close" ? "gld" : "") + '" style="height:26px;font-size:8.4px;" onclick="v96SetNewRuleType(\'candle_close\',event)">⏰ कैंडल क्लोज़</button>'
+      + '  <button type="button" class="v89-btn ' + (rt === "clock_time" ? "gld" : "") + '" style="height:26px;font-size:8.4px;" onclick="v96SetNewRuleType(\'clock_time\',event)">🗓️ तय समय</button>'
+      + '  <button type="button" class="v89-btn ' + (rt === "price_cross" ? "gld" : "") + '" style="height:26px;font-size:8.4px;" onclick="v96SetNewRuleType(\'price_cross\',event)">🎯 प्राइस अलर्ट</button>'
+      + '</div>';
+
+    html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+      + '  <input id="v96RuleName" class="v96-inp" type="text" placeholder="नियम नाम (जैसे: 1 घंटा क्लोज़)" />'
+      + '  <select id="v96RuleSym" class="v96-inp"><option value="ETHUSD">ETHUSD</option><option value="BTCUSD">BTCUSD</option></select>'
+      + '</div>';
+
+    if (rt === "candle_close") {
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+        + '  <select id="v96RuleTf" class="v96-inp">'
+        + '    <option value="1h" selected>1h (1 घंटा)</option><option value="4h">4h (4 घंटा)</option><option value="15m">15m (15 मिनट)</option><option value="30m">30m (30 मिनट)</option><option value="5m">5m (5 मिनट)</option><option value="10m">10m (10 मिनट)</option><option value="1d">1d (1 दिन)</option>'
+        + '  </select>'
+        + '  <select id="v96RuleTrig" class="v96-inp">'
+        + '    <option value="every_close">हर कैंडल क्लोज़ पर</option><option value="st_flip">केवल ST फ्लिप पर</option>'
+        + '  </select>'
+        + '</div>'
+        + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+        + '  <input id="v96RuleStP" class="v96-inp" type="number" value="1" min="1" max="200" placeholder="ST पीरियड (1)" />'
+        + '  <input id="v96RuleStM" class="v96-inp" type="number" value="1.0" step="0.1" min="0" max="20" placeholder="ST गुणक (1.0)" />'
+        + '</div>';
+    } else if (rt === "clock_time") {
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+        + '  <input id="v96RuleTime" class="v96-inp" type="time" value="17:25" />'
+        + '  <select id="v96RuleDays" class="v96-inp"><option value="daily">रोज़ाना (7 दिन)</option><option value="weekdays">सोम से शुक्र</option></select>'
+        + '</div>';
+    } else {
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+        + '  <select id="v96RuleDir" class="v96-inp"><option value="above">भाव ऊपर जाने पर (&gt;=)</option><option value="below">भाव नीचे आने पर (&lt;=)</option></select>'
+        + '  <input id="v96RulePx" class="v96-inp" type="number" step="0.1" placeholder="लक्ष्य भाव $ (जैसे 1500)" />'
+        + '</div>';
+    }
+
+    html += '<input id="v96RuleTitle" class="v96-inp" type="text" placeholder="कस्टम शीर्षक (खाली छोड़ें तो प्रोफेशनल ऑटो स्टाइल)" />'
+      + '<textarea id="v96RuleBody" class="v96-ta" style="min-height:54px;" placeholder="कस्टम संदेश (खाली छोड़ें तो प्रोफेशनल ऑटो रिपोर्ट)"></textarea>'
+      + '<button type="button" class="v89-btn grn" style="width:100%;" onclick="v96SaveNewRule(event)">➕ कस्टम नियम जोड़ें व चालू करें</button>'
+      + '</div>';
+
+    html += '<div class="v89-card">'
+      + '<div class="v89-row"><strong>📋 सक्रिय कस्टम नियम (' + rules.length + ')</strong><button type="button" class="v89-btn" style="height:22px;font-size:8.2px;" onclick="v96LoadStudio(true,event)">↻ ताज़ा</button></div>';
+
+    if (!rules.length) {
+      html += '<div class="v89-empty">अभी कोई अलग कस्टम नियम नहीं जुड़ा है। ऊपर से <strong>1h कैंडल क्लोज़</strong>, <strong>तय समय</strong> या <strong>प्राइस अलर्ट</strong> जोड़ें।</div>';
+    } else {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        var ico = (r.type === "clock_time") ? "🗓️" : ((r.type === "price_cross") ? "🎯" : "⏰");
+        var metaT = (r.type === "clock_time")
+          ? (r.time_ist + " IST · " + (r.days === "weekdays" ? "सोम-शुक्र" : "रोज़ाना") + " · " + r.symbol)
+          : ((r.type === "price_cross")
+            ? (r.symbol + " " + (r.direction === "below" ? "<=" : ">=") + " $" + r.target_price)
+            : (r.symbol + " · " + r.tf + " · " + (r.trigger === "st_flip" ? "केवल ST फ्लिप" : "हर क्लोज़") + " · ST(" + r.st_period + "," + r.st_mult + ")"));
+        var stKey = (r.type === "clock_time") ? "custom_schedule" : ((r.type === "price_cross") ? "custom_price" : "custom_candle");
+        html += '<div class="v89-item sig">'
+          + '<div class="v89-it-t"><span>' + ico + ' ' + v89Esc(r.name || "कस्टम नियम") + '</span><span style="color:#00E5FF;font-size:8.2px;">' + v89Esc(metaT) + '</span></div>'
+          + (r.custom_title ? ('<div class="v89-it-b" style="color:#FFE047;">' + v89Esc(r.custom_title) + '</div>') : '')
+          + '<div style="display:flex;gap:4px;margin-top:4px;">'
+          + '  <button type="button" class="v89-tog ' + (r.enabled ? "on" : "") + '" data-rid="' + v89Esc(r.id) + '" onclick="v96ToggleRuleEl(this,event)">' + (r.enabled ? "ON" : "OFF") + '</button>'
+          + '  <button type="button" class="v89-btn gld" style="height:23px;font-size:8.2px;flex:1;" data-st="' + stKey + '" data-tf="' + v89Esc(r.tf || "1h") + '" data-sym="' + v89Esc(r.symbol || "ETHUSD") + '" onclick="v96TestStyleEl(this,event)">▶ इस स्टाइल का टेस्ट</button>'
+          + '  <button type="button" class="v89-btn red" style="height:23px;font-size:8.2px;" data-rid="' + v89Esc(r.id) + '" onclick="v96DeleteRuleEl(this,event)">🗑</button>'
+          + '</div>'
+          + '</div>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function v96RenderStudioTab() {
+    var sk = v89State.editStyle || "trade_flip";
+    var cur = (v89State.templates && v89State.templates[sk]) || { title: "", body: "" };
+    var chips = ["{लाभ}", "{एंट्री}", "{एग्ज़िट}", "{शुल्क}", "{दिन_महीना}", "{समय}", "{कैंडल}", "{भाव}", "{कॉइन}", "{टाइमफ्रेम}", "{सिग्नल}", "{कारण}", "{रफ़्तार}", "{संदेश}"];
+    var chipHtml = chips.map(function(ch) {
+      return '<button type="button" class="v96-chip" data-tok="' + v89Esc(ch) + '" onclick="v96InsertChipEl(this,event)">' + v89Esc(ch) + '</button>';
+    }).join("");
+
+    var html = "";
+    html += '<div class="v89-card" style="border-color:#FFE047;">'
+      + '<div class="v89-row"><strong>✍️ संदेश कस्टमाइज़ेशन स्टूडियो</strong><span style="font-size:8.2px;color:#00FFAA;">DSM PRIME EXCHANGE INDIA</span></div>'
+      + '<span class="v89-sub">यहाँ हर तरह के नोटिफिकेशन का शीर्षक और बड़ा खुलने वाला 6-बिंदु संदेश आप खुद बदल सकते हैं (नीचे 1-टैप चिप दबाकर कोई भी आंकड़ा जोड़ें):</span>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">'
+      + '  <button type="button" class="v89-btn ' + (sk === "trade_flip" ? "gld" : "") + '" style="height:26px;font-size:8.3px;" onclick="v96PickStyle(\'trade_flip\',event)">⚡ लाइव ट्रेड फ्लिप</button>'
+      + '  <button type="button" class="v89-btn ' + (sk === "custom_candle" ? "gld" : "") + '" style="height:26px;font-size:8.3px;" onclick="v96PickStyle(\'custom_candle\',event)">⏰ कस्टम कैंडल क्लोज़</button>'
+      + '  <button type="button" class="v89-btn ' + (sk === "custom_schedule" ? "gld" : "") + '" style="height:26px;font-size:8.3px;" onclick="v96PickStyle(\'custom_schedule\',event)">🗓️ तय समय अलर्ट</button>'
+      + '  <button type="button" class="v89-btn ' + (sk === "custom_price" ? "gld" : "") + '" style="height:26px;font-size:8.3px;" onclick="v96PickStyle(\'custom_price\',event)">🎯 प्राइस अलर्ट</button>'
+      + '</div>'
+      + '<span class="v89-sub" style="color:#FFE047;">शीर्षक (नोटिफिकेशन की पहली लाइन):</span>'
+      + '<input id="v96TplTitle" class="v96-inp" type="text" value="' + v89Esc(cur.title) + '" />'
+      + '<span class="v89-sub" style="color:#00E5FF;">बड़ा खुलने वाला संदेश (खींचने पर दिखेगा):</span>'
+      + '<textarea id="v96TplBody" class="v96-ta">' + v89Esc(cur.body) + '</textarea>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:4px;">' + chipHtml + '</div>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">'
+      + '  <button type="button" class="v89-btn grn" style="font-size:8.5px;" onclick="v96SaveTemplate(event)">💾 सेव करें</button>'
+      + '  <button type="button" class="v89-btn gld" style="font-size:8.5px;" onclick="v96TestCurrentTemplate(event)">🎨 टेस्ट बैनर</button>'
+      + '  <button type="button" class="v89-btn red" style="font-size:8.5px;" onclick="v96ResetTemplates(event)">↺ डिफ़ॉल्ट</button>'
+      + '</div>'
+      + '</div>';
+
+    html += '<div class="v89-card">'
+      + '<div class="v89-row"><strong>☁️ बिना वीपीएस ₹0 क्लाउडफ्लेयर बैकअप (वैकल्पिक)</strong><span style="font-size:8.2px;color:#7CE8FF;">24x7 मुफ़्त</span></div>'
+      + '<span class="v89-sub">यदि किसी महीने वीपीएस बंद रहे, तो बैकअप पैक में दी गई <strong>dsm_cloudflare_worker.js</strong> फाइल को अपने मुफ़्त क्लाउडफ्लेयर खाते में डालकर उसका लिंक यहाँ सहेजें — नियम व अलर्ट वहीं से चलते रहेंगे:</span>'
+      + '<input id="v96CfUrlInp" class="v96-inp" type="url" value="' + v89Esc(v89State.cfUrl || "") + '" placeholder="https://dsm-alerts.yourname.workers.dev (वैकल्पिक)" />'
+      + '<button type="button" class="v89-btn" style="width:100%;border-color:#00E5FF;color:#7CE8FF;" onclick="v96SaveCfUrl(event)">💾 ₹0 बैकअप लिंक सेव करें</button>'
+      + '</div>';
+
+    return html;
+  }
+
   function v89RenderPanel() {
     var body = document.getElementById("v89NotifBody");
     if (!body) return;
+    v96SyncTabButtons();
+
+    if (v89State.tab === "rules") {
+      body.innerHTML = v96RenderRulesTab();
+      return;
+    }
+    if (v89State.tab === "studio") {
+      body.innerHTML = v96RenderStudioTab();
+      return;
+    }
+
     var perm = ("Notification" in window) ? Notification.permission : "unsupported";
-    var permTxt = perm === "granted" ? "🟢 अनुमति चालू" : (perm === "denied" ? "🔴 ब्राउज़र में ब्लॉक" : "🟡 अनुमति बाकी");
+    var permTxt = perm === "granted" ? "🟢 अनुमति चालू" : (perm === "denied" ? "🔴 ब्लॉक (क्रोम सेटिंग में खोलें)" : "🟡 अभी चालू नहीं");
     var ps = v89State.pushStatus || {};
     var lockTxt = (ps.push_ready && ps.sub_count > 0)
       ? ("🟢 सक्रिय (" + ps.sub_count + " फोन जुड़ा)")
@@ -322,7 +497,7 @@
       diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
     }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 फोन नोटिफिकेशन व लॉक-स्क्रीन स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 95</span></div>'
+      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 96</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'
@@ -335,29 +510,29 @@
       + '</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <button type="button" class="v89-btn grn" onclick="v89EnablePhonePush(event)">🔔 नोटिफिकेशन चालू करें</button>'
-      + '  <button type="button" class="v89-btn gld" onclick="v89SendTestAlert(0,event)">🧪 अभी टेस्ट अलर्ट</button>'
+      + '  <button type="button" class="v89-btn gld" onclick="v96TestStyle(\'trade_flip\',\'10m\',\'ETHUSD\',event)">🎨 6-बिंदु बैनर टेस्ट</button>'
       + '</div>'
       + '<button type="button" class="v89-btn" style="width:100%;border-color:#00E5FF;color:#7CE8FF;" onclick="v89SendTestAlert(5,event)">🔒 5 सेकंड बैकग्राउंड/लॉक-स्क्रीन टेस्ट (दबाकर दूसरे ऐप में जाएँ या लॉक करें)</button>'
       + diagHtml;
 
     if (!ps.lib_installed) {
-      html += '<div style="margin-top:2px;font-size:8.4px;color:#FFE047;line-height:1.4;">'
-        + 'ऐप खुले होने पर सभी अलर्ट अभी तुरंत बजेंगे। <strong>फोन लॉक होने पर भी पुश</strong> पाने हेतु टर्मियस में केवल 1 बार यह 3-सेकंड कमांड चलाएँ:'
+      html += '<div style="font-size:8.4px;color:#FFE047;line-height:1.45;margin-top:2px;">'
+        + 'फोन ऐप खुला रहने पर अलर्ट अभी तुरंत चलेंगे। <strong>फोन लॉक होने पर भी 24x7 बैकग्राउंड पुश</strong> पाने हेतु टर्मियस में केवल 1 बार यह कमांड चलाएँ:'
         + '</div>'
         + '<div class="v89-cmd-box">' + vpsCmd + '</div>'
-        + '<button type="button" class="v89-btn" style="height:26px;font-size:8.8px;" onclick="v89CopyVpsPushCmd(event)">📋 लॉक-स्क्रीन पुश कमांड कॉपी करें</button>';
+        + '<button type="button" class="v89-btn" style="height:26px;font-size:8.8px;" onclick="v89CopyVpsPushCmd(event)">📋 वीपीएस पुश कमांड कॉपी करें</button>';
     }
     html += '</div>';
 
     html += '<div class="v89-card">'
-      + '<div class="v89-row"><strong>⚙ किन-किन घटनाओं पर नोटिफिकेशन आए</strong></div>'
-      + '<div class="v89-row"><div><span>⚡ 10m कैंडल क्लोज़ सिग्नल (BUY/SELL)</span><span class="v89-sub">सुपरट्रेंड (1,1) क्लोज़ होते ही सटीक सेकंड सहित</span></div><button type="button" class="v89-tog ' + (c.onSignal ? "on" : "") + '" onclick="v89ToggleCfg(\'onSignal\',event)">' + (c.onSignal ? "ON" : "OFF") + '</button></div>'
-      + '<div class="v89-row"><div><span>✅ DSMAUTOSP ट्रेड एग्ज़िट रिपोर्ट</span><span class="v89-sub">एंट्री → एग्ज़िट भाव, शुद्ध लाभ-हानि व घंटा:मिनट:सेकंड</span></div><button type="button" class="v89-tog ' + (c.onExit ? "on" : "") + '" onclick="v89ToggleCfg(\'onExit\',event)">' + (c.onExit ? "ON" : "OFF") + '</button></div>'
-      + '<div class="v89-row"><div><span>🚀 DSMAUTOSP नया ट्रेड एंट्री रिपोर्ट</span><span class="v89-sub">नई दिशा, लॉट, एंट्री भाव व निष्पादन समय</span></div><button type="button" class="v89-tog ' + (c.onEntry ? "on" : "") + '" onclick="v89ToggleCfg(\'onEntry\',event)">' + (c.onEntry ? "ON" : "OFF") + '</button></div>'
-      + '<div class="v89-row"><div><span>🔔 प्रोफेशनल घंटी आवाज़ · 📳 कंपन</span><span class="v89-sub">हर अलर्ट पर साफ घंटी व हल्का कंपन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔔 ON" : "मूक") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
+      + '<div class="v89-row"><strong>🎛️ किन घटनाओं पर अलर्ट चाहिए</strong><span style="font-size:8.4px;color:#00FFAA;">24x7 लाइव</span></div>'
+      + '<div class="v89-row"><div><span>⚡ कैंडल बंद सिग्नल</span><span class="v89-sub">BUY / SELL फ्लिप क्लोज़ होते ही</span></div><button type="button" class="v89-tog ' + (c.onSignal ? "on" : "") + '" onclick="v89ToggleCfg(\'onSignal\',event)">' + (c.onSignal ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v89-row"><div><span>✅ ट्रेड एग्ज़िट व शुद्ध लाभ-हानि</span><span class="v89-sub">एंट्री, एग्ज़िट, शुल्क व शुद्ध ₹ लाभ-हानि</span></div><button type="button" class="v89-tog ' + (c.onExit ? "on" : "") + '" onclick="v89ToggleCfg(\'onExit\',event)">' + (c.onExit ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v89-row"><div><span>🚀 नई ट्रेड एंट्री व रफ़्तार</span><span class="v89-sub">लॉट, एंट्री भाव, लीवरेज व मिलीसेकंड</span></div><button type="button" class="v89-tog ' + (c.onEntry ? "on" : "") + '" onclick="v89ToggleCfg(\'onEntry\',event)">' + (c.onEntry ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v89-row"><div><span>🔔 घंटी आवाज़ व कंपन</span><span class="v89-sub">सुखद प्रोफेशनल टोन व वाइब्रेशन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔊 ON" : "OFF") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
       + '<div class="v89-row"><div><span>🔊 हिंदी आवाज़ में बोलकर बताएँ</span><span class="v89-sub">ऐप खुले रहने पर ट्रेड व सिग्नल हिंदी में सुनें</span></div><button type="button" class="v89-tog ' + (c.voice ? "on" : "") + '" onclick="v89ToggleCfg(\'voice\',event)">' + (c.voice ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>📡 बिना वीपीएस स्थानीय चार्ट अलर्ट (₹0 मुफ़्त)</span><span class="v89-sub">वीपीएस बंद होने पर भी खुले ऐप में कैंडल क्लोज़ पर सुनहरे लोगो संग अलर्ट</span></div><button type="button" class="v89-tog ' + (c.localOfflineAlert !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'localOfflineAlert\',event)">' + (c.localOfflineAlert !== false ? "ON" : "OFF") + '</button></div>'
-      + '<div style="font-size:8.2px;color:#7CE8FF;background:#030712;border:1px solid #1E293B;border-radius:7px;padding:4px 7px;">⚡ 1 संपूर्ण सुपर-नोटिफिकेशन (सिग्नल + एग्ज़िट + एंट्री एक साथ) · 24 घंटे वैधता सक्रिय</div>'
+      + '<div style="font-size:8.2px;color:#7CE8FF;background:#030712;border:1px solid #1E293B;border-radius:7px;padding:4px 7px;">🎨 बड़ा सुनहरा DSM PRIME EXCHANGE INDIA बैनर + 6-बिंदु विस्तारित रिपोर्ट + 24 घंटे वैधता सक्रिय</div>'
       + '</div>';
 
     html += '<div class="v89-card">'
@@ -367,25 +542,22 @@
       + '</div>';
 
     if (!v89State.alerts.length) {
-      html += '<div style="font-size:9.4px;color:#94A3B8;text-align:center;padding:12px 4px;">अभी तक कोई अलर्ट दर्ज नहीं है — ऊपर "अभी टेस्ट अलर्ट" दबाकर जांचें।</div>';
+      html += '<div class="v89-empty">अभी तक कोई अलर्ट नहीं आया है। ऊपर <strong>6-बिंदु बैनर टेस्ट</strong> दबाकर अपना सुनहरा विस्तारित नोटिफिकेशन अभी परखें!</div>';
     } else {
       for (var i = 0; i < v89State.alerts.length; i++) {
-        var a = v89State.alerts[i];
-        var clsA = a.kind === "signal" ? "signal" : (a.kind === "entry" ? "entry" : (a.kind === "exit" ? (Number(a.pnl_inr || 0) >= 0 ? "exit-win" : "exit-loss") : ""));
-        html += '<div class="v89-al-item ' + clsA + '">'
-          + '<div class="v89-al-top"><span>' + v89Esc(a.title) + '</span><span class="v89-al-tm">' + v89Esc(a.ist_time || "") + '</span></div>'
-          + '<div class="v89-al-txt">' + v89Esc(a.body) + '</div>'
+        var al = v89State.alerts[i];
+        var cls = al.kind === "exit" ? (Number(al.pnl_inr || 0) >= 0 ? "win" : "loss") : (al.kind === "entry" ? "ent" : "sig");
+        html += '<div class="v89-item ' + cls + '">'
+          + '<div class="v89-it-t"><span>' + v89Esc(al.title || "") + '</span><span style="color:#94A3B8;font-size:8.2px;font-family:monospace;">' + v89Esc(al.ist_time || "") + '</span></div>'
+          + '<div class="v89-it-b">' + v89Esc(al.body || "") + '</div>'
           + '</div>';
       }
     }
     html += '</div>';
 
-    if (body.__v89LastHtml !== html) {
-      var sc = body.scrollTop || 0;
-      body.__v89LastHtml = html;
-      body.innerHTML = html;
-      if (sc > 0) body.scrollTop = sc;
-    }
+    var prevSc = body.scrollTop || 0;
+    body.innerHTML = html;
+    if (prevSc > 0) body.scrollTop = prevSc;
   }
 
   window.v89CopyVpsPushCmd = function(ev) {
@@ -508,7 +680,7 @@
         ts: Math.floor(Date.now() / 1000),
         ist_time: pad(dt.getHours()) + ":" + pad(dt.getMinutes()) + ":" + pad(dt.getSeconds()) + " IST",
         kind: "test",
-        title: "🔔 डीएसएम प्राइम · परीक्षण अलर्ट",
+        title: "🔔 DSM PRIME EXCHANGE INDIA · परीक्षण अलर्ट",
         body: "आपका प्रोफेशनल फोन नोटिफिकेशन, घंटी और हिंदी आवाज़ 100% चालू है।"
       };
       v89State.alerts.unshift(localAl);
@@ -660,7 +832,7 @@
         ts: Math.floor(Date.now() / 1000),
         ist_time: nowStr,
         kind: "signal",
-        title: "⚡ डीएसएम प्राइम · " + String(tfId || "10m") + " कैंडल बंद · " + lbl + " सिग्नल (स्थानीय ₹0)",
+        title: "⚡ DSM PRIME EXCHANGE INDIA · " + String(tfId || "10m") + " कैंडल बंद · " + lbl + " सिग्नल (स्थानीय ₹0)",
         body: String(symId || "ETHUSD") + " · सुपरट्रेंड (" + stP + ", " + stM + ") क्लोज़ $" + Number(cSt.close || 0).toFixed(2) + " · समय " + nowStr,
         symbol: String(symId || "ETHUSD"),
         side: side,
@@ -702,6 +874,236 @@
     });
   }
 
+  /* ================= v96 NOTIFICATION STUDIO, CUSTOM RULES & ₹0 CLOUDFLARE URL HANDLERS ================= */
+  var V96_CF_KEY = "dsm_v96_cf_worker_url_v1";
+
+  function v96LoadLocalStudioExtras() {
+    try {
+      if (window.__dsmLS) {
+        v89State.cfUrl = String(window.__dsmLS.getItem(V96_CF_KEY) || "").trim();
+      }
+    } catch (e) {}
+  }
+
+  window.v96LoadStudio = function(notify, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89ApiFetch("/api/notif/studio", "GET").then(function(res) {
+      if (res && res.ok) {
+        if (res.templates && typeof res.templates === "object") v89State.templates = res.templates;
+        if (Array.isArray(res.rules)) v89State.rules = res.rules;
+        if (res.push_status) v89State.pushStatus = res.push_status;
+        v89State.studioLoaded = true;
+        if (v89State.open) v89RenderPanel();
+        if (notify && typeof showSmartToast === "function") showSmartToast("✅ कस्टम नियम व संदेश स्टूडियो ताज़ा हो गया");
+      }
+    }).catch(function() {
+      if (notify && typeof showSmartToast === "function") showSmartToast("⚠ वीपीएस से संपर्क नहीं हुआ");
+    });
+  };
+
+  window.v96SetNotifTab = function(t, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89State.tab = t;
+    v89RenderPanel();
+    if ((t === "rules" || t === "studio") && !v89State.studioLoaded) {
+      window.v96LoadStudio(false);
+    }
+  };
+
+  window.v96SetNewRuleType = function(rt, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89State.newRuleType = rt;
+    v89RenderPanel();
+  };
+
+  window.v96PickStyle = function(sk, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89State.editStyle = sk;
+    v89RenderPanel();
+  };
+
+  window.v96InsertChip = function(tok, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var ta = document.getElementById("v96TplBody");
+    if (!ta) return;
+    var s = ta.selectionStart || ta.value.length;
+    var e = ta.selectionEnd || ta.value.length;
+    ta.value = ta.value.slice(0, s) + tok + ta.value.slice(e);
+    ta.focus();
+    try { ta.setSelectionRange(s + tok.length, s + tok.length); } catch (er) {}
+  };
+
+  window.v96InsertChipEl = function(btn, ev) {
+    if (!btn) return;
+    window.v96InsertChip(btn.getAttribute("data-tok") || "", ev);
+  };
+
+  window.v96SaveTemplate = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var sk = v89State.editStyle || "trade_flip";
+    var tEl = document.getElementById("v96TplTitle");
+    var bEl = document.getElementById("v96TplBody");
+    var obj = {};
+    obj[sk] = {
+      title: tEl ? tEl.value.trim() : "",
+      body: bEl ? bEl.value.trim() : ""
+    };
+    v89State.templates[sk] = obj[sk];
+    v89ApiFetch("/api/notif/templates", "POST", { templates: obj }).then(function(res) {
+      if (res && res.ok) {
+        if (res.templates) v89State.templates = res.templates;
+        if (typeof showSmartToast === "function") showSmartToast("✅ संदेश प्रारूप मुंबई वीपीएस में सुरक्षित सेव हो गया");
+      } else if (typeof showSmartToast === "function") {
+        showSmartToast("⚠ " + ((res && res.error) || "सेव विफल"));
+      }
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ पहले मुंबई वीपीएस जोड़ें");
+    });
+  };
+
+  window.v96ResetTemplates = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89ApiFetch("/api/notif/templates", "POST", { reset: true }).then(function(res) {
+      if (res && res.ok && res.templates) {
+        v89State.templates = res.templates;
+        v89RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("↺ प्रोफेशनल डिफ़ॉल्ट संदेश वापस आ गए");
+      }
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ वीपीएस से संपर्क नहीं हुआ");
+    });
+  };
+
+  window.v96TestCurrentTemplate = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var sk = v89State.editStyle || "trade_flip";
+    var tEl = document.getElementById("v96TplTitle");
+    var bEl = document.getElementById("v96TplBody");
+    window.v96TestStyle(sk, sk === "custom_candle" ? "1h" : "10m", "ETHUSD", ev, tEl ? tEl.value : "", bEl ? bEl.value : "");
+  };
+
+  window.v96TestStyle = function(styleKey, tf, sym, ev, customT, customB) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89ApiFetch("/api/notif/test-style", "POST", {
+      style: styleKey || "trade_flip",
+      tf: tf || "10m",
+      symbol: sym || "ETHUSD",
+      custom_title: customT || "",
+      custom_body: customB || ""
+    }).then(function(res) {
+      if (res && res.ok && res.alert) {
+        if (res.push_status) v89State.pushStatus = res.push_status;
+        v89State.seenIds[res.alert.id] = 1;
+        v89State.alerts.unshift(res.alert);
+        v89SaveSeen();
+        v89SaveAlertsCache();
+        v89DispatchLocalAlert(res.alert);
+        if (res.alert.push_result && typeof showSmartToast === "function") {
+          var pr = res.alert.push_result;
+          if (pr.ok) showSmartToast("✅ 6-बिंदु बैनर पुश सफल (कोड " + (pr.code || 201) + ") — ऊपर से नीचे खींचकर बड़ा बैनर देखें!");
+          else if (pr.error) showSmartToast("⚠ पुश त्रुटि: " + pr.error);
+        }
+        v89RenderPanel();
+      }
+    }).catch(function() {
+      var localDemo = {
+        id: "TEST96_" + Date.now(),
+        ts: Math.floor(Date.now() / 1000),
+        ist_time: new Date().toLocaleTimeString("hi-IN"),
+        kind: "entry",
+        style: styleKey || "trade_flip",
+        title: customT || "⚡ DSM PRIME EXCHANGE INDIA | 10m BUY फ्लिप | +₹18.40",
+        body: customB || "1. लाभ/हानि: +₹18.40 (+$0.22 शुद्ध)\n2. एंट्री/एग्ज़िट: SHORT बंद $1428.10 | नई एंट्री LONG $1428.10 (1L, 25x)\n3. कुल शुल्क: ₹1.43 (ब्रोकरेज + 18% GST)\n4. दिन व समय: आज | " + new Date().toLocaleTimeString("hi-IN") + "\n5. कैंडल: हरी तेज़ी कैंडल · बुलिश एंगल्फिंग\n6. कारण: 10m सुपरट्रेंड (1,1.0) पक्की कैंडल क्लोज़िंग"
+      };
+      v89DispatchLocalAlert(localDemo);
+    });
+  };
+
+  window.v96TestStyleEl = function(btn, ev) {
+    if (!btn) return;
+    window.v96TestStyle(btn.getAttribute("data-st") || "custom_candle", btn.getAttribute("data-tf") || "1h", btn.getAttribute("data-sym") || "ETHUSD", ev);
+  };
+
+  window.v96SaveNewRule = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var rt = v89State.newRuleType || "candle_close";
+    var g = function(id) { var e = document.getElementById(id); return e ? e.value.trim() : ""; };
+    var rule = {
+      type: rt,
+      enabled: true,
+      name: g("v96RuleName") || (rt === "clock_time" ? ("समय अलर्ट " + g("v96RuleTime")) : (rt === "price_cross" ? (g("v96RuleSym") + " प्राइस अलर्ट") : (g("v96RuleTf") + " कैंडल क्लोज़"))),
+      symbol: g("v96RuleSym") || "ETHUSD",
+      tf: g("v96RuleTf") || "1h",
+      trigger: g("v96RuleTrig") || "every_close",
+      st_period: Number(g("v96RuleStP") || 1),
+      st_mult: Number(g("v96RuleStM") || 1.0),
+      time_ist: g("v96RuleTime") || "17:25",
+      days: g("v96RuleDays") || "daily",
+      direction: g("v96RuleDir") || "above",
+      target_price: Number(g("v96RulePx") || 0),
+      custom_title: g("v96RuleTitle"),
+      custom_body: g("v96RuleBody")
+    };
+    if (rt === "price_cross" && (!isFinite(rule.target_price) || rule.target_price <= 0)) {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ कृपया सही लक्ष्य भाव ($) भरें");
+      return;
+    }
+    v89ApiFetch("/api/notif/rules/save", "POST", { rule: rule }).then(function(res) {
+      if (res && res.ok) {
+        if (Array.isArray(res.rules)) v89State.rules = res.rules;
+        v89RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("✅ कस्टम नियम जुड़ गया — अब ठीक समय पर अलग स्टाइल में अलर्ट आएगा!");
+      } else if (typeof showSmartToast === "function") {
+        showSmartToast("⚠ " + ((res && res.error) || "नियम सेव नहीं हुआ"));
+      }
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ पहले मुंबई वीपीएस जोड़ें");
+    });
+  };
+
+  window.v96ToggleRule = function(rid, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89ApiFetch("/api/notif/rules/toggle", "POST", { id: rid }).then(function(res) {
+      if (res && res.ok && Array.isArray(res.rules)) {
+        v89State.rules = res.rules;
+        v89RenderPanel();
+      }
+    }).catch(function() {});
+  };
+
+  window.v96ToggleRuleEl = function(btn, ev) {
+    if (!btn) return;
+    window.v96ToggleRule(btn.getAttribute("data-rid") || "", ev);
+  };
+
+  window.v96DeleteRule = function(rid, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v89ApiFetch("/api/notif/rules/delete", "POST", { id: rid }).then(function(res) {
+      if (res && res.ok && Array.isArray(res.rules)) {
+        v89State.rules = res.rules;
+        v89RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("🗑 कस्टम नियम हटा दिया गया");
+      }
+    }).catch(function() {});
+  };
+
+  window.v96DeleteRuleEl = function(btn, ev) {
+    if (!btn) return;
+    window.v96DeleteRule(btn.getAttribute("data-rid") || "", ev);
+  };
+
+  window.v96SaveCfUrl = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var el = document.getElementById("v96CfUrlInp");
+    var url = el ? el.value.trim().replace(/\/+$/, "") : "";
+    v89State.cfUrl = url;
+    try { if (window.__dsmLS) window.__dsmLS.setItem(V96_CF_KEY, url); } catch (e) {}
+    if (typeof showSmartToast === "function") {
+      showSmartToast(url ? "✅ ₹0 क्लाउडफ्लेयर बैकअप लिंक सुरक्षित सेव हो गया" : "₹0 बैकअप लिंक हटाया गया");
+    }
+  };
+
+  v96LoadLocalStudioExtras();
   v89LoadStore();
   setTimeout(function() {
     v89InjectStylesAndDom();
