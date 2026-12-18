@@ -147,11 +147,7 @@
         replayState.phase = 'off';
         if (elReplayBar) elReplayBar.classList.remove('open');
         if (document.body) document.body.classList.remove('v65-replay-open');
-        if (typeof window.v94SyncYellowRailOnChart === 'function') window.v94SyncYellowRailOnChart(null, false);
         needLiveReload = true;
-      }
-      if (nextMode === 'replay' && typeof window.v94SyncYellowRailOnChart === 'function') {
-        setTimeout(function() { window.v94SyncYellowRailOnChart(null, false); }, 180);
       }
 
       if (target.sym && SYMBOLS[target.sym] && currentSym !== target.sym) {
@@ -423,7 +419,7 @@
       mode: 'LIVE',
       coin: 'ETH',
       trade_mode: 'futures_only',
-      tf: '10m',
+      tf: '1h',
       lot_mode: 'fixed',
       fixed_lots: 1,
       auto_pct: 100,
@@ -443,7 +439,7 @@
       st_source: 'hl2',
       st_atr_method: 'rma',
       st_ws_enabled: true,
-      chart_type: 'candles',
+      chart_type: 'renko',
       renko_style: 'engulfing',
       renko_close_mode: 'box_close',
       renko_method: 'traditional',
@@ -692,9 +688,10 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 102</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 104</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
+        + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')
         + '</div>'
         + '<div class="mc-grid-2">'
@@ -712,6 +709,17 @@
         + '  <button class="mc-chip ' + (c.trade_mode === 'options_only' ? 'active' : '') + '" onclick="v74McSet(\'trade_mode\',\'options_only\',event)">केवल ऑप्शंस</button>'
         + '  <button class="mc-chip ' + (c.trade_mode === 'both' ? 'active' : '') + '" onclick="v74McSet(\'trade_mode\',\'both\',event)">दोनों</button>'
         + '</div>'
+        + '<div class="mc-lbl" style="margin-top:4px;"><span>ऑटो ट्रेड इंजन (कैंडल से रोक)</span><span style="color:#00FFAA;">' + (c.chart_type === 'renko' ? ('🧱 रेंको ' + c.renko_box_size + 'pt · ' + (c.renko_style === 'engulfing' ? '20pt एंगल्फिंग' : 'सामान्य') + ' (नो TF)') : ('🕯 कैंडल (' + c.tf + ')')) + '</span></div>'
+        + '<div class="mc-grid-2">'
+        + '  <button class="mc-chip ' + (c.chart_type === 'renko' ? 'active' : '') + '" onclick="v74McSet(\'chart_type\',\'renko\',event)">🧱 शुद्ध रेंको (नो TF क्लोज़)</button>'
+        + '  <button class="mc-chip ' + (c.chart_type !== 'renko' ? 'active' : '') + '" onclick="v74McSet(\'chart_type\',\'candles\',event)">🕯 सामान्य कैंडल</button>'
+        + '</div>'
+        + (c.chart_type === 'renko'
+          ? ('<div class="mc-grid-2" style="margin-top:4px;">'
+            + '<div class="mc-field"><label>रेंको पॉइंट बॉक्स (पलटाव 2x)</label><input class="mc-inp" type="number" min="0.1" step="0.5" value="' + c.renko_box_size + '" onchange="v74McInp(\'renko_box_size\',this.value,true)" /></div>'
+            + '<div class="mc-field"><label>क्लोज़िंग नियम</label><button class="mc-chip active" style="height:28px;" onclick="v74McSet(\'renko_close_mode\',\'' + (c.renko_close_mode === 'tf_close' ? 'box_close' : 'tf_close') + '\',event)">' + (c.renko_close_mode === 'tf_close' ? 'TF क्लोज़' : 'तय पॉइंट (नो TF)') + '</button></div>'
+            + '</div>')
+          : '')
         + '<div class="mc-lbl" style="margin-top:4px;"><span>ऑटो ट्रेड टाइमफ्रेम (वीपीएस)</span><span style="color:#FFE047;">' + c.tf + '</span></div>'
         + '<div class="mc-chips">' + tfs.map(function(t) {
             return '<button class="mc-chip ' + (c.tf === t ? 'active' : '') + '" onclick="v74McSet(\'tf\',\'' + t + '\',event)">' + t + '</button>';

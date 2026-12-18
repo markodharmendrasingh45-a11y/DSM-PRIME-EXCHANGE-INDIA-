@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 102
+DSM_VPS_VERSION = 104
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1441,7 +1441,7 @@ MASTER_CONFIG_DEFAULT = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "chart_type": "candles",
+    "chart_type": "renko",
     "renko_style": "engulfing",
     "renko_close_mode": "box_close",
     "renko_method": "traditional",
@@ -1969,7 +1969,7 @@ DSMAUTOSP_VPS_STATE = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "chart_type": "candles",
+    "chart_type": "renko",
     "renko_style": "engulfing",
     "renko_close_mode": "box_close",
     "renko_method": "traditional",
@@ -1982,7 +1982,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v102 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v104 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2069,6 +2069,26 @@ def _dsm_apply_v86_default_10m_once():
         cur["st_mult"] = 1.0
         save_master_config(cur)
         set_state("v86_default_10m_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v104_default_renko_once():
+    """One-time v104 upgrade: locks Mumbai VPS onto Pure Point-Close 10pt/20pt Engulfing Renko ST(1,1) so regular 10m/1h candles NEVER exit or trigger trades!"""
+    try:
+        if get_state("v104_default_renko_applied", False):
+            return
+        cur = load_master_config()
+        cur["chart_type"] = "renko"
+        cur["renko_style"] = "engulfing"
+        cur["renko_close_mode"] = "box_close"
+        cur["renko_method"] = "traditional"
+        cur["renko_box_size"] = 10.0
+        cur["st_period"] = 1
+        cur["st_mult"] = 1.0
+        cur["tf"] = "1h"
+        save_master_config(cur)
+        set_state("v104_default_renko_applied", True)
     except Exception:
         pass
 
@@ -3689,7 +3709,7 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
     with _DSM_RENKO_LOCK:
         if _DSM_RENKO_LIVE_STATE["cfg_key"] != cfg_key:
             saved_r = get_state("renko_live_state_v100", None)
-            if (not is_tf_close) and isinstance(saved_r, dict) and saved_r.get("cfg_key") == cfg_key and len(saved_r.get("bricks") or []) >= 5 and (int(now_s) - int(saved_r.get("seeded_at") or 0)) < 14400:
+            if (not is_tf_close) and isinstance(saved_r, dict) and saved_r.get("cfg_key") == cfg_key and len(saved_r.get("bricks") or []) >= 5 and (int(now_s) - int(saved_r.get("seeded_at") or 0)) < 604800:
                 _DSM_RENKO_LIVE_STATE.update({
                     "cfg_key": cfg_key,
                     "box": float(saved_r["box"]),
@@ -3814,12 +3834,16 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
         _dsm_save_worker_runtime_state()
         return None
 
-    # In box_close mode, ONLY fire when a fresh brick actually closed right now (0% duplicate / 0% repaint)!
+    # v104 Strict Point-Close Engulfing Rule:
+    # In box_close + engulfing mode, NEVER flip on a regular candle or 10pt continuation brick —
+    # ONLY flip when a fresh 20pt Bullish/Bearish Engulfing reversal brick closes right now!
     flip_idx = -1
     if new_bricks:
         start_chk = max(1, len(bricks_snap) - len(new_bricks))
         for k_i in range(start_chk, len(bricks_snap)):
             if dirs[k_i] != dirs[k_i - 1]:
+                if use_engulf and (not is_tf_close) and (not bricks_snap[k_i].get("is_engulfing_reversal")):
+                    continue
                 flip_idx = k_i
     elif is_tf_close and dirs[c_idx] != dirs[c_idx - 1]:
         flip_idx = c_idx
@@ -4317,7 +4341,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/102", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/104", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -4611,12 +4635,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v102",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v104",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 102),
+                "app_version": ver.get("version", 104),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -4626,7 +4650,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 "coin": DSMAUTOSP_VPS_STATE.get("coin", "ETH"),
                 "trade_mode": DSMAUTOSP_VPS_STATE.get("trade_mode", "futures_only"),
                 "tf": DSMAUTOSP_VPS_STATE.get("tf", "5m"),
-                "chart_type": DSMAUTOSP_VPS_STATE.get("chart_type", "candles"),
+                "chart_type": DSMAUTOSP_VPS_STATE.get("chart_type", "renko"),
                 "renko_box_size": DSMAUTOSP_VPS_STATE.get("renko_box_size", 10.0),
                 "renko_live_info": DSMAUTOSP_VPS_STATE.get("renko_live_info", ""),
                 "st_period": DSMAUTOSP_VPS_STATE.get("st_period", 10),
@@ -4686,7 +4710,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v102",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v104",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5276,6 +5300,7 @@ if __name__ == "__main__":
     init_db()
     ensure_pwa_icons_from_html()
     _dsm_apply_v86_default_10m_once()
+    _dsm_apply_v104_default_renko_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -5283,7 +5308,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v102 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v104 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

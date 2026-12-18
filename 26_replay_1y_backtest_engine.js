@@ -282,8 +282,7 @@
       var lev = 25;
       var _pS = (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 10;
       var _mS = (typeof st100State !== 'undefined' && st100State.multiplier) ? Number(st100State.multiplier) : 2.0;
-      var _useV94Rail = (typeof window.v94ShouldUseRailInReplay === 'function' && window.v94ShouldUseRailInReplay() && typeof window.v94ComputeYellowTrendRail === 'function');
-      var stArr = _useV94Rail ? window.v94ComputeYellowTrendRail(bars) : ((typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(bars, symObj.id, _pS, _mS) : []);
+      var stArr = (typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(bars, symObj.id, _pS, _mS) : [];
       if (!stArr || stArr.length < bars.length) return null;
 
       var startTimeCutoff = (rawBars[cutIdx] && rawBars[cutIdx].time) ? rawBars[cutIdx].time : DSM_2025_START_SEC;
@@ -708,8 +707,7 @@
       dsmautospRpl.lastClosedBarKey = barKey;
       dsmautospRpl.lastProcessedIdx = closedIdx;
 
-      var _useV94Tick = (!isRnkNow && typeof window.v94ShouldUseRailInReplay === 'function' && window.v94ShouldUseRailInReplay() && typeof window.v94ComputeYellowTrendRail === 'function');
-      var stArr = _useV94Tick ? window.v94ComputeYellowTrendRail(candles) : ((typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(candles, sObj.id) : null);
+      var stArr = (typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(candles, sObj.id) : null;
       if (!stArr || stArr.length <= closedIdx) return;
 
       /* Scan EVERY newly closed bar/brick from prevIdx+1..closedIdx so multi-brick spikes NEVER skip a 20pt Engulfing flip! */
@@ -1008,7 +1006,6 @@
       }
 
       container.innerHTML =
-        (typeof window.v94RenderReplayRailCard === 'function' ? window.v94RenderReplayRailCard() : '') +
         '<div class="v69-top-row-2">' +
           '<button class="v69-btn-green" onclick="toggleReplayAutoBotRun(event)">⚡ ST क्लोज़ BUY ↔ SELL फ्लिप</button>' +
           '<button class="v69-btn-dark" onclick="toggleDsmBankDrawer(event)">🏦 DSMAUTOSP बैंक खोलें</button>' +

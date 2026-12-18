@@ -574,6 +574,7 @@
         }
         if (j.vps_updater && typeof j.vps_updater === 'object') brokerState.vpsUpdater = j.vps_updater;
         if (j.dsmautosp_note) brokerState.lastBotNote = String(j.dsmautosp_note);
+        brokerState.renkoLiveInfo = j.renko_live_info ? String(j.renko_live_info) : '';
         if (j.st_telemetry && typeof j.st_telemetry === 'object') brokerState.stTelemetry = j.st_telemetry;
         if (typeof j.gh_token_saved === 'boolean') brokerState.ghTokenSaved = j.gh_token_saved;
         if (j.master_config && typeof window.v74AdoptMasterConfigFromVps === 'function') {

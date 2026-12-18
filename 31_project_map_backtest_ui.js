@@ -9,10 +9,10 @@
 
     /* 1. Central Auto-Updating Project Registry (Update this single registry on every new version!) */
     window.DSM_PROJECT_REGISTRY = {
-      appVersion: 102,
-      vpsVersion: 102,
+      appVersion: 104,
+      vpsVersion: 104,
       updatedAt: "17-12-2026",
-      stats: { files: 50, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
+      stats: { files: 49, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
       items: [
         /* Engines & VPS */
         { id: "eng_vps_ws", cat: "engine", name: "⚡ अल्ट्रा-फास्ट वेबसॉकेट सुपरट्रेंड इंजन", link: "मुंबई वीपीएस 151.245.191.225 · पोर्ट 8787 · मास्टर कंट्रोल", note: "लाइव वेबसॉकेट धारा से मिलीसेकंड कैंडल क्लोज़ पहचान + शुद्ध शुद्ध सुपरट्रेंड फ्लिप नियम (एडीएक्स, एमटीएफ, अडाप्टिव, वॉल्यूम, मुनाफा रक्षक)।", openFn: "v79OpenMasterTab" },

@@ -3,7 +3,7 @@
   "mode": "LIVE",
   "coin": "ETH",
   "trade_mode": "futures_only",
-  "tf": "10m",
+  "tf": "1h",
   "lot_mode": "fixed",
   "fixed_lots": 1,
   "auto_pct": 100.0,
@@ -26,6 +26,12 @@
   "github_sync_enabled": false,
   "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
   "github_branch": "main",
-  "updated_at": "16-12-2026 21:40:00",
-  "st_ws_enabled": true
+  "updated_at": "18-12-2026 18:45:00",
+  "st_ws_enabled": true,
+  "chart_type": "renko",
+  "renko_style": "engulfing",
+  "renko_close_mode": "box_close",
+  "renko_method": "traditional",
+  "renko_box_size": 10.0,
+  "renko_atr_len": 14
 }
