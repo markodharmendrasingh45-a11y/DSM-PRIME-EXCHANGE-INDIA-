@@ -159,7 +159,7 @@
       var hasQueued = !!(p && p.manualFinalQueued && p.manualFinalCfg);
 
       return '<div class="bk-card" style="border-color:#00E5FF;margin-top:6px;">'
-        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ अल्ट्रा-फास्ट वेबसॉकेट गति व 4-चरण स्वीकृति (v110)</span><span style="font-size:8.4px;color:#00FFAA;">24x7 शुद्ध फ्लिप</span></div>'
+        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ रियल डेल्टा इंडिया वेबसॉकेट गति (संस्करण 112)</span><span style="font-size:8.4px;color:#00FFAA;">केवल रियल मोड</span></div>'
         + '<div class="v79-tel-strip">'
         + '  <div class="v79-tel-cell"><span>वेबसॉकेट गति</span><strong style="color:' + (wsOn ? '#00FFAA' : '#FFE047') + ';">' + wsTxt + '</strong></div>'
         + '  <div class="v79-tel-cell"><span>ऑर्डर रफ़्तार</span><strong>' + execTxt + '</strong></div>'
@@ -169,20 +169,7 @@
         + '  <div><span class="bk-row-t">⚡ अल्ट्रा-फास्ट वेबसॉकेट धारा</span><span class="bk-row-s">कैंडल क्लोज़ पर मिलीसेकंड एंट्री · टूटने पर सुरक्षित REST बैकअप</span></div>'
         + '  <button class="bk-tog ' + (c.st_ws_enabled ? 'on' : '') + '" onclick="v74McSet(\'st_ws_enabled\',' + (!c.st_ws_enabled) + ',event)">' + (c.st_ws_enabled ? 'ON' : 'OFF') + '</button>'
         + '</div>'
-        + '<div class="v81-pipe-steps" style="margin-bottom:5px;">'
-        + '  <div class="v81-pstep">1. रीप्ले लैब</div>'
-        + '  <div class="v81-pstep">2. ऑटो बॉट</div>'
-        + '  <div class="v81-pstep ' + (hasQueued ? 'done' : '') + '">3. मैनुअल</div>'
-        + '  <div class="v81-pstep cur">4. लाइव डेल्टा</div>'
-        + '</div>'
-        + (hasQueued
-            ? '<div style="font-size:8.8px;color:#FFE047;background:#040812;border:1px solid rgba(255,224,71,0.45);border-radius:6px;padding:5px 7px;margin-bottom:5px;">✅ चरण 3 (मैनुअल) से एक सेटअप लाइव स्वीकृति के लिए तैयार है।<br><button type="button" class="v80-btn-pass" style="width:100%;margin-top:5px;" onclick="v81FinalizeToDeltaLive(event)">🚀 डेल्टा एक्सचेंज इंडिया लाइव पर फाइनल करें</button></div>'
-            : '<div style="font-size:8.5px;color:#94A3B8;margin-bottom:5px;">आपका 24x7 लाइव अफसर <strong>100% शुद्ध सुपरट्रेंड (1,1) क्लोज़ फ्लिप (एंट्री व एग्ज़िट)</strong> पर बिना किसी अतिरिक्त फ़िल्टर के चल रहा है।</div>'
-          )
-        + '<div class="mc-grid-2">'
-        + '  <button type="button" class="bk-btn" style="height:28px;font-size:9px;" onclick="closeBrokerPanel();dsmSwitchProfile(\'replay\',event);">🔬 रीप्ले प्रयोगशाला खोलें</button>'
-        + '  <button type="button" class="bk-btn gold" style="height:28px;font-size:9px;" onclick="v81Open4ModeHistory(\'real\',event)">📜 4-मोड पूरा इतिहास</button>'
-        + '</div>'
+        + '<div style="font-size:8.5px;color:#94A3B8;margin-bottom:5px;">केवल <strong>रियल डेल्टा एक्सचेंज इंडिया</strong> मोड सक्रिय है (मैनुअल, डेमो ऑटो-बॉट व रीप्ले तीनों मोड हटा दिए गए हैं)।</div>'
         + '</div>';
     };
 

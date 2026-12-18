@@ -1582,8 +1582,13 @@
 
     body.mode-real #walletBtn,
     body.mode-real #replayBtn,
+    body.mode-real #autoTradeBtn,
     body.mode-real #calcBtn,
-    body.mode-real #newsBtn { display: none !important; }
+    body.mode-real #newsBtn,
+    body.mode-real #chartTypeBtn,
+    body.mode-real #chartTypePopover,
+    body.mode-real [id^="mcCtBtn_"],
+    body.mode-real #dsmReplayBankPullHandle { display: none !important; }
 
     /* Fix Bug #7: Tax-14 Clean 392px Fit (Zero horizontal scroll!) */
     #dsmV15HubOverlay * { box-sizing: border-box; max-width: 100%; }
@@ -1873,35 +1878,33 @@ body.v74-autohide-top.v87-nav-showing #leftPatti {
 }
 
 
-/* ================= v110 PERMANENT LOCKED LAYOUT (ZERO UP-DOWN JUMPING ON TAP OR BACK SWIPE!) ================= */
+/* ================= v111 REAL DELTA INDIA ONLY MODE (ZERO 4-MODE TOP BAR · FULL LOCKED SCREEN!) ================= */
 html, body {
   overscroll-behavior: none;
   touch-action: manipulation;
 }
+:root,
+body,
+body.mode-real,
 body:not(.v74-autohide-top) {
-  --v70-top: 28px;
+  --v70-top: 0px !important;
 }
-body:not(.v74-autohide-top) #dsmWinNavBar {
+#dsmWinNavBar {
+  display: none !important;
+}
+body.mode-real #leftPatti {
   top: var(--sat, 0px) !important;
-  height: 28px !important;
-  transform: none !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
+  height: calc(100dvh - var(--sat, 0px) - var(--sab, 0px)) !important;
   transition: none !important;
 }
-body:not(.v74-autohide-top) #leftPatti {
-  top: calc(28px + var(--sat, 0px)) !important;
-  height: calc(100dvh - 28px - var(--sat, 0px) - var(--sab, 0px)) !important;
+body.mode-real #chartHud {
+  top: calc(6px + var(--sat, 0px)) !important;
   transition: none !important;
 }
-body:not(.v74-autohide-top) #chartHud {
-  top: calc(34px + var(--sat, 0px)) !important;
-  transition: none !important;
-}
-body:not(.v74-autohide-top) #tfPopover,
-body:not(.v74-autohide-top) #drawPopover,
-body:not(.v74-autohide-top) #multiPopover,
-body:not(.v74-autohide-top) #chartTypePopover,
-body:not(.v74-autohide-top) #symPopover {
-  top: calc(32px + var(--sat, 0px)) !important;
+body.mode-real #tfPopover,
+body.mode-real #drawPopover,
+body.mode-real #multiPopover,
+body.mode-real #chartTypePopover,
+body.mode-real #symPopover {
+  top: calc(6px + var(--sat, 0px)) !important;
 }

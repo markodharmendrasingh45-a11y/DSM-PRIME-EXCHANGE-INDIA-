@@ -574,24 +574,10 @@
         }
         if (j.vps_updater && typeof j.vps_updater === 'object') brokerState.vpsUpdater = j.vps_updater;
         if (j.dsmautosp_note) brokerState.lastBotNote = String(j.dsmautosp_note);
-        brokerState.renkoLiveInfo = j.renko_live_info ? String(j.renko_live_info) : '';
+        brokerState.renkoLiveInfo = '';
+        window.__v105VpsRenkoSnap = null;
+        window.__v105VpsRenkoSig = '';
         if (j.tsl_plan && typeof j.tsl_plan === 'object') brokerState.tslPlan = j.tsl_plan;
-        if (j.renko_bricks && Array.isArray(j.renko_bricks.bricks) && j.renko_bricks.bricks.length >= 4) {
-          var _prevSig105 = window.__v105VpsRenkoSig || '';
-          var _newSig105 = String(j.renko_bricks.cfg_key || '') + '|' + j.renko_bricks.last_close + '|' + j.renko_bricks.dir + '|' + j.renko_bricks.bricks.length;
-          window.__v105VpsRenkoSnap = j.renko_bricks;
-          if (_newSig105 !== _prevSig105) {
-            window.__v105VpsRenkoSig = _newSig105;
-            var _isRplBk = (typeof replayState !== 'undefined' && replayState && replayState.active);
-            if (!_isRplBk && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof window.dsmRenderChartTypeFromRaw === 'function') {
-              if (window.__v109UserTouching) {
-                window.__v109DeferredChartRefresh = true;
-              } else {
-                setTimeout(function() { try { window.dsmRenderChartTypeFromRaw(false); } catch (e) {} }, 40);
-              }
-            }
-          }
-        }
         if (j.st_telemetry && typeof j.st_telemetry === 'object') brokerState.stTelemetry = j.st_telemetry;
         if (typeof j.gh_token_saved === 'boolean') brokerState.ghTokenSaved = j.gh_token_saved;
         if (j.master_config && typeof window.v74AdoptMasterConfigFromVps === 'function') {

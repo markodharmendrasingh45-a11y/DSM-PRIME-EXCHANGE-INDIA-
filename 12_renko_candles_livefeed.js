@@ -67,15 +67,15 @@
       };
     }
 
-    var chartTypeState = Object.assign({ mode: 'renko' }, dsmDefaultRenkoCfg());
+    var chartTypeState = Object.assign({ mode: 'candle' }, dsmDefaultRenkoCfg());
     var mainCandleCfg = dsmDefaultCandleCfg();
     var renkoLiveMeta = dsmDefaultRenkoMeta();
-    var barSettingsCtx = { open: false, paneIdx: 0, tabMode: 'renko' };
+    var barSettingsCtx = { open: false, paneIdx: 0, tabMode: 'candle' };
 
     try {
       var savedCt45 = JSON.parse(window.__dsmLS.getItem('dsm_chart_type_v45') || 'null');
       if (savedCt45 && typeof savedCt45 === 'object') {
-        if (savedCt45.mode === 'candle' || savedCt45.mode === 'renko') chartTypeState.mode = savedCt45.mode;
+        chartTypeState.mode = 'candle';
         if (savedCt45.renkoStyle === 'engulfing' || savedCt45.renkoStyle === 'original') chartTypeState.renkoStyle = savedCt45.renkoStyle;
         if (savedCt45.closeMode === 'tf_close' || savedCt45.closeMode === 'box_close') chartTypeState.closeMode = savedCt45.closeMode;
         if (savedCt45.renkoMethod === 'traditional' || savedCt45.renkoMethod === 'atr') chartTypeState.renkoMethod = savedCt45.renkoMethod;
@@ -131,7 +131,7 @@
     }
 
     function isMainRenkoMode() {
-      return chartTypeState.mode === 'renko';
+      return false;
     }
 
     /* Uniform Pane Descriptor for Pane 0 (Main) OR Extra Pane 1..N */
@@ -1195,20 +1195,13 @@
     window.setChartTypeMode = function(mode, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var desc = dsmGetFocusedPaneDesc();
-      var nextMode = (mode === 'renko') ? 'renko' : 'candle';
-      desc.setMode(nextMode);
+      desc.setMode('candle');
       desc.renderFromRaw(true);
-      var rCfg = desc.getRenkoCfg();
-      var lbl = (nextMode === 'renko')
-        ? ('🧱 ' + desc.label + ' · ओरिजिनल रेंको (' + (rCfg.renkoMethod === 'atr' ? ('ATR ' + rCfg.atrLength) : ('ट्रेडिशनल ' + rCfg.boxSize)) + ')')
-        : ('🕯 ' + desc.label + ' · कैंडल चार्ट');
-      showSmartToast(lbl);
     };
 
     window.quickFlipChartType = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var desc = dsmGetFocusedPaneDesc();
-      window.setChartTypeMode(desc.getMode() === 'renko' ? 'candle' : 'renko', ev);
+      window.setChartTypeMode('candle', ev);
     };
 
     window.toggleExtraPaneChartType = function(uid, ev) {
@@ -1216,7 +1209,7 @@
       for (var i = 0; i < extraPanes.length; i++) {
         if (extraPanes[i].uid === uid) {
           setFocusedPane(i + 1);
-          var nextM = (extraPanes[i].chartType === 'renko') ? 'candle' : 'renko';
+          var nextM = 'candle';
           window.setChartTypeMode(nextM, ev);
           break;
         }

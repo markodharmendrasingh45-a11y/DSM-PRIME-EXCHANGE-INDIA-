@@ -28,27 +28,18 @@
 
     function v71SaveProfiles() {
       try {
+        window.__DSM_APP_MODE = 'real';
         window.__dsmLS.setItem(V71_PROFILES_KEY, JSON.stringify(__v71Profiles));
-        window.__dsmLS.setItem('dsm_v71_active_profile', window.__DSM_APP_MODE || 'manual');
+        window.__dsmLS.setItem('dsm_v71_active_profile', 'real');
       } catch (e) {}
     }
 
     function v71SyncTopBarUi() {
-      var cur = window.__DSM_APP_MODE || 'manual';
+      window.__DSM_APP_MODE = 'real';
       if (document.body) {
-        document.body.classList.remove('mode-manual', 'mode-autobot', 'mode-replay', 'mode-real');
-        document.body.classList.add('mode-' + cur);
+        document.body.classList.remove('mode-manual', 'mode-autobot', 'mode-replay', 'v74-autohide-top', 'v87-nav-showing');
+        document.body.classList.add('mode-real');
       }
-      ['manual', 'autobot', 'replay', 'real'].forEach(function(m) {
-        var el = document.getElementById('v71Tab_' + m);
-        if (el) el.classList.toggle('active', m === cur);
-      });
-      var dAuto = document.getElementById('v71DotAuto');
-      var dRpl = document.getElementById('v71DotRpl');
-      var dReal = document.getElementById('v71DotReal');
-      if (dAuto) dAuto.classList.toggle('bg-live', !!(typeof dsmautosp !== 'undefined' && dsmautosp && dsmautosp.enabled));
-      if (dRpl) dRpl.classList.toggle('bg-rpl', !!((typeof replayState !== 'undefined' && replayState.active) || __v71ReplaySavedSession));
-      if (dReal) dReal.classList.toggle('bg-live', !!(typeof brokerState !== 'undefined' && brokerState && brokerState.connected));
     }
 
     function v71SnapshotCurrentProfile(profKey) {
@@ -127,76 +118,12 @@
 
     window.dsmSwitchProfile = function(nextMode, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      if (['manual', 'autobot', 'replay', 'real'].indexOf(nextMode) === -1) return;
-      var prevMode = window.__DSM_APP_MODE || 'manual';
-      if (prevMode === nextMode) return;
-
-      if (typeof window.dsmCloseAllModalsExcept === 'function') window.dsmCloseAllModalsExcept(null);
-      v71SnapshotCurrentProfile(prevMode);
-
-      window.__DSM_APP_MODE = nextMode;
+      window.__DSM_APP_MODE = 'real';
       v71SaveProfiles();
       v71SyncTopBarUi();
-
-      var target = __v71Profiles[nextMode];
-      var needLiveReload = false;
-
-      if (prevMode === 'replay' && nextMode !== 'replay') {
-        if (typeof pauseReplayTimer === 'function') pauseReplayTimer();
-        replayState.active = false;
-        replayState.phase = 'off';
-        if (elReplayBar) elReplayBar.classList.remove('open');
-        if (document.body) document.body.classList.remove('v65-replay-open');
-        needLiveReload = true;
+      if (typeof brokerState !== 'undefined' && brokerState && brokerState.url && typeof syncBrokerNow === 'function') {
+        syncBrokerNow(false);
       }
-
-      if (target.sym && SYMBOLS[target.sym] && currentSym !== target.sym) {
-        currentSym = target.sym;
-        needLiveReload = true;
-      }
-      if (target.tf && TF_MAP[target.tf] && currentTf !== target.tf) {
-        currentTf = target.tf;
-        if (typeof elTfMiniLbl !== 'undefined' && elTfMiniLbl) elTfMiniLbl.textContent = currentTf;
-        if (typeof elTfPopCur !== 'undefined' && elTfPopCur) elTfPopCur.textContent = currentTf;
-        if (typeof renderTfMenu === 'function') renderTfMenu();
-        needLiveReload = true;
-      }
-      if (typeof chartTypeState !== 'undefined') {
-        var wantType = (target.chartType === 'renko') ? 'renko' : 'candles';
-        if (chartTypeState.type !== wantType) {
-          chartTypeState.type = wantType;
-          if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
-        }
-      }
-
-      if (typeof applyMultiLayout === 'function' && typeof multiLayout !== 'undefined') {
-        var wantLay = target.multiLayout || '1';
-        if (multiLayout !== wantLay) {
-          applyMultiLayout(wantLay);
-        }
-      }
-
-      if (nextMode === 'replay') {
-        v71RestoreReplaySessionOrPreload();
-      } else {
-        if (needLiveReload) {
-          if (typeof loadDeltaCandles === 'function') loadDeltaCandles();
-          if (typeof subscribeWsForCurrent === 'function') subscribeWsForCurrent();
-        } else if (typeof window.dsmRenderChartTypeFromRaw === 'function') {
-          window.dsmRenderChartTypeFromRaw(false);
-        }
-        if (nextMode === 'real' && typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
-          syncBrokerNow(false);
-        }
-      }
-
-      if (typeof renderDrawings === 'function') renderDrawings();
-      if (typeof updatePosDock === 'function') updatePosDock();
-      if (typeof renderTfMenu === 'function') renderTfMenu();
-      if (typeof updateTopQuickTradeBar === 'function') updateTopQuickTradeBar();
-
-      var lblMap = { manual: '👤 मैनुअल प्रोफ़ाइल', autobot: '⚡ ऑटो बॉट प्रोफ़ाइल', replay: '⏪ रीप्ले 1Y प्रोफ़ाइल', real: '🔗 रियल डेल्टा प्रोफ़ाइल' };
-      showSmartToast(lblMap[nextMode] + ' सक्रिय (0.05s स्विच)');
     };
 
     /* ================= v71 MULTI-THREADED INLINE BLOB WEB WORKER FOR 1-YEAR BACKTEST ================= */
@@ -406,10 +333,9 @@
     };
 
     setTimeout(function() {
+      window.__DSM_APP_MODE = 'real';
       v71SyncTopBarUi();
-      if (window.__DSM_APP_MODE === 'replay') {
-        v71RestoreReplaySessionOrPreload();
-      } else if (window.__DSM_APP_MODE === 'real' && typeof brokerState !== 'undefined' && brokerState.url && typeof syncBrokerNow === 'function') {
+      if (typeof brokerState !== 'undefined' && brokerState && brokerState.url && typeof syncBrokerNow === 'function') {
         syncBrokerNow(false);
       }
       setInterval(v71SyncTopBarUi, 3500);
@@ -445,7 +371,7 @@
       st_source: 'hl2',
       st_atr_method: 'rma',
       st_ws_enabled: true,
-      chart_type: 'renko',
+      chart_type: 'candles',
       renko_style: 'engulfing',
       renko_close_mode: 'box_close',
       renko_method: 'traditional',
@@ -490,7 +416,7 @@
       if (['hl2','close','hlc3','ohlc4'].indexOf(c.st_source) === -1) c.st_source = 'hl2';
       c.st_atr_method = (c.st_atr_method === 'sma') ? 'sma' : 'rma';
       c.st_ws_enabled = (c.st_ws_enabled !== false);
-      c.chart_type = (String(c.chart_type || 'candles').toLowerCase() === 'renko') ? 'renko' : 'candles';
+      c.chart_type = 'candles';
       c.renko_style = (String(c.renko_style || 'engulfing').toLowerCase() === 'original') ? 'original' : 'engulfing';
       c.renko_close_mode = (String(c.renko_close_mode || 'box_close').toLowerCase() === 'tf_close') ? 'tf_close' : 'box_close';
       c.renko_method = (String(c.renko_method || 'traditional').toLowerCase() === 'atr') ? 'atr' : 'traditional';
@@ -531,7 +457,7 @@
           chartTypeState.stPeriod = c.st_period;
           chartTypeState.stMult = c.st_mult;
           if (window.__DSM_APP_MODE === 'real') {
-            chartTypeState.type = (c.chart_type === 'renko') ? 'renko' : 'candles';
+            chartTypeState.mode = 'candle'; chartTypeState.type = 'candles';
             chartTypeState.renkoStyle = c.renko_style;
             chartTypeState.closeMode = c.renko_close_mode;
             chartTypeState.renkoMethod = c.renko_method;
@@ -545,17 +471,8 @@
         if (stChanged && typeof refreshAllPanesForSt100 === 'function') refreshAllPanesForSt100();
       }
       if (document && document.body) {
-        var wasHidden = document.body.classList.contains('v74-autohide-top');
-        document.body.classList.toggle('v74-autohide-top', !!c.auto_hide_top_bar);
-        var elNav = document.getElementById('dsmWinNavBar');
-        if (elNav) {
-          var _navShow = !c.auto_hide_top_bar || !!(typeof topQuickState !== 'undefined' && topQuickState.open);
-          elNav.classList.toggle('v74-nav-open', _navShow);
-          document.body.classList.toggle('v87-nav-showing', _navShow);
-        }
-        if (wasHidden !== !!c.auto_hide_top_bar && typeof resize === 'function') {
-          setTimeout(function() { try { resize(); } catch (e) {} }, 60);
-        }
+        document.body.classList.remove('mode-manual', 'mode-autobot', 'mode-replay', 'v74-autohide-top', 'v87-nav-showing');
+        document.body.classList.add('mode-real');
       }
       if (typeof dsmautosp !== 'undefined' && dsmautosp) {
         dsmautosp.enabled = c.enabled;
@@ -696,7 +613,7 @@
       var tfs = ['5s','1m','3m','5m','10m','15m','30m','45m','75m','1h','2h','4h','6h','12h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 110</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 112</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')
@@ -718,17 +635,7 @@
         + '  <button class="mc-chip ' + (c.trade_mode === 'options_only' ? 'active' : '') + '" onclick="v74McSet(\'trade_mode\',\'options_only\',event)">केवल ऑप्शंस</button>'
         + '  <button class="mc-chip ' + (c.trade_mode === 'both' ? 'active' : '') + '" onclick="v74McSet(\'trade_mode\',\'both\',event)">दोनों</button>'
         + '</div>'
-        + '<div class="mc-lbl" style="margin-top:4px;"><span>ऑटो ट्रेड इंजन (कैंडल से रोक)</span><span style="color:#00FFAA;">' + (c.chart_type === 'renko' ? ('🧱 रेंको ' + c.renko_box_size + 'pt · ' + (c.renko_style === 'engulfing' ? '20pt एंगल्फिंग' : 'सामान्य') + ' (नो TF)') : ('🕯 कैंडल (' + c.tf + ')')) + '</span></div>'
-        + '<div class="mc-grid-2">'
-        + '  <button class="mc-chip ' + (c.chart_type === 'renko' ? 'active' : '') + '" onclick="v74McSet(\'chart_type\',\'renko\',event)">🧱 शुद्ध रेंको (नो TF क्लोज़)</button>'
-        + '  <button class="mc-chip ' + (c.chart_type !== 'renko' ? 'active' : '') + '" onclick="v74McSet(\'chart_type\',\'candles\',event)">🕯 सामान्य कैंडल</button>'
-        + '</div>'
-        + (c.chart_type === 'renko'
-          ? ('<div class="mc-grid-2" style="margin-top:4px;">'
-            + '<div class="mc-field"><label>रेंको पॉइंट बॉक्स (पलटाव 2x)</label><input class="mc-inp" type="number" min="0.1" step="0.5" value="' + c.renko_box_size + '" onchange="v74McInp(\'renko_box_size\',this.value,true)" /></div>'
-            + '<div class="mc-field"><label>क्लोज़िंग नियम</label><button class="mc-chip active" style="height:28px;" onclick="v74McSet(\'renko_close_mode\',\'' + (c.renko_close_mode === 'tf_close' ? 'box_close' : 'tf_close') + '\',event)">' + (c.renko_close_mode === 'tf_close' ? 'TF क्लोज़' : 'तय पॉइंट (नो TF)') + '</button></div>'
-            + '</div>')
-          : '')
+        + '<div class="mc-lbl" style="margin-top:4px;"><span>चार्ट प्रकार</span><span style="color:#00FFAA;">🕯 असली डेल्टा कैंडल (' + c.tf + ')</span></div>'
         + '<div class="mc-lbl" style="margin-top:4px;"><span>ऑटो ट्रेड टाइमफ्रेम (वीपीएस)</span><span style="color:#FFE047;">' + c.tf + '</span></div>'
         + '<div class="mc-chips">' + tfs.map(function(t) {
             return '<button class="mc-chip ' + (c.tf === t ? 'active' : '') + '" onclick="v74McSet(\'tf\',\'' + t + '\',event)">' + t + '</button>';
@@ -796,8 +703,7 @@
 
       h += '<div class="bk-card">'
         + '<div class="bk-card-hd"><span>🎛️ ऐप पट्टी व गिटहब ऑटो-सिंक</span></div>'
-        + '<div class="bk-row"><div><span class="bk-row-t">ऊपर की 4-सेक्शन पट्टी छिपाना</span><span class="bk-row-s">डबल टैप से नीचे खरीद-बिक्री संग दिखे, 1 टैप से छिपे</span></div>'
-        + '  <button class="bk-tog ' + (c.auto_hide_top_bar ? 'on' : '') + '" onclick="v74McSet(\'auto_hide_top_bar\',' + (!c.auto_hide_top_bar) + ',event)">' + (c.auto_hide_top_bar ? 'ON' : 'OFF') + '</button></div>'
+
         + '<div class="bk-row"><div><span class="bk-row-t">गिटहब ऑटो-सिंक (सेव पर कमिट)</span><span class="bk-row-s">' + (brokerState.ghTokenSaved ? '✅ गिटहब टोकन वीपीएस वॉल्ट में सेव है' : 'वैकल्पिक: 1 बार गिटहब टोकन नीचे डालें') + '</span></div>'
         + '  <button class="bk-tog ' + (c.github_sync_enabled ? 'on' : '') + '" onclick="v74McSet(\'github_sync_enabled\',' + (!c.github_sync_enabled) + ',event)">' + (c.github_sync_enabled ? 'ON' : 'OFF') + '</button></div>'
         + '<div style="margin-top:4px;"><div class="mc-lbl"><span>गिटहब टोकन (केवल 1 बार — वीपीएस वॉल्ट में लॉक)</span></div>'

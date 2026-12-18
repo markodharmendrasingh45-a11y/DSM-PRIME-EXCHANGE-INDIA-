@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 110
+DSM_VPS_VERSION = 112
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1451,7 +1451,7 @@ MASTER_CONFIG_DEFAULT = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "chart_type": "renko",
+    "chart_type": "candles",
     "renko_style": "engulfing",
     "renko_close_mode": "box_close",
     "renko_method": "traditional",
@@ -1543,8 +1543,7 @@ def sanitize_master_config(raw):
     am = str(cfg.get("st_atr_method", "rma")).lower()
     cfg["st_atr_method"] = "sma" if am == "sma" else "rma"
     cfg["st_ws_enabled"] = bool(cfg.get("st_ws_enabled", True))
-    ct_v = str(cfg.get("chart_type", "candles")).lower()
-    cfg["chart_type"] = "renko" if ct_v == "renko" else "candles"
+    cfg["chart_type"] = "candles"
     rs_v = str(cfg.get("renko_style", "engulfing")).lower()
     cfg["renko_style"] = "original" if rs_v == "original" else "engulfing"
     rcm_v = str(cfg.get("renko_close_mode", "box_close")).lower()
@@ -2015,7 +2014,7 @@ DSMAUTOSP_VPS_STATE = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
-    "chart_type": "renko",
+    "chart_type": "candles",
     "renko_style": "engulfing",
     "renko_close_mode": "box_close",
     "renko_method": "traditional",
@@ -2030,7 +2029,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v110 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v112 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2267,6 +2266,20 @@ def _dsm_apply_v110_lock_layout_once():
         cur["st_signal_engine"] = "classic"
         save_master_config(cur)
         set_state("v110_layout_lock_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v112_candles_only_once():
+    """One-time v112 upgrade: removes Renko completely and switches Mumbai VPS to pure standard Delta Exchange India Candles."""
+    try:
+        if get_state("v112_candles_only_applied", False):
+            return
+        cur = load_master_config()
+        cur["chart_type"] = "candles"
+        save_master_config(cur)
+        DSMAUTOSP_VPS_STATE["renko_live_info"] = ""
+        set_state("v112_candles_only_applied", True)
     except Exception:
         pass
 
@@ -5183,7 +5196,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/110", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/112", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5477,12 +5490,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v110",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v112",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 110),
+                "app_version": ver.get("version", 112),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5552,7 +5565,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v110",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v112",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6147,6 +6160,7 @@ if __name__ == "__main__":
     _dsm_apply_v108_fix_all_once()
     _dsm_apply_v109_bot_tsl_only_once()
     _dsm_apply_v110_lock_layout_once()
+    _dsm_apply_v112_candles_only_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -6154,7 +6168,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v110 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v112 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
