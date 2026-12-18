@@ -482,8 +482,11 @@
       /* v107 Direct Mumbai VPS Renko Parity (SAFE INSIDE dsmBuildOriginalRenkoFor):
          In Real Delta mode render the EXACT live SQLite bricks that Mumbai VPS trades on! */
       try {
-        var _vpsR = (window.__DSM_APP_MODE === 'real' && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
-        if (_vpsR && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
+        var _isRpl109 = (typeof replayState !== 'undefined' && replayState && replayState.active);
+        var _vpsR = (!_isRpl109 && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
+        var _wantBox109 = Number(cfg.boxSize || 10);
+        var _vpsBoxOk109 = _vpsR ? (Math.abs(Number(_vpsR.box || 10) - _wantBox109) < 0.05) : false;
+        if (_vpsR && _vpsBoxOk109 && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
           var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
           if (!isFinite(_vBox) || _vBox <= 0) _vBox = 10;
           var _vOut = [];
@@ -828,6 +831,11 @@
         return (gLen !== prevGhostCount);
       }
 
+      /* v109 Pure 10pt Point-Close Guard: in box_close (No-TF) mode, 1h/TF clock close NEVER alters or repaints Renko bricks! */
+      if ((rCfg.closeMode || 'box_close') !== 'tf_close') {
+        rMeta.lastClosedCandleTime = cOrigT;
+        return false;
+      }
       /* Timeframe candle JUST CLOSED -> Lock permanent Confirmed Renko bricks (and exact TF Close brick if closeMode === 'tf_close'),
          then immediately open next Live Ghost Candle RIGHT at that exact closing price! */
       dsmStripTailGhosts(dispArr, rMap);
@@ -1121,6 +1129,15 @@
 
     function dsmRenderChartTypeFromRaw(resetVisibleRange) {
       if (!rawCandles || !rawCandles.length) return;
+      if (!resetVisibleRange && window.__v109UserTouching) {
+        window.__v109DeferredChartRefresh = true;
+        return;
+      }
+      var _savedRange109 = null;
+      var _prevLen109 = candles ? candles.length : 0;
+      if (!resetVisibleRange && lwChart) {
+        try { _savedRange109 = lwChart.timeScale().getVisibleLogicalRange(); } catch (_eRg) {}
+      }
       var symObj = getSymObj();
       if (isMainRenkoMode()) {
         candles = dsmBuildOriginalRenko(rawCandles, symObj);
@@ -1144,6 +1161,13 @@
           var n = candles.length;
           if (n > 65) lwChart.timeScale().setVisibleLogicalRange({ from: n - 65, to: n + 14 });
           else lwChart.timeScale().fitContent();
+        } else if (_savedRange109 && isFinite(_savedRange109.from) && isFinite(_savedRange109.to) && candles.length > 0) {
+          var _dLen = candles.length - _prevLen109;
+          var _newF = _savedRange109.from + _dLen;
+          var _newT = _savedRange109.to + _dLen;
+          if (_newT > 3 && _newF < candles.length + 25) {
+            try { lwChart.timeScale().setVisibleLogicalRange({ from: _newF, to: _newT }); } catch (_eRg2) {}
+          }
         }
       } else {
         drawFallback();
@@ -3226,6 +3250,7 @@
         ws = new WebSocket('wss://socket.india.delta.exchange');
         ws.onopen = function() { activeWsCandlesChan = null; subscribeWsForCurrent(); };
         ws.onmessage = function(ev) {
+          window.__v109LastWsMsgTs = Date.now();
           try {
             var msg = JSON.parse(ev.data);
             if (!msg || !msg.type) return;
@@ -3423,13 +3448,75 @@
     (function bindV60AutoFullscreen() {
       var lastFsTryTs = 0;
       /* v75: Removed forced click/touchend requestFullscreen hijacking (manual button only) */
+      /* v109 Auto-Live Chart Watchdog + Instant Resume (Zero Frozen Chart · Never Needs Manual 1h Tap!) */
+      window.__v109LastWsMsgTs = Date.now();
+      window.__v109SilentBusy = false;
+      window.v109SilentLiveRefresh = function() {
+        if (window.__v109SilentBusy || window.__v109UserTouching) return;
+        if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
+        var symObj = (typeof getSymObj === 'function') ? getSymObj() : null;
+        var tfObj = (typeof getTfObj === 'function') ? getTfObj() : null;
+        if (!symObj || !tfObj || symObj.isOpt) return;
+        window.__v109SilentBusy = true;
+        var end = Math.floor(Date.now() / 1000);
+        var baseSec = (TF_MAP[tfObj.deltaRes] ? TF_MAP[tfObj.deltaRes].sec : tfObj.sec);
+        var mult = Math.max(1, Math.round(tfObj.sec / baseSec));
+        var needBars = tfObj.isMonth ? 300 : Math.min(800, 240 * mult);
+        var start = end - baseSec * needBars;
+        var url = 'https://api.india.delta.exchange/v2/history/candles?resolution=' + tfObj.deltaRes + '&symbol=' + encodeURIComponent(symObj.id) + '&start=' + start + '&end=' + end;
+        fetch(url, { cache: 'no-store' }).then(function(r) { return r.ok ? r.json() : null; }).then(function(j) {
+          window.__v109SilentBusy = false;
+          if (!j || !j.success || !Array.isArray(j.result) || j.result.length < 4) return;
+          if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
+          var parsed = j.result.map(function(x) {
+            return { time: Number(x.time), open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume || 0) };
+          });
+          var finalBars = aggregateCandles(parsed, tfObj);
+          if (!finalBars || finalBars.length < 4) return;
+          finalBars.sort(function(a, b) { return a.time - b.time; });
+          rawCandles = finalBars;
+          if (typeof dsmRenderChartTypeFromRaw === 'function') dsmRenderChartTypeFromRaw(false);
+        }).catch(function() { window.__v109SilentBusy = false; });
+      };
+
+      function v109ResumeLiveFeed() {
+        if (document.hidden) return;
+        if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
+        try {
+          if (!ws || ws.readyState !== 1 || (Date.now() - (window.__v109LastWsMsgTs || 0)) > 10000) {
+            if (typeof connectDeltaWS === 'function') connectDeltaWS();
+          }
+        } catch (_eW) {}
+        if (typeof window.v109SilentLiveRefresh === 'function') window.v109SilentLiveRefresh();
+        if (typeof syncBrokerNow === 'function' && typeof brokerState !== 'undefined' && brokerState && brokerState.url) {
+          try { syncBrokerNow(false); } catch (_eB) {}
+        }
+      }
+
+      if (!window.__v109WatchdogTmr) {
+        window.__v109WatchdogTmr = setInterval(function() {
+          if (document.hidden || window.__v109UserTouching) return;
+          if (typeof replayState !== 'undefined' && replayState && replayState.active) return;
+          var staleMs = Date.now() - (window.__v109LastWsMsgTs || 0);
+          var wsDead = (!ws || ws.readyState !== 1);
+          if (wsDead || staleMs > 12000) {
+            v109ResumeLiveFeed();
+          }
+        }, 8000);
+      }
+
+      window.addEventListener('online', function() { setTimeout(v109ResumeLiveFeed, 350); });
+      window.addEventListener('pageshow', function() { setTimeout(v109ResumeLiveFeed, 250); });
       document.addEventListener('visibilitychange', function() {
-        if (!document.hidden && v60FsUserWanted) {
-          lastFsTryTs = 0;
-          setTimeout(function() {
-            v60UpdateDisplayMetrics();
-            if (typeof resize === 'function') resize();
-          }, 180);
+        if (!document.hidden) {
+          setTimeout(v109ResumeLiveFeed, 220);
+          if (v60FsUserWanted) {
+            lastFsTryTs = 0;
+            setTimeout(function() {
+              v60UpdateDisplayMetrics();
+              if (typeof resize === 'function') resize();
+            }, 180);
+          }
         }
       });
       document.addEventListener('fullscreenchange', function() {

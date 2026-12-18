@@ -206,10 +206,10 @@
           /* v91 Parity: Regular Candles in Classic mode use 100% PURE standard SuperTrend matching Mumbai VPS! */
           var canFlipSell = (isRnk || opts.useAdvEngulf) ? (opts.strictColorLock ? isRed : true) : true;
           var wantSell = false;
-          var _isEngRnkBar = !!(isRnk && typeof chartTypeState !== 'undefined' && chartTypeState && chartTypeState.renkoStyle !== 'original');
+          /* v108 Zero-Whipsaw Parity: in Classic mode, Renko MUST close strictly below SuperTrend (cVal < fLo) — no blind 20pt bypass! */
           if (canFlipSell) {
-            if (opts.useAdvEngulf || _isEngRnkBar) {
-              if (opts.useAdvEngulf && opts.engulfFilter === 'confirm2' && !_isEngRnkBar) {
+            if (opts.useAdvEngulf) {
+              if (opts.engulfFilter === 'confirm2') {
                 wantSell = (consecR >= 2) || (cVal < fLo);
               } else {
                 wantSell = isBearEng || (cVal < fLo);
@@ -230,10 +230,10 @@
           /* v91 Parity: Regular Candles in Classic mode use 100% PURE standard SuperTrend matching Mumbai VPS! */
           var canFlipBuy = (isRnk || opts.useAdvEngulf) ? (opts.strictColorLock ? isGreen : true) : true;
           var wantBuy = false;
-          var _isEngRnkBuy = !!(isRnk && typeof chartTypeState !== 'undefined' && chartTypeState && chartTypeState.renkoStyle !== 'original');
+          /* v108 Zero-Whipsaw Parity: in Classic mode, Renko MUST close strictly above SuperTrend (cVal > fUp) — no blind 20pt bypass! */
           if (canFlipBuy) {
-            if (opts.useAdvEngulf || _isEngRnkBuy) {
-              if (opts.useAdvEngulf && opts.engulfFilter === 'confirm2' && !_isEngRnkBuy) {
+            if (opts.useAdvEngulf) {
+              if (opts.engulfFilter === 'confirm2') {
                 wantBuy = (consecG >= 2) || (cVal > fUp);
               } else {
                 wantBuy = isBullEng || (cVal > fUp);

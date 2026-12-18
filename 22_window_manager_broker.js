@@ -582,8 +582,13 @@
           window.__v105VpsRenkoSnap = j.renko_bricks;
           if (_newSig105 !== _prevSig105) {
             window.__v105VpsRenkoSig = _newSig105;
-            if (window.__DSM_APP_MODE === 'real' && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof window.dsmRenderChartTypeFromRaw === 'function') {
-              setTimeout(function() { try { window.dsmRenderChartTypeFromRaw(false); } catch (e) {} }, 40);
+            var _isRplBk = (typeof replayState !== 'undefined' && replayState && replayState.active);
+            if (!_isRplBk && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof window.dsmRenderChartTypeFromRaw === 'function') {
+              if (window.__v109UserTouching) {
+                window.__v109DeferredChartRefresh = true;
+              } else {
+                setTimeout(function() { try { window.dsmRenderChartTypeFromRaw(false); } catch (e) {} }, 40);
+              }
             }
           }
         }
@@ -847,11 +852,23 @@
         ctx.setLineDash([6, 4]);
         ctx.beginPath(); ctx.moveTo(0, ey); ctx.lineTo(b.plotW, ey); ctx.stroke();
 
-        if (p.sl_price && isFinite(p.sl_price)) {
-          var sly = priceToY(p.sl_price);
-          if (sly !== null) {
-            ctx.strokeStyle = '#FF3355'; ctx.lineWidth = 1.3; ctx.setLineDash([3, 3]);
+        var _tslDrawPx = (p.sl_price && isFinite(p.sl_price))
+          ? Number(p.sl_price)
+          : ((brokerState.tslPlan && brokerState.tslPlan.symbol === p.symbol && isFinite(Number(brokerState.tslPlan.tsl_px)) && Number(brokerState.tslPlan.tsl_px) > 0) ? Number(brokerState.tslPlan.tsl_px) : null);
+        if (_tslDrawPx && isFinite(_tslDrawPx)) {
+          var sly = priceToY(_tslDrawPx);
+          if (sly !== null && isFinite(sly)) {
+            ctx.strokeStyle = '#FFAA00'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
             ctx.beginPath(); ctx.moveTo(0, sly); ctx.lineTo(b.plotW, sly); ctx.stroke();
+            ctx.setLineDash([]);
+            var _isBotTsl109 = !!(brokerState.tslPlan && brokerState.tslPlan.bot_managed); var _tslTag = (_isBotTsl109 ? '🎯 बॉट टीएसएल $' : '🎯 टीएसएल $') + _tslDrawPx.toFixed(2) + (_isBotTsl109 ? ' (इधर बॉट में)' : (p.sl_price ? ' (सक्रिय)' : '')) + ((brokerState.tslPlan && brokerState.tslPlan.next_lots) ? (' · अगला ' + brokerState.tslPlan.next_lots + 'L') : '');
+            ctx.font = '800 9px ui-monospace, monospace';
+            var _twS = ctx.measureText(_tslTag).width + 10;
+            var _syB = Math.max(18, Math.min(b.plotH - 22, sly - 16));
+            var _padLs = (typeof pattiOpen !== 'undefined' && pattiOpen) ? 54 : 10;
+            ctx.fillStyle = '#140C00'; ctx.fillRect(_padLs, _syB, _twS, 15);
+            ctx.strokeStyle = '#FFAA00'; ctx.lineWidth = 1.1; ctx.strokeRect(_padLs, _syB, _twS, 15);
+            ctx.fillStyle = '#FFE047'; ctx.fillText(_tslTag, _padLs + 5, _syB + 11);
           }
         }
         if (p.tp_price && isFinite(p.tp_price)) {

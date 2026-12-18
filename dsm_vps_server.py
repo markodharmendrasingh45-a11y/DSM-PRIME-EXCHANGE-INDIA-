@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 107
+DSM_VPS_VERSION = 109
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1367,8 +1367,16 @@ def delta_signed_request(api_key, api_secret, method, path, body_obj=None, timeo
     }
     data_bytes = body_str.encode("utf-8") if body_str else None
     req = urllib.request.Request(DELTA_BASE + path, data=data_bytes, headers=headers, method=method_u)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:240]
+        except Exception:
+            pass
+        raise RuntimeError(f"HTTP {he.code}: {eb}")
 
 
 def delta_get_product_id(symbol):
@@ -1426,6 +1434,7 @@ MASTER_CONFIG_DEFAULT = {
     "fixed_lots": 1,
     "auto_pct": 100.0,
     "smart_tsl_limit_mode": True,
+    "bot_internal_tsl_only": True,
     "leverage": 25,
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
@@ -1477,6 +1486,7 @@ def sanitize_master_config(raw):
     lm = str(cfg.get("lot_mode", "auto_pct")).lower()
     cfg["lot_mode"] = lm if lm in ("fixed", "auto_pct") else "auto_pct"
     cfg["smart_tsl_limit_mode"] = bool(cfg.get("smart_tsl_limit_mode", True))
+    cfg["bot_internal_tsl_only"] = bool(cfg.get("bot_internal_tsl_only", True))
     try:
         cfg["fixed_lots"] = max(1, min(100000, int(float(cfg.get("fixed_lots", 1)))))
     except Exception:
@@ -1590,6 +1600,7 @@ def apply_master_config_to_runtime(cfg):
     DSMAUTOSP_VPS_STATE["tf"] = cfg["tf"]
     DSMAUTOSP_VPS_STATE["lot_mode"] = cfg["lot_mode"]
     DSMAUTOSP_VPS_STATE["smart_tsl_limit_mode"] = bool(cfg.get("smart_tsl_limit_mode", True))
+    DSMAUTOSP_VPS_STATE["bot_internal_tsl_only"] = bool(cfg.get("bot_internal_tsl_only", True))
     DSMAUTOSP_VPS_STATE["fixed_lots"] = cfg["fixed_lots"]
     DSMAUTOSP_VPS_STATE["auto_pct"] = cfg["auto_pct"]
     DSMAUTOSP_VPS_STATE["leverage"] = cfg["leverage"]
@@ -1774,7 +1785,7 @@ def delta_live_get_state():
         return {"ok": False, "public_ip": pub_ip, "master_config": cfg, "error": "वीपीएस में डेल्टा इंडिया एपीआई कुंजी सेव नहीं है"}
     bal_rows = delta_signed_get(ak, sk, "/v2/wallet/balances").get("result", []) or []
     pos_rows_raw = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
-    ord_rows = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+    ord_rows = _dsm_fetch_open_and_pending_orders(ak, sk)
     try:
         hist_rows = delta_signed_get(ak, sk, "/v2/orders/history", {"page_size": 25}).get("result", []) or []
     except Exception:
@@ -1883,9 +1894,37 @@ def delta_live_place_order(payload):
     return {"ok": bool(res.get("success", True)), "order": res.get("result"), "spike_sl": sl_res}
 
 
+def _dsm_fetch_open_and_pending_orders(ak, sk):
+    """Delta Exchange India stores active limit orders as state='open' and untriggered Stop-Loss/TSL orders as state='pending'."""
+    out = []
+    seen = set()
+    try:
+        r_both = delta_signed_get(ak, sk, "/v2/orders", {"states": "open,pending"}).get("result", []) or []
+        for o in r_both:
+            oid = str(o.get("id") or "")
+            if oid and oid not in seen:
+                seen.add(oid)
+                out.append(o)
+        if out:
+            return out
+    except Exception:
+        pass
+    for st_name in ("open", "pending"):
+        try:
+            rows = delta_signed_get(ak, sk, "/v2/orders", {"state": st_name}).get("result", []) or []
+            for o in rows:
+                oid = str(o.get("id") or "")
+                if oid and oid not in seen:
+                    seen.add(oid)
+                    out.append(o)
+        except Exception:
+            pass
+    return out
+
+
 def _dsm_cancel_symbol_open_orders(ak, sk, sym):
     try:
-        ords = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+        ords = _dsm_fetch_open_and_pending_orders(ak, sk)
         for o in ords:
             osym = str(o.get("product_symbol") or "").upper()
             if sym == "ALL" or osym == sym:
@@ -1959,6 +1998,7 @@ DSMAUTOSP_VPS_STATE = {
     "fixed_lots": 1,
     "auto_pct": 100.0,
     "smart_tsl_limit_mode": True,
+    "bot_internal_tsl_only": True,
     "leverage": 25,
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
@@ -1990,7 +2030,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v107 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v109 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2122,6 +2162,59 @@ def _dsm_apply_v105_smart_tsl_fullfund_once():
         cur["tf"] = "1h"
         save_master_config(cur)
         set_state("v105_smart_tsl_fullfund_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v108_fix_all_once():
+    """One-time v108 fix: locks 100% Full-Margin (25x), Pure Classic ST(1,1) on 10pt/20pt Renko (0% 20pt whipsaw!), and Smart Exchange TSL."""
+    try:
+        if get_state("v108_pure_st_fullmargin_applied", False):
+            return
+        cur = load_master_config()
+        cur["lot_mode"] = "auto_pct"
+        cur["auto_pct"] = 100.0
+        cur["leverage"] = 25
+        cur["spike_sl_pct"] = 0.0
+        cur["smart_tsl_limit_mode"] = True
+        cur["st_signal_engine"] = "classic"
+        cur["chart_type"] = "renko"
+        cur["renko_style"] = "engulfing"
+        cur["renko_close_mode"] = "box_close"
+        cur["renko_method"] = "traditional"
+        cur["renko_box_size"] = 10.0
+        cur["st_period"] = 1
+        cur["st_mult"] = 1.0
+        cur["tf"] = "1h"
+        save_master_config(cur)
+        set_state("v108_pure_st_fullmargin_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v109_bot_tsl_only_once():
+    """One-time v109 upgrade: switches TSL/TP strictly to Bot-Internal management (ZERO SL/TP orders sent to Delta India!)."""
+    try:
+        if get_state("v109_bot_tsl_only_applied", False):
+            return
+        cur = load_master_config()
+        cur["bot_internal_tsl_only"] = True
+        cur["smart_tsl_limit_mode"] = True
+        cur["lot_mode"] = "auto_pct"
+        cur["auto_pct"] = 100.0
+        cur["leverage"] = 25
+        cur["spike_sl_pct"] = 0.0
+        cur["st_signal_engine"] = "classic"
+        cur["chart_type"] = "renko"
+        cur["renko_style"] = "engulfing"
+        cur["renko_close_mode"] = "box_close"
+        cur["renko_method"] = "traditional"
+        cur["renko_box_size"] = 10.0
+        cur["st_period"] = 1
+        cur["st_mult"] = 1.0
+        cur["tf"] = "1h"
+        save_master_config(cur)
+        set_state("v109_bot_tsl_only_applied", True)
     except Exception:
         pass
 
@@ -3687,7 +3780,7 @@ def _dsm_renko_tick_check_wake(sym, live_px):
                 return
             box = float(_DSM_RENKO_LIVE_STATE.get("box") or 0)
             lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0)
-            dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+            dr = int(_DSM_RENKO_LIVE_STATE.get("st_dir") or _DSM_RENKO_LIVE_STATE.get("dir") or 0)
         if box <= 0 or lc <= 0:
             return
         px = float(live_px)
@@ -3704,22 +3797,43 @@ def _dsm_renko_tick_check_wake(sym, live_px):
         pass
 
 
+def _dsm_calc_renko_st_tsl_px(sym, side_str, anchor_px, box, st_upper=0.0, st_lower=0.0):
+    """Computes exact next SuperTrend + Renko closing flip price (20pt in trend; chop-shielded by ST right after entry!)."""
+    import math as _m108
+    if anchor_px <= 0 or box <= 0:
+        return 0.0
+    if side_str == "long":
+        raw_rev = float(anchor_px) - 2.0 * float(box)
+        if st_lower and float(st_lower) > 0 and raw_rev >= float(st_lower):
+            steps_dn = int(_m108.floor((float(st_lower) - 1e-6) / float(box)))
+            raw_rev = min(raw_rev, float(steps_dn) * float(box))
+        return _dsm_round_tick_px(sym, raw_rev)
+    else:
+        raw_rev = float(anchor_px) + 2.0 * float(box)
+        if st_upper and float(st_upper) > 0 and raw_rev <= float(st_upper):
+            steps_up = int(_m108.ceil((float(st_upper) + 1e-6) / float(box)))
+            raw_rev = max(raw_rev, float(steps_up) * float(box))
+        return _dsm_round_tick_px(sym, raw_rev)
+
+
 def _dsm_renko_status_label():
     with _DSM_RENKO_LOCK:
         box = float(_DSM_RENKO_LIVE_STATE.get("box") or 10.0)
         lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0.0)
-        dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+        dr = int(_DSM_RENKO_LIVE_STATE.get("st_dir") or _DSM_RENKO_LIVE_STATE.get("dir") or 0)
+        st_u = float(_DSM_RENKO_LIVE_STATE.get("st_upper") or 0.0)
+        st_l = float(_DSM_RENKO_LIVE_STATE.get("st_lower") or 0.0)
         dec = int(_DSM_RENKO_LIVE_STATE.get("dec") or 2)
+        ck = str(_DSM_RENKO_LIVE_STATE.get("cfg_key") or "ETHUSD|")
     if lc <= 0:
         return ""
+    sym_lbl = ck.split("|", 1)[0] or "ETHUSD"
     if dr == 1:
-        rev_px = round(lc - 2.0 * box, dec)
-        cont_px = round(lc + box, dec)
-        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} (तेज़ी) · SELL फ्लिप <= ${rev_px:.{dec}f} | अगला +${cont_px:.{dec}f}"
+        rev_px = _dsm_calc_renko_st_tsl_px(sym_lbl, "long", lc, box, st_u, st_l)
+        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} · ST तेज़ी (${st_l:.{dec}f}) · SELL फ्लिप <= ${rev_px:.{dec}f}"
     elif dr == -1:
-        rev_px = round(lc + 2.0 * box, dec)
-        cont_px = round(lc - box, dec)
-        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} (मंदी) · BUY फ्लिप >= ${rev_px:.{dec}f} | अगला -${cont_px:.{dec}f}"
+        rev_px = _dsm_calc_renko_st_tsl_px(sym_lbl, "short", lc, box, st_u, st_l)
+        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} · ST मंदी (${st_u:.{dec}f}) · BUY फ्लिप >= ${rev_px:.{dec}f}"
     return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f}"
 
 
@@ -3852,7 +3966,9 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
 
     st_p = int(DSMAUTOSP_VPS_STATE.get("st_period") or 1)
     st_m = float(DSMAUTOSP_VPS_STATE.get("st_mult") if DSMAUTOSP_VPS_STATE.get("st_mult") is not None else 1.0)
-    _rnk_st_engine = "engulfing_adv" if use_engulf else DSMAUTOSP_VPS_STATE.get("st_signal_engine", "classic")
+    # v108 ZERO-WHIPSAW FIX: Respect PURE Classic SuperTrend on Renko bricks (NO `or bull_eng` bypass!).
+    # SuperTrend MUST break AND the Renko brick MUST close strictly across SuperTrend before any flip!
+    _rnk_st_engine = str(DSMAUTOSP_VPS_STATE.get("st_signal_engine") or "classic").lower()
     st_res = _dsm_compute_st_arrays(
         bricks_snap,
         period=st_p,
@@ -3868,6 +3984,12 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
     if c_idx < 1:
         return None
 
+    with _DSM_RENKO_LOCK:
+        _DSM_RENKO_LIVE_STATE["st_dir"] = int(dirs[c_idx])
+        _DSM_RENKO_LIVE_STATE["st_upper"] = float(st_res["upper"][c_idx])
+        _DSM_RENKO_LIVE_STATE["st_lower"] = float(st_res["lower"][c_idx])
+    DSMAUTOSP_VPS_STATE["renko_live_info"] = _dsm_renko_status_label()
+
     last_b = bricks_snap[c_idx]
     if just_seeded and not is_tf_close:
         seed_side = "long" if dirs[c_idx] == 1 else "short"
@@ -3876,16 +3998,13 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
         _dsm_save_worker_runtime_state()
         return None
 
-    # v104 Strict Point-Close Engulfing Rule:
-    # In box_close + engulfing mode, NEVER flip on a regular candle or 10pt continuation brick —
-    # ONLY flip when a fresh 20pt Bullish/Bearish Engulfing reversal brick closes right now!
+    # v108 Pure SuperTrend + Closed Renko Rule:
+    # Flip ONLY when a freshly closed Renko brick genuinely flips SuperTrend direction (breaks ST band)!
     flip_idx = -1
     if new_bricks:
         start_chk = max(1, len(bricks_snap) - len(new_bricks))
         for k_i in range(start_chk, len(bricks_snap)):
             if dirs[k_i] != dirs[k_i - 1]:
-                if use_engulf and (not is_tf_close) and (not bricks_snap[k_i].get("is_engulfing_reversal")):
-                    continue
                 flip_idx = k_i
     elif is_tf_close and dirs[c_idx] != dirs[c_idx - 1]:
         flip_idx = c_idx
@@ -3963,11 +4082,14 @@ def _dsm_precalc_next_flip_plan(sym, open_pos, bal_inr_total, anchor_px, renko_d
         pos_sz = int(open_pos.get("size") or 0)
         pos_ent = float(open_pos.get("entry_price") or 0.0)
         pos_margin_usd = float(open_pos.get("margin") or 0.0)
+        with _DSM_RENKO_LOCK:
+            _stu_p = float(_DSM_RENKO_LIVE_STATE.get("st_upper") or 0.0)
+            _stl_p = float(_DSM_RENKO_LIVE_STATE.get("st_lower") or 0.0)
         if pos_side == "long":
-            tsl_px = _dsm_round_tick_px(sym, anchor_px - 2.0 * box)
+            tsl_px = _dsm_calc_renko_st_tsl_px(sym, "long", anchor_px, box, _stu_p, _stl_p)
             next_side = "short"
         else:
-            tsl_px = _dsm_round_tick_px(sym, anchor_px + 2.0 * box)
+            tsl_px = _dsm_calc_renko_st_tsl_px(sym, "short", anchor_px, box, _stu_p, _stl_p)
             next_side = "long"
         gross_usd = ((tsl_px - pos_ent) if pos_side == "long" else (pos_ent - tsl_px)) * pos_sz * csize if pos_ent > 0 else 0.0
         exit_maker_fee_usd = (tsl_px * pos_sz * csize) * 0.0002 * (1.0 + GST_RATE)
@@ -3979,7 +4101,10 @@ def _dsm_precalc_next_flip_plan(sym, open_pos, bal_inr_total, anchor_px, renko_d
         pos_side = ""
         pos_sz = 0
         pos_ent = 0.0
-        tsl_px = _dsm_round_tick_px(sym, (anchor_px - 2.0 * box) if renko_dir == 1 else (anchor_px + 2.0 * box))
+        with _DSM_RENKO_LOCK:
+            _stu_f = float(_DSM_RENKO_LIVE_STATE.get("st_upper") or 0.0)
+            _stl_f = float(_DSM_RENKO_LIVE_STATE.get("st_lower") or 0.0)
+        tsl_px = _dsm_calc_renko_st_tsl_px(sym, "long" if renko_dir == 1 else "short", anchor_px, box, _stu_f, _stl_f)
         next_side = "short" if renko_dir == 1 else "long"
         net_exit_usd = 0.0
         exit_maker_fee_usd = 0.0
@@ -4012,6 +4137,7 @@ def _dsm_precalc_next_flip_plan(sym, open_pos, bal_inr_total, anchor_px, renko_d
         "leverage": lev_i,
         "lot_mode": str(DSMAUTOSP_VPS_STATE.get("lot_mode") or "auto_pct"),
         "smart_tsl_active": bool(DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True)),
+        "bot_managed": bool(DSMAUTOSP_VPS_STATE.get("bot_internal_tsl_only", True)),
         "tsl_order_id": (DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}).get("order_id"),
         "tsl_order_px": (DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}).get("tsl_px"),
         "updated_at": _dsm_ist_hms_str(),
@@ -4073,6 +4199,35 @@ def _dsm_sync_renko_exchange_tsl(ak, sk, sym, live_px, force=False):
             DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
             return
 
+        # v109 Bot-Managed Internal TSL/TP ONLY (ZERO SL/TP orders on Delta Exchange India!):
+        # Bot holds & auto-shifts TSL internally on every closed 10pt Renko brick; exits ONLY on opposite ST+Renko closing signal!
+        if DSMAUTOSP_VPS_STATE.get("bot_internal_tsl_only", True):
+            want_tsl_px_b = float(plan.get("tsl_px") or 0)
+            DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {
+                "symbol": sym, "side": open_pos["side"], "size": int(open_pos["size"]),
+                "tsl_px": want_tsl_px_b, "order_id": None, "bot_managed": True, "verified_at": now_t,
+            }
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_id"] = None
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["tsl_order_px"] = want_tsl_px_b
+            DSMAUTOSP_VPS_STATE["tsl_plan"]["bot_managed"] = True
+            # One-time cleanup of any stale old exchange stop-loss orders so Delta India never cuts on a fake wick!
+            if not DSMAUTOSP_VPS_STATE.get("_v109_stale_sl_cleaned"):
+                DSMAUTOSP_VPS_STATE["_v109_stale_sl_cleaned"] = True
+                try:
+                    old_ords = _dsm_fetch_open_and_pending_orders(ak, sk)
+                    for oo in old_ords:
+                        if str(oo.get("product_symbol") or "").upper() == sym and "stop_loss" in str(oo.get("stop_order_type") or "").lower():
+                            try:
+                                delta_signed_request(ak, sk, "DELETE", "/v2/orders", {
+                                    "id": int(oo.get("id") or 0),
+                                    "product_id": int(oo.get("product_id") or open_pos["product_id"]),
+                                })
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
+            return
+
         # Safety check: Only place/shift Exchange TSL if open position matches Renko direction AND TSL is strictly on protective side of live_px!
         p_side = open_pos["side"]
         want_tsl_px = float(plan.get("tsl_px") or 0)
@@ -4099,7 +4254,7 @@ def _dsm_sync_renko_exchange_tsl(ak, sk, sym, live_px, force=False):
                 return
 
         # Inspect existing open stop orders for this symbol
-        ords = delta_signed_get(ak, sk, "/v2/orders", {"state": "open"}).get("result", []) or []
+        ords = _dsm_fetch_open_and_pending_orders(ak, sk)
         sl_side = "sell" if p_side == "long" else "buy"
         matched_oid = None
         for o in ords:
@@ -4131,28 +4286,31 @@ def _dsm_sync_renko_exchange_tsl(ak, sk, sym, live_px, force=False):
         # Place fresh Reduce-Only Stop-Limit TSL right at exact 20pt Engulfing price (fallback to Stop-Market if rejected!)
         pid = open_pos["product_id"]
         tsl_order_res = None
-        try:
-            tsl_order_res = delta_signed_request(ak, sk, "POST", "/v2/orders", {
-                "product_id": pid,
-                "size": int(open_pos["size"]),
-                "side": sl_side,
-                "order_type": "limit_order",
-                "limit_price": str(want_tsl_px),
-                "stop_order_type": "stop_loss_order",
-                "stop_price": str(want_tsl_px),
+        # v108 Reliable Delta India Stop-Loss TSL (tries Stop-Limit with last_traded_price -> Stop-Market with last_traded_price -> plain Stop-Market!)
+        for _tsl_payload in (
+            {
+                "product_id": pid, "size": int(open_pos["size"]), "side": sl_side,
+                "order_type": "limit_order", "limit_price": str(want_tsl_px),
+                "stop_order_type": "stop_loss_order", "stop_price": str(want_tsl_px),
+                "stop_trigger_method": "last_traded_price", "reduce_only": True,
+            },
+            {
+                "product_id": pid, "size": int(open_pos["size"]), "side": sl_side,
+                "order_type": "market_order",
+                "stop_order_type": "stop_loss_order", "stop_price": str(want_tsl_px),
+                "stop_trigger_method": "last_traded_price", "reduce_only": True,
+            },
+            {
+                "product_id": pid, "size": int(open_pos["size"]), "side": sl_side,
+                "order_type": "market_order",
+                "stop_order_type": "stop_loss_order", "stop_price": str(want_tsl_px),
                 "reduce_only": True,
-            })
-        except Exception:
+            },
+        ):
             try:
-                tsl_order_res = delta_signed_request(ak, sk, "POST", "/v2/orders", {
-                    "product_id": pid,
-                    "size": int(open_pos["size"]),
-                    "side": sl_side,
-                    "order_type": "market_order",
-                    "stop_order_type": "stop_loss_order",
-                    "stop_price": str(want_tsl_px),
-                    "reduce_only": True,
-                })
+                tsl_order_res = delta_signed_request(ak, sk, "POST", "/v2/orders", _tsl_payload)
+                if ((tsl_order_res or {}).get("result") or {}).get("id"):
+                    break
             except Exception:
                 tsl_order_res = None
 
@@ -4182,8 +4340,11 @@ def _dsm_wait_settled_bal_inr(ak, sk, max_wait_sec=1.2):
             blocked_inr = 0.0
             for row in rows:
                 sym_a = str(row.get("asset_symbol") or "").upper()
-                av = float(row.get("available_balance") or 0)
                 bl = float(row.get("position_margin") or 0) + float(row.get("order_margin") or 0)
+                av_raw = row.get("available_balance")
+                av = float(av_raw) if (av_raw is not None and str(av_raw) != "") else max(0.0, float(row.get("balance") or 0) - bl)
+                if av <= 0 and float(row.get("balance") or 0) > bl:
+                    av = max(0.0, float(row.get("balance") or 0) - bl)
                 if sym_a == "INR":
                     avail_inr += av
                     blocked_inr += bl
@@ -4209,7 +4370,7 @@ def _dsm_detect_exchange_tsl_fill_flip(ak, sk, sym, now_s, cfg):
     even if WebSocket mark_price was $0.10 away from 20pt), IMMEDIATELY lock that exact 20pt Engulfing reversal
     brick into Renko state and return a synthetic flip signal so 100% Full-Fund opposite entry fires at once!
     """
-    if not DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True):
+    if DSMAUTOSP_VPS_STATE.get("bot_internal_tsl_only", True) or (not DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True)):
         return None
     if DSMAUTOSP_VPS_STATE.get("chart_type") != "renko":
         return None
@@ -4309,7 +4470,7 @@ def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, lim
     if use_limit and lim_p > 0:
         lim_oid = 0
         placed_lots = 0
-        for _attempt in range(min(5, lots_try)):
+        for _attempt in range(min(20, lots_try)):
             try:
                 r_lim = delta_signed_request(ak, sk, "POST", "/v2/orders", {
                     "product_id": pid,
@@ -4325,7 +4486,7 @@ def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, lim
             except Exception as e:
                 emsg = str(e).lower()
                 if lots_try > 1 and ("margin" in emsg or "balance" in emsg or "insufficient" in emsg or "400" in emsg):
-                    lots_try -= 1
+                    lots_try = max(1, lots_try - (max(1, int(lots_try * 0.12)) if _attempt >= 3 and lots_try > 8 else 1))
                     continue
                 lim_oid = 0
                 break
@@ -4368,7 +4529,7 @@ def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, lim
         avg_px = 0.0
 
     # Step 2: Guaranteed Market Order Fallback with Automatic Margin-Decrement Retry!
-    for _m_try in range(min(6, lots_try)):
+    for _m_try in range(min(20, lots_try)):
         try:
             r_mkt = delta_signed_request(ak, sk, "POST", "/v2/orders", {
                 "product_id": pid,
@@ -4383,7 +4544,7 @@ def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, lim
         except Exception as e:
             emsg = str(e).lower()
             if lots_try > 1 and ("margin" in emsg or "balance" in emsg or "insufficient" in emsg or "400" in emsg):
-                lots_try -= 1
+                lots_try = max(1, lots_try - (max(1, int(lots_try * 0.12)) if _m_try >= 3 and lots_try > 8 else 1))
                 continue
             if filled_sz > 0:
                 return {"ok": True, "filled_lots": filled_sz, "fill_price": avg_px, "used_maker": True}
@@ -4587,7 +4748,7 @@ def dsmautosp_vps_worker_loop():
                     syms_to_close.add(psym)
 
             # Cut opposite position FIRST (if Exchange Stop-Limit TSL already closed it, 0ms Maker exit! Else 2s wait -> Market guarantee!)
-            if syms_to_close and DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True) and sig.get("is_renko"):
+            if syms_to_close and (not DSMAUTOSP_VPS_STATE.get("bot_internal_tsl_only", True)) and DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True) and sig.get("is_renko"):
                 # Give Exchange Stop-Limit TSL up to 2.0s to fill at exact Maker price before forcing Market close
                 _tsl_wait_end = time.time() + 2.0
                 while time.time() < _tsl_wait_end and syms_to_close:
@@ -4937,7 +5098,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/107", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/109", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5231,12 +5392,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v107",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v109",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 107),
+                "app_version": ver.get("version", 109),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5306,7 +5467,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v107",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v109",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5898,6 +6059,8 @@ if __name__ == "__main__":
     _dsm_apply_v86_default_10m_once()
     _dsm_apply_v104_default_renko_once()
     _dsm_apply_v105_smart_tsl_fullfund_once()
+    _dsm_apply_v108_fix_all_once()
+    _dsm_apply_v109_bot_tsl_only_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -5905,7 +6068,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v107 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v109 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

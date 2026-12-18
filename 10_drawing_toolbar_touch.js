@@ -739,6 +739,16 @@
       if (isUiElement(ev.target)) return;
 
       var pt = getClientXY(ev);
+      /* v109 Android Back-Swipe Edge Guard: never arm chart drag/hold when finger starts on left/right system gesture edge! */
+      if (ev.type === 'touchstart') {
+        var _vw109 = window.innerWidth || document.documentElement.clientWidth || 360;
+        if (!aimMode && !inspectState.active && (pt.x <= 26 || pt.x >= (_vw109 - 26))) {
+          v91PinchState.guardUntil = Date.now() + 260;
+          return;
+        }
+        window.__v109UserTouching = true;
+        if (window.__v109TouchClearTmr) { clearTimeout(window.__v109TouchClearTmr); window.__v109TouchClearTmr = null; }
+      }
       var rect = elStage.getBoundingClientRect();
       var sx = pt.x - rect.left;
       var sy = pt.y - rect.top;
@@ -1077,7 +1087,38 @@
       }
     }
 
+    function v109ResetTouchState(isCancel) {
+      if (inspectState.holdTimer) { clearTimeout(inspectState.holdTimer); inspectState.holdTimer = null; }
+      if (typeof clearHoldTimer === 'function') clearHoldTimer();
+      dragState = null;
+      v91PinchState.active = false;
+      if (isCancel) {
+        v91PinchState.guardUntil = Date.now() + 220;
+        window.__v109UserTouching = false;
+        if (window.__v109TouchClearTmr) { clearTimeout(window.__v109TouchClearTmr); window.__v109TouchClearTmr = null; }
+      }
+    }
+    window.addEventListener('blur', function() { v109ResetTouchState(true); });
+    document.addEventListener('visibilitychange', function() { if (document.hidden) v109ResetTouchState(true); });
+
     function onStageUp(ev) {
+      if (ev && ev.type === 'touchcancel') {
+        v109ResetTouchState(true);
+        return;
+      }
+      if (ev && ev.type === 'touchend') {
+        if (window.__v109TouchClearTmr) clearTimeout(window.__v109TouchClearTmr);
+        window.__v109TouchClearTmr = setTimeout(function() {
+          window.__v109UserTouching = false;
+          window.__v109TouchClearTmr = null;
+          if (window.__v109DeferredChartRefresh) {
+            window.__v109DeferredChartRefresh = false;
+            if (typeof window.dsmRenderChartTypeFromRaw === 'function') {
+              try { window.dsmRenderChartTypeFromRaw(false); } catch (_eDr) {}
+            }
+          }
+        }, 320);
+      }
       if (v91PinchState.active) {
         if (!ev.touches || ev.touches.length < 2) {
           v91PinchState.active = false;

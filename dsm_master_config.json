@@ -26,7 +26,7 @@
   "github_sync_enabled": false,
   "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
   "github_branch": "main",
-  "updated_at": "18-12-2026 20:48:00",
+  "updated_at": "18-12-2026 21:25:00",
   "st_ws_enabled": true,
   "chart_type": "renko",
   "renko_style": "engulfing",
@@ -34,5 +34,6 @@
   "renko_method": "traditional",
   "renko_box_size": 10.0,
   "renko_atr_len": 14,
-  "smart_tsl_limit_mode": true
+  "smart_tsl_limit_mode": true,
+  "bot_internal_tsl_only": true
 }
