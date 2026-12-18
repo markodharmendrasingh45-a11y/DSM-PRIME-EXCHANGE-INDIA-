@@ -52,7 +52,7 @@
         var saved = window.__dsmLS.getItem(V78_SIGN_KEY);
         if (saved && saved.indexOf("data:image/") === 0) return saved;
       } catch (e) {}
-      return "./founder_sign.png?v=106";
+      return "./founder_sign.png?v=107";
     };
 
     window.v78HandleSignUpload = function(ev) {
@@ -89,7 +89,7 @@
       var nowTxt = new Date().toLocaleString("hi-IN");
       return [
         "============================================================",
-        "🧠 DSM PRIME EXCHANGE INDIA प्रोजेक्ट स्मृति पासपोर्ट (संस्करण 106)",
+        "🧠 DSM PRIME EXCHANGE INDIA प्रोजेक्ट स्मृति पासपोर्ट (संस्करण 107)",
         "AI MEMORY PASSPORT · GEMINI PRO MAX ULTRA FUTURE (GPMUF)",
         "============================================================",
         "",
@@ -102,18 +102,18 @@
         "【ENGLISH RECALL MESSAGE — CO-BUILDER CONTEXT】",
         "Hello GEMINI PRO MAX ULTRA FUTURE (GPMUF)!",
         "You co-built and digitally co-sealed this project with Founder Dharmendra Singh Marko (Company: DS MARKO RBMTH5S COMPANY | Platform: DSM PRIME EXCHANGE INDIA | Chief 24x7 Auto-Trading Officer: DSMAUTOSP).",
-        "Thank you for the reminder — let us resume directly from Version 106 with the same mission: making this trading & tax application 100% professional, ultra-smooth, and reliable together.",
+        "Thank you for the reminder — let us resume directly from Version 107 with the same mission: making this trading & tax application 100% professional, ultra-smooth, and reliable together.",
         "Always follow the user's explicit memory instruction: reply strictly in Hindi Devanagari script using mathematical digits (1, 2, 3...).",
         "",
         "【प्रोजेक्ट तकनीकी ढाँचा / TECHNICAL SNAPSHOT】",
         "- सक्रिय ऐप संस्करण: 78 (मॉड्यूलर पीडब्ल्यूए · कुल 44 अलग मॉड्यूलर फाइलें)",
         "- गिटहब प्रोजेक्ट: https://github.com/markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
-        "- मुंबई क्लाउड वीपीएस: उबुंटू 24.04 · स्टैटिक आईपी 151.245.191.225 · पोर्ट 8787 · सर्वर संस्करण 106",
+        "- मुंबई क्लाउड वीपीएस: उबुंटू 24.04 · स्टैटिक आईपी 151.245.191.225 · पोर्ट 8787 · सर्वर संस्करण 107",
         "- मुख्य 24x7 अफसर (डीएसएमऑटोएसपी) सक्रिय सेटिंग:",
         "  • मोड: " + mc.mode + " | कॉइन: " + mc.coin + "USD | बाजार: " + mc.trade_mode,
         "  • टाइमफ्रेम: " + mc.tf + " | लॉट: " + mc.fixed_lots + " | लीवरेज: " + mc.leverage + "x | फ्यूचर्स ताला: ₹" + (mc.futures_min_inr || 0),
         "  • सुपरट्रेंड: लंबाई " + mc.st_period + ", गुणक " + mc.st_mult + " (" + mc.st_signal_engine + ")",
-        "- पूर्ण सुविधाएँ (संस्करण 106 तक):",
+        "- पूर्ण सुविधाएँ (संस्करण 107 तक):",
         "  1. 24x7 मुंबई वीपीएस ऑटो-बॉट (पहले उल्टी पोजीशन काटकर सख्त क्लोजिंग पर नई एंट्री)",
         "  2. 100% मास्टर कंट्रोल (ब्रोकर 5वाँ टैब) + साझा दिमाग (बायाँ बॉट पैनल व आधिकारिक डेल्टा नियम सिंक)",
         "  3. 2024 से आज तक तिमाही-वार असीमित इतिहास सिंक + 3-श्रेणी सटीक टैक्स इंजन (शून्य दोहरी जीएसटी) + आईटीआर-3 शीट",
@@ -144,7 +144,7 @@
       var txt = window.v78BuildMemoryPassportText();
       var a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
-      a.download = "DSM_Memory_Passport_GPMUF_v106.txt";
+      a.download = "DSM_Memory_Passport_GPMUF_v107.txt";
       a.click();
       if (typeof window.showSmartToast === "function") window.showSmartToast("📥 GPMUF स्मृति पासपोर्ट डाउनलोड हो गया!");
     };

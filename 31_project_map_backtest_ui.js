@@ -9,8 +9,8 @@
 
     /* 1. Central Auto-Updating Project Registry (Update this single registry on every new version!) */
     window.DSM_PROJECT_REGISTRY = {
-      appVersion: 106,
-      vpsVersion: 106,
+      appVersion: 107,
+      vpsVersion: 107,
       updatedAt: "17-12-2026",
       stats: { files: 49, tools: 18, windows: 10, profiles: 4, vpsApis: 30 },
       items: [

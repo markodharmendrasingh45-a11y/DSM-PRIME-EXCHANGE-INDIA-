@@ -266,41 +266,6 @@
     function dsmResolveRenkoBoxSize(ohlcBars, symObj, rCfg) {
       var cfg = rCfg || chartTypeState;
       var dec = (symObj && typeof symObj.dec === 'number') ? symObj.dec : 1;
-      /* v105 Direct Mumbai VPS Renko Parity: in Real Delta mode render the EXACT live SQLite bricks that Mumbai VPS trades on! */
-      var _vpsR = (window.__DSM_APP_MODE === 'real' && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
-      if (_vpsR && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
-        var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
-        var _vOut = [];
-        if (outOrigMap) { for (var _mk in outOrigMap) { if (Object.prototype.hasOwnProperty.call(outOrigMap, _mk)) delete outOrigMap[_mk]; } }
-        var _prevVT = 0;
-        for (var _vi = 0; _vi < _vpsR.bricks.length; _vi++) {
-          var _vb = _vpsR.bricks[_vi];
-          if (!_vb || !isFinite(Number(_vb.open)) || !isFinite(Number(_vb.close))) continue;
-          var _vt = Math.floor(Number(_vb.time) || 0);
-          if (_vt <= _prevVT) _vt = _prevVT + 1;
-          _prevVT = _vt;
-          var _nbV = { time: _vt, origTime: Math.floor(Number(_vb.orig_time || _vt)), open: Number(_vb.open), high: Math.max(Number(_vb.open), Number(_vb.close), Number(_vb.high || _vb.open)), low: Math.min(Number(_vb.open), Number(_vb.close), Number(_vb.low || _vb.open)), close: Number(_vb.close), volume: 100, isRenko: true, isGhost: false, isLiveForming: false, isEngulfingReversal: !!_vb.is_engulfing_reversal, brickBox: _vBox, brickDir: Number(_vb.brick_dir || (Number(_vb.close) >= Number(_vb.open) ? 1 : -1)) };
-          if (outOrigMap) outOrigMap[_nbV.time] = _nbV.origTime;
-          _vOut.push(_nbV);
-        }
-        if (_vOut.length >= 3) {
-        var _vLc = Number(_vpsR.last_close || _vOut[_vOut.length - 1].close);
-        var _vDir = Number(_vpsR.dir || _vOut[_vOut.length - 1].brickDir || 1);
-        var _vTs = Number(_vOut[_vOut.length - 1].time);
-        var _vLivePx = Number((ohlcBars[ohlcBars.length - 1] && ohlcBars[ohlcBars.length - 1].close) || _vLc);
-        var _vLiveT = Math.floor(Number((ohlcBars[ohlcBars.length - 1] && ohlcBars[ohlcBars.length - 1].time) || _vTs));
-        var _vForm = dsmMakeLiveFormingRenkoBrick(_vLc, _vTs, _vLivePx, _vLiveT, _vBox, dec, Math.max(_vLc, _vLivePx), Math.min(_vLc, _vLivePx), 100);
-        if (outOrigMap) outOrigMap[_vForm.time] = _vForm.origTime;
-        _vOut.push(_vForm);
-        if (outMeta) {
-          outMeta.box = _vBox; outMeta.dec = dec; outMeta.lastClose = _vLc; outMeta.dir = _vDir; outMeta.lastTs = _vTs;
-          outMeta.confirmedLastClose = _vLc; outMeta.confirmedDir = _vDir; outMeta.confirmedLastTs = _vTs;
-          outMeta.pendingHigh = _vLivePx; outMeta.pendingLow = _vLivePx; outMeta.ghostCount = 0; outMeta.ghostSig = '0|0';
-          outMeta.formingHigh = _vLivePx; outMeta.formingLow = _vLivePx; outMeta.livePx = _vLivePx; outMeta.liveTime = _vLiveT;
-        }
-        return _vOut;
-        }
-      }
       var minTick = Math.pow(10, -dec);
       var box;
       if (cfg.renkoMethod === 'atr') {
@@ -514,6 +479,80 @@
       if (closedCount < 1) closedCount = ohlcBars.length;
 
       var closedSlice = ohlcBars.slice(0, closedCount);
+      /* v107 Direct Mumbai VPS Renko Parity (SAFE INSIDE dsmBuildOriginalRenkoFor):
+         In Real Delta mode render the EXACT live SQLite bricks that Mumbai VPS trades on! */
+      try {
+        var _vpsR = (window.__DSM_APP_MODE === 'real' && !tfObjOverride && window.__v105VpsRenkoSnap && Array.isArray(window.__v105VpsRenkoSnap.bricks) && window.__v105VpsRenkoSnap.bricks.length >= 4) ? window.__v105VpsRenkoSnap : null;
+        if (_vpsR && symObj && String(_vpsR.cfg_key || '').indexOf(String(symObj.id || '') + '|') === 0 && (cfg.closeMode || 'box_close') !== 'tf_close') {
+          var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
+          if (!isFinite(_vBox) || _vBox <= 0) _vBox = 10;
+          var _vOut = [];
+          var _prevVT = 0;
+          for (var _vi = 0; _vi < _vpsR.bricks.length; _vi++) {
+            var _vb = _vpsR.bricks[_vi];
+            if (!_vb || !isFinite(Number(_vb.open)) || !isFinite(Number(_vb.close))) continue;
+            var _vt = Math.floor(Number(_vb.time) || 0);
+            if (_vt <= _prevVT) _vt = _prevVT + 1;
+            _prevVT = _vt;
+            var _oV = Number(Number(_vb.open).toFixed(dec));
+            var _cV = Number(Number(_vb.close).toFixed(dec));
+            var _hV = Math.max(_oV, _cV, isFinite(Number(_vb.high)) ? Number(Number(_vb.high).toFixed(dec)) : _oV);
+            var _lV = Math.min(_oV, _cV, isFinite(Number(_vb.low)) ? Number(Number(_vb.low).toFixed(dec)) : _oV);
+            _vOut.push({
+              time: _vt,
+              origTime: Math.floor(Number(_vb.orig_time || _vt)),
+              open: _oV, high: _hV, low: _lV, close: _cV,
+              prevClose: _oV, volume: 100,
+              isRenko: true, isGhost: false, isLiveForming: false,
+              isEngulfingReversal: !!_vb.is_engulfing_reversal,
+              brickBox: _vBox,
+              brickDir: Number(_vb.brick_dir || (_cV >= _oV ? 1 : -1))
+            });
+          }
+          if (_vOut.length >= 3) {
+            if (outOrigMap) {
+              for (var _mk in outOrigMap) { if (Object.prototype.hasOwnProperty.call(outOrigMap, _mk)) delete outOrigMap[_mk]; }
+              for (var _mi = 0; _mi < _vOut.length; _mi++) { outOrigMap[_vOut[_mi].time] = _vOut[_mi].origTime; }
+            }
+            var _vLastB = _vOut[_vOut.length - 1];
+            var _vLc = isFinite(Number(_vpsR.last_close)) && Number(_vpsR.last_close) > 0 ? Number(Number(_vpsR.last_close).toFixed(dec)) : _vLastB.close;
+            var _vDir = Number(_vpsR.dir || _vLastB.brickDir || 1);
+            var _vTs = _vLastB.time;
+            var _vRawL = ohlcBars[ohlcBars.length - 1];
+            var _vRawClosed = closedSlice[closedSlice.length - 1];
+            var _vLivePx = (_vRawL && isFinite(Number(_vRawL.close)) && Number(_vRawL.close) > 0) ? Number(Number(_vRawL.close).toFixed(dec)) : _vLc;
+            var _vLiveT = Math.floor(Number((_vRawL && _vRawL.time) || _vTs));
+            var _vForm = dsmMakeLiveFormingRenkoBrick(_vLc, _vTs, _vLivePx, _vLiveT, _vBox, dec, Math.max(_vLc, _vLivePx), Math.min(_vLc, _vLivePx), 100);
+            if (outOrigMap) outOrigMap[_vForm.time] = _vForm.origTime;
+            _vOut.push(_vForm);
+            if (_vOut.length > DSM_RENKO_MAX_BARS) {
+              _vOut = _vOut.slice(_vOut.length - DSM_RENKO_MAX_BARS);
+            }
+            if (outMeta) {
+              outMeta.box = _vBox;
+              outMeta.dec = dec;
+              outMeta.confirmedLastClose = _vLc;
+              outMeta.confirmedDir = _vDir;
+              outMeta.confirmedLastTs = _vTs;
+              outMeta.confirmedPendHi = Math.max(_vLc, _vLivePx);
+              outMeta.confirmedPendLo = Math.min(_vLc, _vLivePx);
+              outMeta.ghostCount = 0;
+              outMeta.ghostSig = '0|0';
+              outMeta.formingHigh = Math.max(_vLc, _vLivePx);
+              outMeta.formingLow = Math.min(_vLc, _vLivePx);
+              outMeta.lastClose = _vLc;
+              outMeta.dir = _vDir;
+              outMeta.lastTs = _vTs;
+              outMeta.pendingHigh = Math.max(_vLc, _vLivePx);
+              outMeta.pendingLow = Math.min(_vLc, _vLivePx);
+              outMeta.livePx = _vLivePx;
+              outMeta.liveTime = _vLiveT;
+              outMeta.lastClosedCandleTime = _vRawClosed ? Math.floor(Number(_vRawClosed.time) || 0) : _vTs;
+            }
+            return _vOut;
+          }
+        }
+      } catch (_eVpsParity) {}
       var box = dsmResolveRenkoBoxSize(closedSlice, symObj, cfg);
       var showWicks = !!cfg.showWicks;
 
