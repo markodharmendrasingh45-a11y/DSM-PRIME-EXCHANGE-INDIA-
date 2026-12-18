@@ -582,8 +582,8 @@
           window.__v105VpsRenkoSnap = j.renko_bricks;
           if (_newSig105 !== _prevSig105) {
             window.__v105VpsRenkoSig = _newSig105;
-            if (window.__DSM_APP_MODE === 'real' && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof renderMainChartFromRaw === 'function') {
-              setTimeout(function() { try { renderMainChartFromRaw(true); } catch (e) {} }, 40);
+            if (window.__DSM_APP_MODE === 'real' && typeof isMainRenkoMode === 'function' && isMainRenkoMode() && typeof window.dsmRenderChartTypeFromRaw === 'function') {
+              setTimeout(function() { try { window.dsmRenderChartTypeFromRaw(false); } catch (e) {} }, 40);
             }
           }
         }

@@ -272,12 +272,18 @@
         var _vBox = Number(_vpsR.box || cfg.boxSize || 10);
         var _vOut = [];
         if (outOrigMap) { for (var _mk in outOrigMap) { if (Object.prototype.hasOwnProperty.call(outOrigMap, _mk)) delete outOrigMap[_mk]; } }
+        var _prevVT = 0;
         for (var _vi = 0; _vi < _vpsR.bricks.length; _vi++) {
           var _vb = _vpsR.bricks[_vi];
-          var _nbV = { time: Number(_vb.time), origTime: Number(_vb.orig_time || _vb.time), open: Number(_vb.open), high: Number(_vb.high), low: Number(_vb.low), close: Number(_vb.close), volume: 100, isRenko: true, isGhost: false, isLiveForming: false, isEngulfingReversal: !!_vb.is_engulfing_reversal, brickBox: _vBox, brickDir: Number(_vb.brick_dir || (Number(_vb.close) >= Number(_vb.open) ? 1 : -1)) };
+          if (!_vb || !isFinite(Number(_vb.open)) || !isFinite(Number(_vb.close))) continue;
+          var _vt = Math.floor(Number(_vb.time) || 0);
+          if (_vt <= _prevVT) _vt = _prevVT + 1;
+          _prevVT = _vt;
+          var _nbV = { time: _vt, origTime: Math.floor(Number(_vb.orig_time || _vt)), open: Number(_vb.open), high: Math.max(Number(_vb.open), Number(_vb.close), Number(_vb.high || _vb.open)), low: Math.min(Number(_vb.open), Number(_vb.close), Number(_vb.low || _vb.open)), close: Number(_vb.close), volume: 100, isRenko: true, isGhost: false, isLiveForming: false, isEngulfingReversal: !!_vb.is_engulfing_reversal, brickBox: _vBox, brickDir: Number(_vb.brick_dir || (Number(_vb.close) >= Number(_vb.open) ? 1 : -1)) };
           if (outOrigMap) outOrigMap[_nbV.time] = _nbV.origTime;
           _vOut.push(_nbV);
         }
+        if (_vOut.length >= 3) {
         var _vLc = Number(_vpsR.last_close || _vOut[_vOut.length - 1].close);
         var _vDir = Number(_vpsR.dir || _vOut[_vOut.length - 1].brickDir || 1);
         var _vTs = Number(_vOut[_vOut.length - 1].time);
@@ -293,6 +299,7 @@
           outMeta.formingHigh = _vLivePx; outMeta.formingLow = _vLivePx; outMeta.livePx = _vLivePx; outMeta.liveTime = _vLiveT;
         }
         return _vOut;
+        }
       }
       var minTick = Math.pow(10, -dec);
       var box;
@@ -877,7 +884,7 @@
       if (ok && candles.length > DSM_RENKO_MAX_BARS + 250) {
         candles = candles.slice(candles.length - DSM_RENKO_MAX_BARS);
         if (lwChart && candleSeries) {
-          candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); }));
+          try { candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); })); } catch (_eSd) {}
           syncMainVolumeAll();
         }
       }
@@ -1090,7 +1097,7 @@
       if (initChart()) {
         document.getElementById('fallbackCanvas').style.display = 'none';
         if (!isMainRenkoMode()) dsmApplyCandleStyleToSeries(candleSeries, mainCandleCfg);
-        candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); }));
+        try { candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); })); } catch (_eSd) {}
         if (typeof st100State !== 'undefined') st100State.cacheKey = '';
         syncMainVolumeAll();
         if (resetVisibleRange) {
@@ -1108,6 +1115,8 @@
       updateLiveOverlay();
       renderDrawings();
     }
+
+    window.dsmRenderChartTypeFromRaw = dsmRenderChartTypeFromRaw;
 
     window.toggleChartTypeMenu = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -2707,7 +2716,7 @@
       if (initChart()) {
         document.getElementById('fallbackCanvas').style.display = 'none';
         if (!isMainRenkoMode()) dsmApplyCandleStyleToSeries(candleSeries, mainCandleCfg);
-        candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); }));
+        try { candleSeries.setData(candles.map(function(b) { return dsmMapBarForLw(b, chartTypeState); })); } catch (_eSd) {}
         syncMainVolumeAll();
         lwChart.priceScale('right').applyOptions({ autoScale: true, scaleMargins: { top: 0.12, bottom: 0.22 } });
         var n = candles.length;
@@ -2764,14 +2773,14 @@
           isNewBarPush = true;
           var nb = { time: barStart, open: last.close, high: Math.max(last.close, px), low: Math.min(last.close, px), close: px, volume: addVol };
           candles.push(nb);
-          if (candleSeries) { candleSeries.update({ time: nb.time, open: nb.open, high: nb.high, low: nb.low, close: nb.close }); syncMainVolumeBar(nb); }
+          if (candleSeries) { try { candleSeries.update({ time: nb.time, open: nb.open, high: nb.high, low: nb.low, close: nb.close }); syncMainVolumeBar(nb); } catch (_eUp1) { try { dsmRenderChartTypeFromRaw(false); } catch (_eUp1b) {} } }
         } else {
           last.volume = Number(last.volume || 0) + Math.max(0.5, Math.abs(px - last.close) * 14 + 0.5);
           last.close = px;
           if (px > last.high) last.high = px;
           if (px < last.low) last.low = px;
           if (addVol > 0) last.volume = Number(last.volume || 0) + addVol;
-          if (candleSeries) { candleSeries.update({ time: last.time, open: last.open, high: last.high, low: last.low, close: last.close }); syncMainVolumeBar(last); }
+          if (candleSeries) { try { candleSeries.update({ time: last.time, open: last.open, high: last.high, low: last.low, close: last.close }); syncMainVolumeBar(last); } catch (_eUp2) { try { dsmRenderChartTypeFromRaw(false); } catch (_eUp2b) {} } }
         }
       }
       if (isNewBarPush) {
@@ -3244,7 +3253,7 @@
               } else {
                 if (candles.length && candles[candles.length - 1].time === secT) candles[candles.length - 1] = c;
                 else candles.push(c);
-                if (candleSeries) { candleSeries.update({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }); syncMainVolumeBar(c); }
+                if (candleSeries) { try { candleSeries.update({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }); syncMainVolumeBar(c); } catch (_eUp3) { try { dsmRenderChartTypeFromRaw(false); } catch (_eUp3b) {} } }
                 else drawFallback();
               }
               updateHudTop();

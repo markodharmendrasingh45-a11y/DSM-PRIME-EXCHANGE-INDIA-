@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 105
+DSM_VPS_VERSION = 106
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1990,7 +1990,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v105 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v106 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -3833,6 +3833,7 @@ def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg
             )
             if nb_l:
                 new_bricks = nb_l
+                DSMAUTOSP_VPS_STATE["renko_brick_just_closed"] = True
                 _DSM_RENKO_LIVE_STATE["bricks"].extend(nb_l)
                 if len(_DSM_RENKO_LIVE_STATE["bricks"]) > 220:
                     del _DSM_RENKO_LIVE_STATE["bricks"][:-180]
@@ -4167,6 +4168,118 @@ def _dsm_sync_renko_exchange_tsl(ak, sk, sym, live_px, force=False):
         pass
 
 
+
+
+def _dsm_wait_settled_bal_inr(ak, sk, max_wait_sec=1.2):
+    """After closing an opposite position, polls Delta balances up to 1.2s until blocked margin clears so 100% full funds are used!"""
+    usd_rate = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+    deadline = time.time() + max(0.3, float(max_wait_sec))
+    best_inr = 0.0
+    while True:
+        try:
+            rows = delta_signed_get(ak, sk, "/v2/wallet/balances").get("result", []) or []
+            avail_inr = 0.0
+            blocked_inr = 0.0
+            for row in rows:
+                sym_a = str(row.get("asset_symbol") or "").upper()
+                av = float(row.get("available_balance") or 0)
+                bl = float(row.get("position_margin") or 0) + float(row.get("order_margin") or 0)
+                if sym_a == "INR":
+                    avail_inr += av
+                    blocked_inr += bl
+                elif sym_a in ("USD", "USDT"):
+                    avail_inr += av * usd_rate
+                    blocked_inr += bl * usd_rate
+            if avail_inr > best_inr:
+                best_inr = avail_inr
+            if blocked_inr < 1.0 and avail_inr > 0:
+                return round(avail_inr, 2)
+        except Exception:
+            pass
+        if time.time() >= deadline:
+            break
+        time.sleep(0.35)
+    return round(best_inr, 2)
+
+
+def _dsm_detect_exchange_tsl_fill_flip(ak, sk, sym, now_s, cfg):
+    """
+    v106 Zero-Empty-Account Guard:
+    If Delta Exchange India filled our 20pt Exchange Stop-Limit TSL on a fast wick (so live position is now 0,
+    even if WebSocket mark_price was $0.10 away from 20pt), IMMEDIATELY lock that exact 20pt Engulfing reversal
+    brick into Renko state and return a synthetic flip signal so 100% Full-Fund opposite entry fires at once!
+    """
+    if not DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True):
+        return None
+    if DSMAUTOSP_VPS_STATE.get("chart_type") != "renko":
+        return None
+    meta = DSMAUTOSP_VPS_STATE.get("tsl_order_meta") or {}
+    t_oid = int(meta.get("order_id") or 0)
+    t_px = float(meta.get("tsl_px") or 0)
+    t_side = str(meta.get("side") or "")
+    if not t_oid or t_px <= 0 or meta.get("symbol") != sym or t_side not in ("long", "short"):
+        return None
+
+    try:
+        st_o = delta_signed_get(ak, sk, f"/v2/orders/{t_oid}").get("result") or {}
+        ost = str(st_o.get("state") or "").lower()
+        unf = int(float(st_o.get("unfilled_size") or 0))
+        orig_sz = int(float(st_o.get("size") or 0))
+        if not (ost in ("closed", "filled") and orig_sz > 0 and unf == 0):
+            return None
+        pos_raw = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+        for p in pos_raw:
+            if str(p.get("product_symbol") or "").upper() == sym and int(float(p.get("size") or 0)) != 0:
+                return None
+
+        fill_px = float(st_o.get("average_fill_price") or t_px)
+        next_side = "short" if t_side == "long" else "long"
+        use_engulf = (str(cfg.get("renko_style") or "engulfing").lower() != "original")
+        with _DSM_RENKO_LOCK:
+            box = float(_DSM_RENKO_LIVE_STATE.get("box") or 10.0)
+            dec = int(_DSM_RENKO_LIVE_STATE.get("dec") or 2)
+            lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0.0)
+            dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+            lts = int(_DSM_RENKO_LIVE_STATE.get("last_ts") or int(now_s) - 1)
+            ck = str(_DSM_RENKO_LIVE_STATE.get("cfg_key") or "")
+            nb_l, new_lc, new_dr, new_lts = _dsm_emit_renko_steps_vps(lc, dr, lts, t_px, int(now_s), box, dec, engulfing=use_engulf)
+            if nb_l:
+                _DSM_RENKO_LIVE_STATE["bricks"].extend(nb_l)
+                if len(_DSM_RENKO_LIVE_STATE["bricks"]) > 220:
+                    del _DSM_RENKO_LIVE_STATE["bricks"][:-180]
+                _DSM_RENKO_LIVE_STATE["last_close"] = new_lc
+                _DSM_RENKO_LIVE_STATE["dir"] = new_dr
+                _DSM_RENKO_LIVE_STATE["last_ts"] = new_lts
+                _DSM_RENKO_LIVE_STATE["seeded_at"] = int(now_s)
+                _dsm_save_renko_state_db()
+                b_open = float(nb_l[-1]["open"])
+                b_close = float(nb_l[-1]["close"])
+                b_time = int(nb_l[-1]["time"])
+            else:
+                b_open = lc
+                b_close = t_px
+                b_time = int(now_s)
+        DSMAUTOSP_VPS_STATE["renko_live_info"] = _dsm_renko_status_label()
+        DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
+        return {
+            "side": next_side,
+            "time": b_time,
+            "close": fill_px,
+            "brick_close": b_close,
+            "brick_open": b_open,
+            "st_val": b_close,
+            "is_renko": True,
+            "box": box,
+            "renko_style": "engulfing" if use_engulf else "original",
+            "renko_close_mode": "box_close",
+            "is_engulfing_reversal": True,
+            "cfg_key": ck,
+            "from_tsl_fill": True,
+        }
+    except Exception:
+        return None
+
+
 def _dsm_place_order_with_margin_retry(ak, sk, sym, side, desired_lots, lev, limit_px=None, wait_limit_sec=3.0):
     """
     v105 Hybrid Smart Limit Entry + Automatic Margin-Decrement Retry:
@@ -4435,8 +4548,12 @@ def dsmautosp_vps_worker_loop():
                 )
             if not sig:
                 if _is_renko_mode and trade_mode in ("futures_only", "both"):
-                    _dsm_sync_renko_exchange_tsl(ak, sk, fut_sym, _live_px_rnk, force=False)
-                continue
+                    sig = _dsm_detect_exchange_tsl_fill_flip(ak, sk, fut_sym, now_s, cfg)
+                if not sig:
+                    if _is_renko_mode and trade_mode in ("futures_only", "both"):
+                        _force_tsl = bool(DSMAUTOSP_VPS_STATE.pop("renko_brick_just_closed", False))
+                        _dsm_sync_renko_exchange_tsl(ak, sk, fut_sym, _live_px_rnk, force=_force_tsl)
+                    continue
             if sig.get("is_renko"):
                 sig_key = f"RNK_{sig.get('cfg_key','')}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig.get('brick_close', sig['close'])}_{sig['side']}"
             else:
@@ -4576,17 +4693,17 @@ def dsmautosp_vps_worker_loop():
                         "ex_ms": max(1, int((time.time() - t_exec0) * 1000)),
                     }
 
-            # Wait 0.35s after exit confirmation so Delta India releases 100% freed margin into available_balance!
-            if _v95_exit_info:
-                time.sleep(0.35)
-                DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
-
+            # v106 Settled Balance Poller: waits up to 1.2s until blocked margin clears so 100% freed funds are counted!
             _need_bal_now = (
                 trade_mode in ("options_only", "both")
                 or DSMAUTOSP_VPS_STATE["lot_mode"] != "fixed"
                 or float(DSMAUTOSP_VPS_STATE.get("futures_min_inr") or 0.0) > 0.0
             )
-            bal_inr = _dsm_vps_get_live_inr(ak, sk) if _need_bal_now else 0.0
+            if _v95_exit_info:
+                DSMAUTOSP_VPS_STATE["tsl_order_meta"] = {}
+                bal_inr = _dsm_wait_settled_bal_inr(ak, sk, 1.2) if _need_bal_now else 0.0
+            else:
+                bal_inr = _dsm_vps_get_live_inr(ak, sk) if _need_bal_now else 0.0
             if bal_inr <= 0 and (DSMAUTOSP_VPS_STATE.get("tsl_plan") or {}).get("est_post_fund_inr"):
                 bal_inr = float(DSMAUTOSP_VPS_STATE["tsl_plan"]["est_post_fund_inr"])
 
@@ -4710,7 +4827,8 @@ def dsmautosp_vps_worker_loop():
             if _v95_exit_info and _v95_entry_info:
                 _ex = _v95_exit_info
                 _en = _v95_entry_info
-                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * 0.0005 * (1.0 + GST_RATE)
+                _ent_rate_w = 0.0002 if _en.get("used_maker") else 0.0005
+                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * _ent_rate_w * (1.0 + GST_RATE)
                 _tot_fee_u = float(_ex.get("fee_u") or 0.0) + _ent_fee_u
                 _tot_fee_i = _tot_fee_u * _usd_r_w
                 _vals_w = {
@@ -4735,7 +4853,8 @@ def dsmautosp_vps_worker_loop():
                 )
             elif _v95_entry_info:
                 _en = _v95_entry_info
-                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * 0.0005 * (1.0 + GST_RATE)
+                _ent_rate_w = 0.0002 if _en.get("used_maker") else 0.0005
+                _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * _ent_rate_w * (1.0 + GST_RATE)
                 _ent_fee_i = _ent_fee_u * _usd_r_w
                 _vals_w = {
                     "कॉइन": fut_sym, "टाइमफ्रेम": _tf_lbl_w, "सिग्नल": _sig_lbl_short,
@@ -4818,7 +4937,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/105", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/106", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5112,12 +5231,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v105",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v106",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 105),
+                "app_version": ver.get("version", 106),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5187,7 +5306,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v105",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v106",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5786,7 +5905,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v105 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v106 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

@@ -465,6 +465,7 @@
       if (['futures_only', 'options_only', 'both'].indexOf(c.trade_mode) === -1) c.trade_mode = 'futures_only';
       if (['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'].indexOf(c.tf) === -1) c.tf = '10m';
       c.lot_mode = (c.lot_mode === 'auto_pct') ? 'auto_pct' : 'fixed';
+      c.smart_tsl_limit_mode = (c.smart_tsl_limit_mode !== false);
       c.fixed_lots = isFinite(Number(c.fixed_lots)) ? Math.max(1, Math.min(100000, Math.round(Number(c.fixed_lots)))) : 1;
       c.auto_pct = isFinite(Number(c.auto_pct)) ? Math.max(1, Math.min(100, Number(c.auto_pct))) : 100;
       c.leverage = isFinite(Number(c.leverage)) ? Math.max(1, Math.min(100, Math.round(Number(c.leverage)))) : 25;
@@ -689,7 +690,7 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 105</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 106</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')
@@ -760,6 +761,11 @@
         + '<div class="mc-grid-2">'
         + '  <button class="mc-chip ' + (c.lot_mode === 'fixed' ? 'active' : '') + '" onclick="v74McSet(\'lot_mode\',\'fixed\',event)">तय लॉट संख्या</button>'
         + '  <button class="mc-chip ' + (c.lot_mode === 'auto_pct' ? 'active' : '') + '" onclick="v74McSet(\'lot_mode\',\'auto_pct\',event)">ऑटो % फंड</button>'
+        + '</div>'
+        + '<div class="mc-lbl" style="margin-top:4px;"><span>🎯 स्मार्ट 20pt एक्सचेंज टीएसएल + लिमिट एंट्री</span><span style="color:#00FFAA;">' + (c.smart_tsl_limit_mode ? 'चालू (60% कम शुल्क)' : 'बंद') + '</span></div>'
+        + '<div class="mc-grid-2">'
+        + '  <button class="mc-chip ' + (c.smart_tsl_limit_mode ? 'active' : '') + '" onclick="v74McSet(\'smart_tsl_limit_mode\',true,event)">🎯 स्मार्ट टीएसएल + लिमिट (चालू)</button>'
+        + '  <button class="mc-chip ' + (!c.smart_tsl_limit_mode ? 'active' : '') + '" onclick="v74McSet(\'smart_tsl_limit_mode\',false,event)">सामान्य मार्केट मोड</button>'
         + '</div>'
         + '<div class="mc-grid-3" style="margin-top:4px;">'
         + '  <div><div class="mc-lbl"><span>तय लॉट</span></div><input class="mc-inp" type="number" min="1" max="100000" step="1" value="' + c.fixed_lots + '" oninput="v74McInp(\'fixed_lots\',this.value,true)" /></div>'
