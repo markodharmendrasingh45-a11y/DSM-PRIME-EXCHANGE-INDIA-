@@ -52,7 +52,8 @@
       sound: true,
       voice: true,
       vibrate: true,
-      localOfflineAlert: true
+      localOfflineAlert: true,
+      bannerCard: true
     }
   };
 
@@ -81,10 +82,27 @@
     } catch (e) {}
   }
 
+  function v97SyncBannerPrefToSw() {
+    var flag = (v89State.cfg.bannerCard !== false);
+    try {
+      if ("caches" in window) {
+        caches.open("dsm-v97-prefs").then(function(c) {
+          c.put("/__v97_banner_pref__", new Response(JSON.stringify({ bannerCard: flag }), {
+            headers: { "Content-Type": "application/json" }
+          }));
+        }).catch(function() {});
+      }
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: "DSM_SET_BANNER_PREF", enabled: flag });
+      }
+    } catch (e) {}
+  }
+
   function v89SaveCfg() {
     try {
       if (window.__dsmLS) window.__dsmLS.setItem(V89_CFG_KEY, JSON.stringify(v89State.cfg));
     } catch (e) {}
+    v97SyncBannerPrefToSw();
   }
 
   function v89SaveSeen() {
@@ -186,28 +204,177 @@
     }, 6500);
   }
 
+  var v97CrestImgCache = null;
+
+  function v97GetCrestImage() {
+    if (v97CrestImgCache && v97CrestImgCache.complete && v97CrestImgCache.naturalWidth > 0) {
+      return Promise.resolve(v97CrestImgCache);
+    }
+    return new Promise(function(resolve) {
+      try {
+        var im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = function() { v97CrestImgCache = im; resolve(im); };
+        im.onerror = function() { resolve(null); };
+        im.src = "./icon-192.png";
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function v97RR(ctx, x, y, w, h, r) {
+    var rr = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
+  function v97Fit(ctx, text, maxW) {
+    var s = String(text || "").replace(/\s+/g, " ").trim();
+    if (!s) return "";
+    if (ctx.measureText(s).width <= maxW) return s;
+    while (s.length > 4 && ctx.measureText(s + "...").width > maxW) s = s.slice(0, -1);
+    return s + "...";
+  }
+
+  window.v97RenderBannerDataUrl = function(al) {
+    return v97GetCrestImage().then(function(crest) {
+      try {
+        var W = 800, H = 400;
+        var cv = document.createElement("canvas");
+        cv.width = W; cv.height = H;
+        var ctx = cv.getContext("2d");
+        if (!ctx) return null;
+
+        var bodyLines = String((al && al.body) || "").split("\n").map(function(x) { return x.trim(); }).filter(Boolean);
+        var card = (al && al.card && typeof al.card === "object") ? al.card : {
+          style: String((al && (al.style || al.kind)) || "trade_flip"),
+          pnl_ok: (al && Number(al.pnl_inr || 0) > 0) ? true : ((al && Number(al.pnl_inr || 0) < 0) ? false : null),
+          badge: ((al && al.tf) ? (al.tf + " ") : "") + "LIVE ALERT",
+          sym: String((al && al.symbol) || "ETHUSD"),
+          pnl: bodyLines[0] || String((al && al.title) || "DSM PRIME EXCHANGE INDIA"),
+          exit_line: bodyLines[1] || "",
+          entry_line: bodyLines[2] || "",
+          fee_line: bodyLines[2] || "0.05% + 18% GST",
+          candle_line: bodyLines[4] || bodyLines[3] || "",
+          reason_line: bodyLines[5] || bodyLines[0] || String((al && al.body) || ""),
+          date_hi: String((al && al.ist_time) || ""),
+          time_hi: "",
+          speed: (al && al.exec_ms) ? (al.exec_ms + "ms") : "24x7 लाइव"
+        };
+
+        var style = String(card.style || "trade_flip");
+        var accent = "#FFE047", accentBg = "rgba(255,224,71,0.14)";
+        if (style === "trade_flip") {
+          if (card.pnl_ok === true) { accent = "#00FFAA"; accentBg = "rgba(0,255,170,0.14)"; }
+          else if (card.pnl_ok === false) { accent = "#FF4D6A"; accentBg = "rgba(255,77,106,0.16)"; }
+        } else if (style === "custom_candle") { accent = "#00E5FF"; accentBg = "rgba(0,229,255,0.14)"; }
+        else if (style === "custom_price") { accent = "#C084FC"; accentBg = "rgba(192,132,252,0.16)"; }
+
+        var bg = ctx.createLinearGradient(0, 0, W, H);
+        bg.addColorStop(0, "#02050C"); bg.addColorStop(0.5, "#070D1B"); bg.addColorStop(1, "#02050C");
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+        ctx.strokeStyle = "rgba(212,175,55,0.07)"; ctx.lineWidth = 1;
+        for (var gx = 48; gx < W - 40; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, 20); ctx.lineTo(gx, H - 20); ctx.stroke(); }
+        for (var gy = 36; gy < H - 24; gy += 52) { ctx.beginPath(); ctx.moveTo(36, gy); ctx.lineTo(W - 36, gy); ctx.stroke(); }
+
+        v97RR(ctx, 26, 14, W - 52, H - 28, 18); ctx.strokeStyle = "#D4AF37"; ctx.lineWidth = 2.5; ctx.stroke();
+        v97RR(ctx, 34, 22, W - 68, H - 44, 13); ctx.strokeStyle = "rgba(255,224,71,0.28)"; ctx.lineWidth = 1; ctx.stroke();
+
+        var L = 48, R = W - 48, IW = R - L;
+        if (crest) {
+          ctx.save(); ctx.beginPath(); ctx.arc(L + 26, 57, 25, 0, Math.PI * 2); ctx.closePath(); ctx.clip();
+          ctx.drawImage(crest, L + 1, 32, 50, 50); ctx.restore();
+          ctx.beginPath(); ctx.arc(L + 26, 57, 26, 0, Math.PI * 2); ctx.strokeStyle = "#FFE047"; ctx.lineWidth = 2; ctx.stroke();
+        }
+        var bx = crest ? (L + 64) : L;
+        ctx.fillStyle = "#FFE047"; ctx.font = "900 22px sans-serif"; ctx.fillText("DSM PRIME EXCHANGE INDIA", bx, 54);
+        ctx.fillStyle = "#94A3B8"; ctx.font = "700 12px sans-serif"; ctx.fillText("DS MARKO RBMTH5S COMPANY  |  24x7 VERIFIED REPORT", bx, 74);
+
+        var bTxt = String(card.badge || "LIVE ALERT");
+        ctx.font = "900 14px sans-serif";
+        var bw = Math.min(220, Math.max(120, ctx.measureText(bTxt).width + 26));
+        v97RR(ctx, R - bw, 38, bw, 34, 17); ctx.fillStyle = accentBg; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = accent; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, bTxt, bw - 16), R - bw * 0.5, 60); ctx.textAlign = "left";
+
+        ctx.strokeStyle = "rgba(212,175,55,0.45)"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(L, 90); ctx.lineTo(R, 90); ctx.stroke();
+
+        var gap = 12, leftW = Math.round(IW * 0.44), rightW = IW - leftW - gap, r2Y = 100, r2H = 82;
+        v97RR(ctx, L, r2Y, leftW, r2H, 11); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = accent; ctx.lineWidth = 1.6; ctx.stroke();
+        ctx.fillStyle = "#94A3B8"; ctx.font = "700 12px sans-serif"; ctx.fillText(style === "trade_flip" ? "1. शुद्ध लाभ / हानि (शुल्क सहित)" : "1. मुख्य सिग्नल व लाइव भाव", L + 12, r2Y + 22);
+        ctx.fillStyle = accent; ctx.font = "900 22px sans-serif"; ctx.fillText(v97Fit(ctx, card.pnl || "--", leftW - 24), L + 12, r2Y + 55);
+        ctx.fillStyle = "#CBD5E1"; ctx.font = "700 11.5px sans-serif"; ctx.fillText(v97Fit(ctx, String(card.sym || "ETHUSD") + " · डेल्टा एक्सचेंज इंडिया", leftW - 24), L + 12, r2Y + 74);
+
+        var rx = L + leftW + gap;
+        v97RR(ctx, rx, r2Y, rightW, r2H, 11); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.3; ctx.stroke();
+        ctx.fillStyle = "#7CE8FF"; ctx.font = "700 12px sans-serif"; ctx.fillText("2. एंट्री व एग्ज़िट विवरण", rx + 12, r2Y + 22);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 14.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.exit_line || "--", rightW - 24), rx + 12, r2Y + 46);
+        ctx.fillStyle = "#00FFAA"; ctx.font = "800 14.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.entry_line || "--", rightW - 24), rx + 12, r2Y + 70);
+
+        var r3Y = 192, r3H = 70, feeW = Math.round(IW * 0.40), canW = IW - feeW - gap;
+        v97RR(ctx, L, r3Y, feeW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "700 12px sans-serif"; ctx.fillText("3. कुल शुल्क (ब्रोकरेज + 18% GST)", L + 12, r3Y + 22);
+        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 15px sans-serif"; ctx.fillText(v97Fit(ctx, card.fee_line || "0.05% + 18% GST", feeW - 24), L + 12, r3Y + 50);
+
+        var cx = L + feeW + gap;
+        v97RR(ctx, cx, r3Y, canW, r3H, 10); ctx.fillStyle = "rgba(4,10,22,0.92)"; ctx.fill(); ctx.strokeStyle = "#263449"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#00E5FF"; ctx.font = "700 12px sans-serif"; ctx.fillText("4. बंद कैंडल पहचान व भाव", cx + 12, r3Y + 22);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 13.5px sans-serif"; ctx.fillText(v97Fit(ctx, card.candle_line || "पक्की बंद कैंडल", canW - 24), cx + 12, r3Y + 50);
+
+        var r4Y = 272, r4H = 56;
+        v97RR(ctx, L, r4Y, IW, r4H, 10); ctx.fillStyle = "rgba(18,16,8,0.88)"; ctx.fill(); ctx.strokeStyle = "rgba(255,224,71,0.45)"; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "700 11.5px sans-serif"; ctx.fillText("5. ट्रेड कारण / कस्टम संदेश", L + 12, r4Y + 19);
+        ctx.fillStyle = "#F8FAFC"; ctx.font = "800 14px sans-serif"; ctx.fillText(v97Fit(ctx, card.reason_line || (al && al.body) || "", IW - 24), L + 12, r4Y + 43);
+
+        var r5Y = 338, r5H = 30;
+        v97RR(ctx, L, r5Y, IW, r5H, 8); ctx.fillStyle = "rgba(6,14,28,0.95)"; ctx.fill(); ctx.strokeStyle = "#1E293B"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = "#FFE047"; ctx.font = "800 13px sans-serif"; ctx.fillText(v97Fit(ctx, "दिन व तारीख: " + (card.date_hi || (al && al.ist_time) || ""), IW * 0.48), L + 12, r5Y + 20);
+        ctx.fillStyle = "#7CE8FF"; ctx.textAlign = "center"; ctx.fillText(v97Fit(ctx, card.time_hi ? ("समय: " + card.time_hi) : "", IW * 0.28), L + IW * 0.64, r5Y + 20);
+        ctx.fillStyle = "#00FFAA"; ctx.textAlign = "right"; ctx.fillText(v97Fit(ctx, "रफ़्तार: " + (card.speed || "24x7"), IW * 0.24), R - 12, r5Y + 20); ctx.textAlign = "left";
+
+        return cv.toDataURL("image/png");
+      } catch (e) { return null; }
+    });
+  };
+
   function v89ShowNativeOsNotif(al) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    var opts = {
-      body: String(al.body || ""),
-      icon: "./icon-192.png",
-      badge: "./badge-96.png",
-      image: "./notification_banner.png",
-      tag: "dsm_" + String(al.style || al.kind || "live") + "_" + String(al.id || Date.now()),
-      renotify: true,
-      vibrate: v89State.cfg.vibrate ? [180, 70, 180, 70, 240] : undefined
-    };
-    try {
-      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-        navigator.serviceWorker.ready.then(function(reg) {
-          if (reg && reg.showNotification) reg.showNotification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts);
-        }).catch(function() {
-          try { new Notification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts); } catch (e) {}
-        });
-      } else {
-        new Notification(String(al.title || "DSM PRIME EXCHANGE INDIA"), opts);
-      }
-    } catch (e) {}
+    var wantBanner = (v89State.cfg.bannerCard !== false);
+    var prepP = wantBanner ? window.v97RenderBannerDataUrl(al) : Promise.resolve(null);
+    prepP.then(function(dynUrl) {
+      var collapsedBody = (dynUrl && al && al.card)
+        ? ((al.card.sym || "ETHUSD") + " | " + (al.card.pnl || "") + " | नीचे खींचकर पूरा लाइव बैनर कार्ड देखें")
+        : String((al && al.body) || "");
+      var opts = {
+        body: collapsedBody,
+        icon: "./icon-192.png",
+        badge: "./badge-96.png",
+        tag: "dsm_" + String((al && (al.style || al.kind)) || "live") + "_" + String((al && al.id) || Date.now()),
+        renotify: true,
+        vibrate: v89State.cfg.vibrate ? [180, 70, 180, 70, 240] : undefined
+      };
+      if (dynUrl) opts.image = dynUrl;
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then(function(reg) {
+            if (reg && reg.showNotification) reg.showNotification(String((al && al.title) || "DSM PRIME EXCHANGE INDIA"), opts);
+          }).catch(function() {
+            try { new Notification(String((al && al.title) || "DSM PRIME EXCHANGE INDIA"), opts); } catch (e) {}
+          });
+        } else {
+          new Notification(String((al && al.title) || "DSM PRIME EXCHANGE INDIA"), opts);
+        }
+      } catch (e) {}
+    });
   }
 
   function v89ShouldNotifyKind(kind) {
@@ -497,7 +664,7 @@
       diagHtml = '<div style="font-size:8.3px;color:#00FFAA;background:#030712;border:1px solid rgba(0,255,170,0.35);border-radius:7px;padding:4px 7px;">✅ आखिरी बैकग्राउंड पुश सफल (कोड ' + (dg.last_ok_code || 201) + ') · कुल भेजे: ' + (dg.sent_count || 0) + ' · समय ' + v89Esc(dg.last_ok_at) + '</div>';
     }
     html += '<div class="v89-card" style="border-color:' + (perm === "granted" ? "#00FFAA" : "#FFE047") + ';">'
-      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 96</span></div>'
+      + '<div class="v89-row"><strong>📱 DSM PRIME EXCHANGE INDIA अलर्ट स्थिति</strong><span style="font-size:8.6px;color:#7CE8FF;">संस्करण 97</span></div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
       + '  <div style="background:#030712;border:1px solid #1E293B;border-radius:7px;padding:5px 7px;">'
       + '    <span class="v89-sub">ब्राउज़र अलर्ट अनुमति</span>'
@@ -532,7 +699,8 @@
       + '<div class="v89-row"><div><span>🔔 घंटी आवाज़ व कंपन</span><span class="v89-sub">सुखद प्रोफेशनल टोन व वाइब्रेशन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔊 ON" : "OFF") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
       + '<div class="v89-row"><div><span>🔊 हिंदी आवाज़ में बोलकर बताएँ</span><span class="v89-sub">ऐप खुले रहने पर ट्रेड व सिग्नल हिंदी में सुनें</span></div><button type="button" class="v89-tog ' + (c.voice ? "on" : "") + '" onclick="v89ToggleCfg(\'voice\',event)">' + (c.voice ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>📡 बिना वीपीएस स्थानीय चार्ट अलर्ट (₹0 मुफ़्त)</span><span class="v89-sub">वीपीएस बंद होने पर भी खुले ऐप में कैंडल क्लोज़ पर सुनहरे लोगो संग अलर्ट</span></div><button type="button" class="v89-tog ' + (c.localOfflineAlert !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'localOfflineAlert\',event)">' + (c.localOfflineAlert !== false ? "ON" : "OFF") + '</button></div>'
-      + '<div style="font-size:8.2px;color:#7CE8FF;background:#030712;border:1px solid #1E293B;border-radius:7px;padding:4px 7px;">🎨 बड़ा सुनहरा DSM PRIME EXCHANGE INDIA बैनर + 6-बिंदु विस्तारित रिपोर्ट + 24 घंटे वैधता सक्रिय</div>'
+      + '<div class="v89-row"><div><span>🎨 800×400 लाइव डेटा बैनर कार्ड</span><span class="v89-sub">ON = नीचे खींचने पर लाइव 7-बिंदु बैनर कार्ड | OFF = साफ़ 6-पंक्ति टेक्स्ट</span></div><button type="button" class="v89-tog ' + (c.bannerCard !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'bannerCard\',event)">' + (c.bannerCard !== false ? "ON" : "OFF") + '</button></div>'
+      + '<div id="v97BannerPreviewWrap" style="display:' + (c.bannerCard !== false ? 'block' : 'none') + ';margin-top:2px;"><img id="v97BannerPreviewImg" alt="Live Banner Preview" style="width:100%;aspect-ratio:2/1;border-radius:8px;border:1px solid rgba(255,224,71,0.45);display:block;background:#02050C;" /></div>'
       + '</div>';
 
     html += '<div class="v89-card">'
@@ -558,6 +726,27 @@
     var prevSc = body.scrollTop || 0;
     body.innerHTML = html;
     if (prevSc > 0) body.scrollTop = prevSc;
+    if (v89State.cfg.bannerCard !== false) {
+      var prevImg = document.getElementById("v97BannerPreviewImg");
+      if (prevImg && typeof window.v97RenderBannerDataUrl === "function") {
+        var sampleAl = (v89State.alerts && v89State.alerts.length) ? v89State.alerts[0] : {
+          title: "⚡ DSM PRIME EXCHANGE INDIA | 10m BUY फ्लिप | +₹18.40",
+          ist_time: new Date().toLocaleTimeString("hi-IN"),
+          card: {
+            style: "trade_flip", pnl_ok: true, badge: "10m BUY फ्लिप", sym: "ETHUSD",
+            pnl: "+₹18.40 (+$0.22 शुद्ध)", exit_line: "SHORT बंद $1428.10 (एंट्री $1431.40)",
+            entry_line: "नया LONG $1428.10 · 1L · 25x", fee_line: "₹1.43 ($0.0168 · ब्रोकरेज + 18% GST)",
+            candle_line: "हरी तेज़ी · बुलिश एंगल्फिंग (O:1424.5 H:1429.0 L:1423.8 C:1428.1)",
+            reason_line: "10m सुपरट्रेंड (1,1.0) BUY सिग्नल + पक्की कैंडल क्लोज़िंग | पहले SHORT एग्ज़िट फिर नया LONG",
+            date_hi: "शुक्रवार, 18 दिसंबर 2026", time_hi: new Date().toLocaleTimeString("hi-IN") + " IST", speed: "640ms"
+          }
+        };
+        window.v97RenderBannerDataUrl(sampleAl).then(function(u) {
+          var imNow = document.getElementById("v97BannerPreviewImg");
+          if (imNow && u) imNow.src = u;
+        });
+      }
+    }
   }
 
   window.v89CopyVpsPushCmd = function(ev) {
@@ -696,6 +885,7 @@
     v89State.unread = 0;
     v89SaveAlertsCache();
     v89SyncBadges();
+    v97SyncBannerPrefToSw();
     v89RenderPanel();
     v89ApiFetch("/api/alerts/clear", "POST", {}).catch(function() {});
     if (typeof showSmartToast === "function") showSmartToast("🗑 नोटिफिकेशन इतिहास साफ़ हो गया");
