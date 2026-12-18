@@ -2459,9 +2459,12 @@
       if (ev && ev.stopPropagation) ev.stopPropagation();
       if (!replayState.active) { window.toggleReplayBotPanel(); return; }
       rplBot.enabled = !rplBot.enabled;
+      rplBot.userPausedBot = !rplBot.enabled;
       if (rplBot.enabled && typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit();
       syncReplayBotChrome();
+      if (typeof updateReplayBarUi === 'function') updateReplayBarUi();
       renderDrawings();
+      if (rplBot.panelOpen) renderReplayBotPanel();
       showSmartToast(rplBot.enabled ? '⚡ रीप्ले में DSMAUTOSP चालू (केवल फ्यूचर्स · 25x · 25% स्पाइक SL)' : '⏸ रीप्ले DSMAUTOSP रोका गया');
       return;
       if (ev && ev.stopPropagation) ev.stopPropagation();

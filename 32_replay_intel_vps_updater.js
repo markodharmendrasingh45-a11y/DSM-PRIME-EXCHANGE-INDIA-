@@ -4,7 +4,7 @@
 
     window.v80RenderVpsAutoUpdaterCard = function() {
       var u = (typeof brokerState !== "undefined" && brokerState && brokerState.vpsUpdater) ? brokerState.vpsUpdater : {};
-      var curV = u.current_version || 98;
+      var curV = u.current_version || 102;
       var remV = u.remote_version || curV;
       var stTxt = u.last_status || "हर 30 सेकंड में हल्की जांच · 0% ट्रेड बाधा (4-परत सुरक्षा)";
       var chkAt = u.last_check_at || "--";

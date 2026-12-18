@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 98
+DSM_VPS_VERSION = 102
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -69,6 +69,7 @@ STATIC_MIME = {
     "/sw.js": ("sw.js", "application/javascript; charset=utf-8"),
     "/icon-192.png": ("assets/icon-192.png", "image/png"),
     "/icon-512.png": ("assets/icon-512.png", "image/png"),
+    "/icon-maskable-512.png": ("icon-maskable-512.png", "image/png"),
     "/badge-96.png": ("badge-96.png", "image/png"),
     "/notification_banner.png": ("notification_banner.png", "image/png"),
 }
@@ -1440,6 +1441,12 @@ MASTER_CONFIG_DEFAULT = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
+    "chart_type": "candles",
+    "renko_style": "engulfing",
+    "renko_close_mode": "box_close",
+    "renko_method": "traditional",
+    "renko_box_size": 10.0,
+    "renko_atr_len": 14,
     "auto_hide_top_bar": True,
     "github_sync_enabled": False,
     "github_repo": "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-",
@@ -1524,6 +1531,22 @@ def sanitize_master_config(raw):
     am = str(cfg.get("st_atr_method", "rma")).lower()
     cfg["st_atr_method"] = "sma" if am == "sma" else "rma"
     cfg["st_ws_enabled"] = bool(cfg.get("st_ws_enabled", True))
+    ct_v = str(cfg.get("chart_type", "candles")).lower()
+    cfg["chart_type"] = "renko" if ct_v == "renko" else "candles"
+    rs_v = str(cfg.get("renko_style", "engulfing")).lower()
+    cfg["renko_style"] = "original" if rs_v == "original" else "engulfing"
+    rcm_v = str(cfg.get("renko_close_mode", "box_close")).lower()
+    cfg["renko_close_mode"] = "tf_close" if rcm_v == "tf_close" else "box_close"
+    rm_v = str(cfg.get("renko_method", "traditional")).lower()
+    cfg["renko_method"] = "atr" if rm_v == "atr" else "traditional"
+    try:
+        cfg["renko_box_size"] = round(max(0.1, min(50000.0, float(cfg.get("renko_box_size", 10.0)))), 4)
+    except Exception:
+        cfg["renko_box_size"] = 10.0
+    try:
+        cfg["renko_atr_len"] = max(1, min(200, int(round(float(cfg.get("renko_atr_len", 14))))))
+    except Exception:
+        cfg["renko_atr_len"] = 14
     cfg["auto_hide_top_bar"] = bool(cfg.get("auto_hide_top_bar", True))
     cfg["github_sync_enabled"] = bool(cfg.get("github_sync_enabled", False))
     cfg["github_repo"] = str(cfg.get("github_repo") or MASTER_CONFIG_DEFAULT["github_repo"]).strip()
@@ -1582,6 +1605,12 @@ def apply_master_config_to_runtime(cfg):
     DSMAUTOSP_VPS_STATE["st_source"] = cfg["st_source"]
     DSMAUTOSP_VPS_STATE["st_atr_method"] = cfg["st_atr_method"]
     DSMAUTOSP_VPS_STATE["st_ws_enabled"] = cfg["st_ws_enabled"]
+    DSMAUTOSP_VPS_STATE["chart_type"] = cfg["chart_type"]
+    DSMAUTOSP_VPS_STATE["renko_style"] = cfg["renko_style"]
+    DSMAUTOSP_VPS_STATE["renko_close_mode"] = cfg["renko_close_mode"]
+    DSMAUTOSP_VPS_STATE["renko_method"] = cfg["renko_method"]
+    DSMAUTOSP_VPS_STATE["renko_box_size"] = cfg["renko_box_size"]
+    DSMAUTOSP_VPS_STATE["renko_atr_len"] = cfg["renko_atr_len"]
     DSMAUTOSP_VPS_STATE["config"] = cfg
 
 
@@ -1784,6 +1813,7 @@ def delta_live_get_state():
         "recent_alerts": _dsm_get_recent_alerts(20),
         "push_status": _dsm_get_push_status(),
         "dsmautosp_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
+        "renko_live_info": DSMAUTOSP_VPS_STATE.get("renko_live_info", ""),
         "vps_updater": dict(DSM_VPS_UPDATER_STATE),
         "st_telemetry": {
             "ws_connected": bool(DSMAUTOSP_VPS_STATE.get("ws_connected")),
@@ -1939,13 +1969,20 @@ DSMAUTOSP_VPS_STATE = {
     "st_source": "hl2",
     "st_atr_method": "rma",
     "st_ws_enabled": True,
+    "chart_type": "candles",
+    "renko_style": "engulfing",
+    "renko_close_mode": "box_close",
+    "renko_method": "traditional",
+    "renko_box_size": 10.0,
+    "renko_atr_len": 14,
+    "renko_live_info": "",
     "config": dict(MASTER_CONFIG_DEFAULT),
     "last_sig_key": "",
     "owned_syms": set(),
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v98 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v102 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -3337,6 +3374,7 @@ class DSMDeltaWebSocket:
                             mp = float(msg.get("mark_price") or msg.get("close") or 0)
                             if mp > 0:
                                 DSMAUTOSP_VPS_STATE["ws_live_price"] = mp
+                                _dsm_renko_tick_check_wake(self.sub_sym, mp)
                                 # Also update live bar close if in cache
                                 # v91 Strict Closing-Candle Lock: NEVER mutate a candle whose close boundary has passed!
                                 _tf_sec_tk = TF_SECONDS_MAP.get(self.sub_tf, 600)
@@ -3419,8 +3457,8 @@ def _dsm_compute_st_arrays(closed_bars, period=1, mult=1.0, engine="classic", so
             if use_adv:
                 p_o, p_cl = closed_bars[i - 1]["open"], closed_bars[i - 1]["close"]
                 is_g, is_r = cl_c > o_c, cl_c < o_c
-                bull_eng = is_g and (p_cl < p_o) and (cl_c >= p_o) and (o_c <= p_cl)
-                bear_eng = is_r and (p_cl > p_o) and (cl_c <= p_o) and (o_c >= p_cl)
+                bull_eng = is_g and (bool(b.get("is_engulfing_reversal")) or ((p_cl < p_o) and (cl_c >= p_o) and (o_c <= p_cl)))
+                bear_eng = is_r and (bool(b.get("is_engulfing_reversal")) or ((p_cl > p_o) and (cl_c <= p_o) and (o_c >= p_cl)))
                 if pd == -1 and ((cl_c > fu and is_g) or bull_eng):
                     d = 1
                 elif pd == 1 and ((cl_c < fl and is_r) or bear_eng):
@@ -3438,6 +3476,374 @@ def _dsm_compute_st_arrays(closed_bars, period=1, mult=1.0, engine="classic", so
         lower.append(fl)
         direction.append(d)
     return {"upper": upper, "lower": lower, "direction": direction}
+
+
+
+# ================= v100 PURE REAL-TIME POINT-CLOSE ENGULFING RENKO ENGINE (ZERO TF WAIT!) =================
+_DSM_RENKO_LOCK = _dsm_threading.Lock()
+_DSM_RENKO_LIVE_STATE = {
+    "cfg_key": "",
+    "box": 10.0,
+    "dec": 2,
+    "last_close": 0.0,
+    "dir": 0,
+    "last_ts": 0,
+    "bricks": [],
+    "seeded_at": 0,
+}
+
+
+def _dsm_calc_wilder_atr_renko(bars, length=14):
+    if not bars or len(bars) < 2:
+        return 10.0
+    p = max(1, min(200, int(length or 14)))
+    trs = []
+    for i in range(1, len(bars)):
+        b, pb = bars[i], bars[i - 1]
+        h, l, pc = float(b["high"]), float(b["low"]), float(pb["close"])
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+    if not trs:
+        return 10.0
+    use_p = min(p, len(trs))
+    atr = sum(trs[:use_p]) / float(use_p)
+    for j in range(use_p, len(trs)):
+        atr = ((atr * (use_p - 1)) + trs[j]) / float(use_p)
+    return max(0.01, atr)
+
+
+def _dsm_resolve_renko_box_vps(bars, sym, cfg):
+    dec = 2 if "ETH" in str(sym or "").upper() else 1
+    min_tick = 10.0 ** (-dec)
+    if str(cfg.get("renko_method") or "traditional").lower() == "atr":
+        raw_b = _dsm_calc_wilder_atr_renko(bars, int(cfg.get("renko_atr_len") or 14))
+    else:
+        try:
+            raw_b = float(cfg.get("renko_box_size") or 10.0)
+        except Exception:
+            raw_b = 10.0
+        if raw_b <= 0:
+            raw_b = 10.0
+    return max(min_tick, round(raw_b, dec)), dec
+
+
+def _dsm_emit_renko_steps_vps(start_close, start_dir, start_ts, target_px, orig_t, box, dec, engulfing=True):
+    """100% exact mirror of chart's dsmEmitRenkoStepsFromState:
+    - Continuation: +/- 1*box -> emits 10pt brick in same direction
+    - Reversal: -/+ 2*box -> emits 20pt FULL-BODY ENGULFING REVERSAL brick (or 10pt normal brick)!"""
+    out = []
+    cur_close = float(start_close)
+    cur_dir = int(start_dir)
+    cur_ts = int(start_ts)
+    guard = 0
+    eps = 1e-9
+
+    def push_b(o_v, c_v, prev_c, is_eng_rev):
+        nonlocal cur_ts
+        t = max(int(orig_t), cur_ts + 1)
+        cur_ts = t
+        o_f = round(float(o_v), dec)
+        c_f = round(float(c_v), dec)
+        hi = max(o_f, c_f)
+        lo = min(o_f, c_f)
+        out.append({
+            "time": t, "orig_time": int(orig_t),
+            "open": o_f, "high": hi, "low": lo, "close": c_f,
+            "prev_close": round(float(prev_c), dec),
+            "is_renko": True,
+            "is_engulfing_reversal": bool(is_eng_rev),
+            "brick_box": box,
+            "brick_dir": 1 if c_f >= o_f else -1,
+        })
+
+    if cur_dir == 0:
+        while target_px + eps >= cur_close + box and guard < 400:
+            guard += 1
+            push_b(cur_close, cur_close + box, cur_close, False)
+            cur_close += box
+            cur_dir = 1
+        while cur_dir == 0 and target_px - eps <= cur_close - box and guard < 400:
+            guard += 1
+            push_b(cur_close, cur_close - box, cur_close, False)
+            cur_close -= box
+            cur_dir = -1
+    elif cur_dir == 1:
+        while target_px + eps >= cur_close + box and guard < 400:
+            guard += 1
+            push_b(cur_close, cur_close + box, cur_close, False)
+            cur_close += box
+        if target_px - eps <= cur_close - 2.0 * box:
+            rev_open = cur_close if engulfing else (cur_close - box)
+            push_b(rev_open, cur_close - 2.0 * box, cur_close, engulfing)
+            cur_close -= 2.0 * box
+            cur_dir = -1
+            while target_px - eps <= cur_close - box and guard < 400:
+                guard += 1
+                push_b(cur_close, cur_close - box, cur_close, False)
+                cur_close -= box
+    elif cur_dir == -1:
+        while target_px - eps <= cur_close - box and guard < 400:
+            guard += 1
+            push_b(cur_close, cur_close - box, cur_close, False)
+            cur_close -= box
+        if target_px + eps >= cur_close + 2.0 * box:
+            rev_open = cur_close if engulfing else (cur_close + box)
+            push_b(rev_open, cur_close + 2.0 * box, cur_close, engulfing)
+            cur_close += 2.0 * box
+            cur_dir = 1
+            while target_px + eps >= cur_close + box and guard < 400:
+                guard += 1
+                push_b(cur_close, cur_close + box, cur_close, False)
+                cur_close += box
+
+    return out, round(cur_close, dec), cur_dir, cur_ts
+
+
+def _dsm_renko_cfg_key(sym, tf, cfg):
+    return (
+        f"{sym}|{tf}|{cfg.get('renko_style','engulfing')}|{cfg.get('renko_close_mode','box_close')}|"
+        f"{cfg.get('renko_method','traditional')}|{cfg.get('renko_box_size',10.0)}|{cfg.get('renko_atr_len',14)}"
+    )
+
+
+def _dsm_save_renko_state_db():
+    try:
+        set_state("renko_live_state_v100", {
+            "cfg_key": _DSM_RENKO_LIVE_STATE["cfg_key"],
+            "box": _DSM_RENKO_LIVE_STATE["box"],
+            "dec": _DSM_RENKO_LIVE_STATE["dec"],
+            "last_close": _DSM_RENKO_LIVE_STATE["last_close"],
+            "dir": _DSM_RENKO_LIVE_STATE["dir"],
+            "last_ts": _DSM_RENKO_LIVE_STATE["last_ts"],
+            "bricks": _DSM_RENKO_LIVE_STATE["bricks"][-120:],
+            "seeded_at": _DSM_RENKO_LIVE_STATE["seeded_at"],
+        })
+    except Exception:
+        pass
+
+
+def _dsm_renko_tick_check_wake(sym, live_px):
+    """Called on EVERY WebSocket ticker price tick (<1ms): wakes trading worker INSTANTLY when a box/reversal closes!"""
+    try:
+        if DSMAUTOSP_VPS_STATE.get("chart_type") != "renko":
+            return
+        if DSMAUTOSP_VPS_STATE.get("renko_close_mode", "box_close") != "box_close":
+            return
+        with _DSM_RENKO_LOCK:
+            ck = _DSM_RENKO_LIVE_STATE.get("cfg_key") or ""
+            if not ck.startswith(str(sym) + "|"):
+                return
+            box = float(_DSM_RENKO_LIVE_STATE.get("box") or 0)
+            lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0)
+            dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+        if box <= 0 or lc <= 0:
+            return
+        px = float(live_px)
+        hit = False
+        if dr == 1 and (px >= lc + box or px <= lc - 2.0 * box):
+            hit = True
+        elif dr == -1 and (px <= lc - box or px >= lc + 2.0 * box):
+            hit = True
+        elif dr == 0 and abs(px - lc) >= box:
+            hit = True
+        if hit:
+            _DSM_WS_WAKE_EVENT.set()
+    except Exception:
+        pass
+
+
+def _dsm_renko_status_label():
+    with _DSM_RENKO_LOCK:
+        box = float(_DSM_RENKO_LIVE_STATE.get("box") or 10.0)
+        lc = float(_DSM_RENKO_LIVE_STATE.get("last_close") or 0.0)
+        dr = int(_DSM_RENKO_LIVE_STATE.get("dir") or 0)
+        dec = int(_DSM_RENKO_LIVE_STATE.get("dec") or 2)
+    if lc <= 0:
+        return ""
+    if dr == 1:
+        rev_px = round(lc - 2.0 * box, dec)
+        cont_px = round(lc + box, dec)
+        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} (तेज़ी) · SELL फ्लिप <= ${rev_px:.{dec}f} | अगला +${cont_px:.{dec}f}"
+    elif dr == -1:
+        rev_px = round(lc + 2.0 * box, dec)
+        cont_px = round(lc - box, dec)
+        return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f} (मंदी) · BUY फ्लिप >= ${rev_px:.{dec}f} | अगला -${cont_px:.{dec}f}"
+    return f"🧱 रेंको {box:g}pt · एंकर ${lc:.{dec}f}"
+
+
+def _dsm_update_and_eval_renko_signal(sym, tf, tf_sec, bars, live_px, now_s, cfg):
+    """
+    Persistent Real-Time Renko Brick Builder + SuperTrend Flip Evaluator:
+    - In `box_close` mode (Pure Point Close): NEVER waits for TF candle close! Locks any completed 10pt brick or 20pt Engulfing
+      reversal brick immediately on live price tick (even intra-candle / ghost bricks) and persists to SQLite so it NEVER repaints!
+    - In `tf_close` mode: Locks bricks strictly on closed TF bars matching chart's `tf_close` mode.
+    - Returns flip dict compatible with worker loop when SuperTrend flips on the newly locked Renko brick!
+    """
+    cfg_key = _dsm_renko_cfg_key(sym, tf, cfg)
+    use_engulf = (str(cfg.get("renko_style") or "engulfing").lower() != "original")
+    is_tf_close = (str(cfg.get("renko_close_mode") or "box_close").lower() == "tf_close")
+    closed_bars = [b for b in (bars or []) if (int(b["time"]) + int(tf_sec)) <= int(now_s)]
+    if len(closed_bars) < 3:
+        return None
+
+    just_seeded = False
+    with _DSM_RENKO_LOCK:
+        if _DSM_RENKO_LIVE_STATE["cfg_key"] != cfg_key:
+            saved_r = get_state("renko_live_state_v100", None)
+            if (not is_tf_close) and isinstance(saved_r, dict) and saved_r.get("cfg_key") == cfg_key and len(saved_r.get("bricks") or []) >= 5 and (int(now_s) - int(saved_r.get("seeded_at") or 0)) < 14400:
+                _DSM_RENKO_LIVE_STATE.update({
+                    "cfg_key": cfg_key,
+                    "box": float(saved_r["box"]),
+                    "dec": int(saved_r["dec"]),
+                    "last_close": float(saved_r["last_close"]),
+                    "dir": int(saved_r["dir"]),
+                    "last_ts": int(saved_r["last_ts"]),
+                    "bricks": list(saved_r["bricks"])[-160:],
+                    "seeded_at": int(saved_r.get("seeded_at") or now_s),
+                })
+            else:
+                box, dec = _dsm_resolve_renko_box_vps(closed_bars, sym, cfg)
+                lc = round(round(float(closed_bars[0]["close"]) / box) * box, dec)
+                dr = 0
+                lts = int(closed_bars[0]["time"]) - 1
+                bricks = []
+                for b in closed_bars:
+                    nb_list, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, float(b["close"]), int(b["time"]), box, dec, engulfing=use_engulf)
+                    if nb_list:
+                        bricks.extend(nb_list)
+                    if is_tf_close:
+                        pc_f = round(float(b["close"]), dec)
+                        if abs(pc_f - lc) >= (10.0 ** (-dec)) * 0.5:
+                            tl = max(int(b["time"]), lts + 1)
+                            lts = tl
+                            bricks.append({
+                                "time": tl, "orig_time": int(b["time"]),
+                                "open": lc, "high": max(lc, pc_f), "low": min(lc, pc_f), "close": pc_f,
+                                "prev_close": lc, "is_renko": True, "is_engulfing_reversal": False,
+                                "brick_box": box, "brick_dir": 1 if pc_f >= lc else -1,
+                            })
+                            dr = 1 if pc_f >= lc else -1
+                            lc = pc_f
+                if (not is_tf_close) and live_px and float(live_px) > 0:
+                    nb_l, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, float(live_px), int(now_s), box, dec, engulfing=use_engulf)
+                    if nb_l:
+                        bricks.extend(nb_l)
+                _DSM_RENKO_LIVE_STATE.update({
+                    "cfg_key": cfg_key, "box": box, "dec": dec,
+                    "last_close": lc, "dir": dr, "last_ts": lts,
+                    "bricks": bricks[-180:], "seeded_at": int(now_s),
+                })
+                _dsm_save_renko_state_db()
+                just_seeded = True
+
+        box = float(_DSM_RENKO_LIVE_STATE["box"])
+        dec = int(_DSM_RENKO_LIVE_STATE["dec"])
+        new_bricks = []
+        if is_tf_close:
+            lc = round(round(float(closed_bars[0]["close"]) / box) * box, dec)
+            dr = 0
+            lts = int(closed_bars[0]["time"]) - 1
+            bricks = []
+            for b in closed_bars:
+                nb_list, lc, dr, lts = _dsm_emit_renko_steps_vps(lc, dr, lts, float(b["close"]), int(b["time"]), box, dec, engulfing=use_engulf)
+                if nb_list:
+                    bricks.extend(nb_list)
+                pc_f = round(float(b["close"]), dec)
+                if abs(pc_f - lc) >= (10.0 ** (-dec)) * 0.5:
+                    tl = max(int(b["time"]), lts + 1)
+                    lts = tl
+                    bricks.append({
+                        "time": tl, "orig_time": int(b["time"]),
+                        "open": lc, "high": max(lc, pc_f), "low": min(lc, pc_f), "close": pc_f,
+                        "prev_close": lc, "is_renko": True, "is_engulfing_reversal": False,
+                        "brick_box": box, "brick_dir": 1 if pc_f >= lc else -1,
+                    })
+                    dr = 1 if pc_f >= lc else -1
+                    lc = pc_f
+            _DSM_RENKO_LIVE_STATE["last_close"] = lc
+            _DSM_RENKO_LIVE_STATE["dir"] = dr
+            _DSM_RENKO_LIVE_STATE["last_ts"] = lts
+            _DSM_RENKO_LIVE_STATE["bricks"] = bricks[-180:]
+        elif live_px and float(live_px) > 0 and not just_seeded:
+            nb_l, lc, dr, lts = _dsm_emit_renko_steps_vps(
+                _DSM_RENKO_LIVE_STATE["last_close"],
+                _DSM_RENKO_LIVE_STATE["dir"],
+                _DSM_RENKO_LIVE_STATE["last_ts"],
+                float(live_px), int(now_s), box, dec, engulfing=use_engulf,
+            )
+            if nb_l:
+                new_bricks = nb_l
+                _DSM_RENKO_LIVE_STATE["bricks"].extend(nb_l)
+                if len(_DSM_RENKO_LIVE_STATE["bricks"]) > 220:
+                    del _DSM_RENKO_LIVE_STATE["bricks"][:-180]
+                _DSM_RENKO_LIVE_STATE["last_close"] = lc
+                _DSM_RENKO_LIVE_STATE["dir"] = dr
+                _DSM_RENKO_LIVE_STATE["last_ts"] = lts
+                _DSM_RENKO_LIVE_STATE["seeded_at"] = int(now_s)
+                _dsm_save_renko_state_db()
+
+        bricks_snap = list(_DSM_RENKO_LIVE_STATE["bricks"])
+
+    DSMAUTOSP_VPS_STATE["renko_live_info"] = _dsm_renko_status_label()
+
+    if len(bricks_snap) < 4:
+        return None
+
+    st_p = int(DSMAUTOSP_VPS_STATE.get("st_period") or 1)
+    st_m = float(DSMAUTOSP_VPS_STATE.get("st_mult") if DSMAUTOSP_VPS_STATE.get("st_mult") is not None else 1.0)
+    _rnk_st_engine = "engulfing_adv" if use_engulf else DSMAUTOSP_VPS_STATE.get("st_signal_engine", "classic")
+    st_res = _dsm_compute_st_arrays(
+        bricks_snap,
+        period=st_p,
+        mult=st_m,
+        engine=_rnk_st_engine,
+        source=DSMAUTOSP_VPS_STATE.get("st_source", "hl2"),
+        atr_method=DSMAUTOSP_VPS_STATE.get("st_atr_method", "rma"),
+    )
+    if not st_res:
+        return None
+    dirs = st_res["direction"]
+    c_idx = len(bricks_snap) - 1
+    if c_idx < 1:
+        return None
+
+    last_b = bricks_snap[c_idx]
+    if just_seeded and not is_tf_close:
+        seed_side = "long" if dirs[c_idx] == 1 else "short"
+        DSMAUTOSP_VPS_STATE["last_sig_key"] = f"RNK_{cfg_key}_{st_p}_{st_m}_{last_b['time']}_{last_b['close']}_{seed_side}"
+        DSMAUTOSP_VPS_STATE["last_note"] = DSMAUTOSP_VPS_STATE["renko_live_info"]
+        _dsm_save_worker_runtime_state()
+        return None
+
+    # In box_close mode, ONLY fire when a fresh brick actually closed right now (0% duplicate / 0% repaint)!
+    flip_idx = -1
+    if new_bricks:
+        start_chk = max(1, len(bricks_snap) - len(new_bricks))
+        for k_i in range(start_chk, len(bricks_snap)):
+            if dirs[k_i] != dirs[k_i - 1]:
+                flip_idx = k_i
+    elif is_tf_close and dirs[c_idx] != dirs[c_idx - 1]:
+        flip_idx = c_idx
+
+    if flip_idx < 1:
+        return None
+
+    fb = bricks_snap[flip_idx]
+    side_out = "long" if dirs[flip_idx] == 1 else "short"
+    st_v = st_res["lower"][flip_idx] if side_out == "long" else st_res["upper"][flip_idx]
+    return {
+        "side": side_out,
+        "time": fb["time"],
+        "close": float(live_px) if (not is_tf_close and live_px and float(live_px) > 0) else float(fb["close"]),
+        "brick_close": float(fb["close"]),
+        "brick_open": float(fb["open"]),
+        "st_val": st_v,
+        "is_renko": True,
+        "box": box,
+        "renko_style": "engulfing" if use_engulf else "original",
+        "renko_close_mode": "tf_close" if is_tf_close else "box_close",
+        "is_engulfing_reversal": bool(fb.get("is_engulfing_reversal")),
+        "cfg_key": cfg_key,
+    }
 
 
 def _dsm_calc_supertrend_flip(bars, tf_sec=600, now_s=None, period=1, mult=1.0, engine="classic", source="hl2", atr_method="rma"):
@@ -3521,9 +3927,16 @@ def dsmautosp_vps_worker_loop():
             tf_sec = TF_SECONDS_MAP.get(tf, 300)
             poll_sec = max(1.0, min(30.0, float(cfg.get("poll_sec") or 2.0)))
 
-            # Ultra-Fast Event Wait: wakes INSTANTLY (<5ms) on WS candle close, or polls as backup!
-            secs_left = tf_sec - (time.time() % tf_sec)
-            wait_for = min(poll_sec, max(0.20, secs_left + 0.15))
+            # Ultra-Fast Event Wait: wakes INSTANTLY (<5ms) on WS candle close OR Renko point-close tick!
+            is_renko_pure = (
+                str(cfg.get("chart_type") or "candles") == "renko"
+                and str(cfg.get("renko_close_mode") or "box_close") == "box_close"
+            )
+            if is_renko_pure:
+                wait_for = min(poll_sec, 1.5)
+            else:
+                secs_left = tf_sec - (time.time() % tf_sec)
+                wait_for = min(poll_sec, max(0.20, secs_left + 0.15))
             _DSM_WS_WAKE_EVENT.wait(timeout=wait_for)
             _DSM_WS_WAKE_EVENT.clear()
 
@@ -3568,19 +3981,32 @@ def dsmautosp_vps_worker_loop():
                 lookback_bars = max(120, int(DSMAUTOSP_VPS_STATE["st_period"]) + 40)
                 bars = _dsm_fetch_vps_candles(fut_sym, tf, lookback_bars, now_s)
 
-            sig = _dsm_calc_supertrend_flip(
-                bars,
-                tf_sec=tf_sec,
-                now_s=now_s,
-                period=DSMAUTOSP_VPS_STATE["st_period"],
-                mult=DSMAUTOSP_VPS_STATE["st_mult"],
-                engine=DSMAUTOSP_VPS_STATE["st_signal_engine"],
-                source=DSMAUTOSP_VPS_STATE["st_source"],
-                atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
-            )
+            _is_renko_mode = (str(DSMAUTOSP_VPS_STATE.get("chart_type") or "candles") == "renko")
+            if _is_renko_mode:
+                _live_px_rnk = float(DSMAUTOSP_VPS_STATE.get("ws_live_price") or 0.0) if ws_fresh else 0.0
+                if _live_px_rnk <= 0:
+                    _live_px_rnk = _dsm_fetch_ticker_mark(fut_sym)
+                sig = _dsm_update_and_eval_renko_signal(
+                    fut_sym, tf, tf_sec, bars, _live_px_rnk, now_s, cfg
+                )
+            else:
+                DSMAUTOSP_VPS_STATE["renko_live_info"] = ""
+                sig = _dsm_calc_supertrend_flip(
+                    bars,
+                    tf_sec=tf_sec,
+                    now_s=now_s,
+                    period=DSMAUTOSP_VPS_STATE["st_period"],
+                    mult=DSMAUTOSP_VPS_STATE["st_mult"],
+                    engine=DSMAUTOSP_VPS_STATE["st_signal_engine"],
+                    source=DSMAUTOSP_VPS_STATE["st_source"],
+                    atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
+                )
             if not sig:
                 continue
-            sig_key = f"{fut_sym}_{tf}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig['side']}"
+            if sig.get("is_renko"):
+                sig_key = f"RNK_{sig.get('cfg_key','')}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig.get('brick_close', sig['close'])}_{sig['side']}"
+            else:
+                sig_key = f"{fut_sym}_{tf}_{DSMAUTOSP_VPS_STATE['st_period']}_{DSMAUTOSP_VPS_STATE['st_mult']}_{sig['time']}_{sig['side']}"
             if sig_key == DSMAUTOSP_VPS_STATE["last_sig_key"]:
                 continue
             DSMAUTOSP_VPS_STATE["last_sig_key"] = sig_key
@@ -3766,7 +4192,17 @@ def dsmautosp_vps_worker_loop():
             _st_m_n = DSMAUTOSP_VPS_STATE["st_mult"]
             _day_hi_w, _hms_hi_w = _dsm_ist_full_date_hi()
             _closed_w = [b for b in (bars or []) if (int(b["time"]) + int(tf_sec)) <= now_s]
-            _pat_w = _dsm_detect_candle_pattern_hi(_closed_w[-1], _closed_w[-2]) if len(_closed_w) >= 2 else f"क्लोज़ ${sig['close']:.2f}"
+            if sig.get("is_renko"):
+                _rb_sz = float(sig.get("box") or 10.0)
+                _rb_rev = f"{_rb_sz * 2:g}pt एंगल्फिंग रिवर्सल" if sig.get("is_engulfing_reversal") else f"{_rb_sz:g}pt रेंको क्लोज़"
+                _rb_col = "हरी रेंको ईंट" if sig["side"] == "long" else "लाल रेंको ईंट"
+                _rbo = float(sig.get("brick_open") or sig["close"])
+                _rbc = float(sig.get("brick_close") or sig["close"])
+                _pat_w = f"{_rb_col} · {_rb_rev} (O:{_rbo:.2f} H:{max(_rbo,_rbc):.2f} L:{min(_rbo,_rbc):.2f} C:{_rbc:.2f})"
+                _tf_lbl_w = f"रेंको {_rb_sz:g}pt"
+            else:
+                _pat_w = _dsm_detect_candle_pattern_hi(_closed_w[-1], _closed_w[-2]) if len(_closed_w) >= 2 else f"क्लोज़ ${sig['close']:.2f}"
+                _tf_lbl_w = tf
             _usd_r_w = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
             _cval_w = 0.01 if "ETH" in fut_sym else 0.001
 
@@ -3777,17 +4213,16 @@ def dsmautosp_vps_worker_loop():
                 _tot_fee_u = float(_ex.get("fee_u") or 0.0) + _ent_fee_u
                 _tot_fee_i = _tot_fee_u * _usd_r_w
                 _vals_w = {
-                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "कॉइन": fut_sym, "टाइमफ्रेम": _tf_lbl_w, "सिग्नल": _sig_lbl_short,
                     "लाभ": f"{_ex['pnl_sign']}₹{abs(_ex['net_i']):.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f} शुद्ध)",
                     "एग्ज़िट": f"{_ex['side_hi']} बंद ${_ex['exit']:.2f} (एंट्री ${_ex['entry']:.2f})",
                     "एंट्री": f"नया {_en['side_hi']} ${_en['entry']:.2f}",
                     "लॉट": str(_en["lots"]), "लीवरेज": str(_en["lev"]),
                     "शुल्क": f"₹{_tot_fee_i:.2f} (${_tot_fee_u:.4f} · ब्रोकरेज + 18% GST)",
                     "एंट्री_समय": _ex.get("entry_ist") or "पूर्व-सक्रिय", "एग्ज़िट_समय": _ex.get("exit_ist") or _hms_hi_w, "कुल_अवधि": _ex.get("duration_hi") or "ताज़ा फ्लिप",
-                    "एंट्री_समय": _hms_hi_w, "एग्ज़िट_समय": "--", "कुल_अवधि": "अभी शुरू हुआ",
                     "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_en['exec_ms']}ms",
                     "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
-                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की कैंडल क्लोज़िंग | पहले {_ex['side_hi']} एग्ज़िट फिर नया {_en['side_hi']}",
+                    "कारण": f"{_tf_lbl_w} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की क्लोज़िंग | पहले {_ex['side_hi']} एग्ज़िट फिर नया {_en['side_hi']}",
                 }
                 _t_w, _b_w = _dsm_render_notif_template("trade_flip", _vals_w)
                 _dsm_record_and_push_alert(
@@ -3802,15 +4237,16 @@ def dsmautosp_vps_worker_loop():
                 _ent_fee_u = _en["entry"] * _en["lots"] * _cval_w * 0.0005 * (1.0 + GST_RATE)
                 _ent_fee_i = _ent_fee_u * _usd_r_w
                 _vals_w = {
-                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "कॉइन": fut_sym, "टाइमफ्रेम": _tf_lbl_w, "सिग्नल": _sig_lbl_short,
                     "लाभ": "नया ट्रेड शुरू",
                     "एग्ज़िट": "कोई पुराना ट्रेड नहीं",
                     "एंट्री": f"नया {_en['side_hi']} ${_en['entry']:.2f}",
                     "लॉट": str(_en["lots"]), "लीवरेज": str(_en["lev"]),
                     "शुल्क": f"₹{_ent_fee_i:.2f} (${_ent_fee_u:.4f} · एंट्री + 18% GST)",
+                    "एंट्री_समय": _hms_hi_w, "एग्ज़िट_समय": "--", "कुल_अवधि": "अभी शुरू हुआ",
                     "दिन_महीना": _day_hi_w, "समय": _hms_hi_w, "रफ़्तार": f"{_en['exec_ms']}ms",
                     "कैंडल": _pat_w, "भाव": f"${sig['close']:.2f}",
-                    "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की कैंडल क्लोज़िंग | नई {_en['side_hi']} एंट्री",
+                    "कारण": f"{_tf_lbl_w} सुपरट्रेंड ({_st_p_n},{_st_m_n}) {_sig_lbl_short} सिग्नल + पक्की क्लोज़िंग | नई {_en['side_hi']} एंट्री",
                 }
                 _t_w, _b_w = _dsm_render_notif_template("trade_flip", _vals_w)
                 _dsm_record_and_push_alert(
@@ -3822,7 +4258,7 @@ def dsmautosp_vps_worker_loop():
             elif _v95_exit_info:
                 _ex = _v95_exit_info
                 _vals_w = {
-                    "कॉइन": _ex["sym"], "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl_short,
+                    "कॉइन": _ex["sym"], "टाइमफ्रेम": _tf_lbl_w, "सिग्नल": _sig_lbl_short,
                     "लाभ": f"{_ex['pnl_sign']}₹{abs(_ex['net_i']):.2f} ({_ex['pnl_sign']}${abs(_ex['net_u']):.2f} शुद्ध)",
                     "एग्ज़िट": f"{_ex['side_hi']} बंद ${_ex['exit']:.2f} (एंट्री ${_ex['entry']:.2f})",
                     "एंट्री": "कोई नई एंट्री नहीं",
@@ -3843,7 +4279,7 @@ def dsmautosp_vps_worker_loop():
                 )
             else:
                 _vals_w = {
-                    "कॉइन": fut_sym, "टाइमफ्रेम": tf, "सिग्नल": _sig_lbl,
+                    "कॉइन": fut_sym, "टाइमफ्रेम": _tf_lbl_w, "सिग्नल": _sig_lbl,
                     "भाव": f"${sig['close']:.2f}", "कैंडल": _pat_w,
                     "कारण": f"{tf} सुपरट्रेंड ({_st_p_n},{_st_m_n}) पक्की कैंडल क्लोज़िंग",
                     "दिन_महीना": _day_hi_w, "समय": _hms_hi_w,
@@ -3881,7 +4317,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/98", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/102", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -4175,12 +4611,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v98",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v102",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 98),
+                "app_version": ver.get("version", 102),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -4190,6 +4626,9 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 "coin": DSMAUTOSP_VPS_STATE.get("coin", "ETH"),
                 "trade_mode": DSMAUTOSP_VPS_STATE.get("trade_mode", "futures_only"),
                 "tf": DSMAUTOSP_VPS_STATE.get("tf", "5m"),
+                "chart_type": DSMAUTOSP_VPS_STATE.get("chart_type", "candles"),
+                "renko_box_size": DSMAUTOSP_VPS_STATE.get("renko_box_size", 10.0),
+                "renko_live_info": DSMAUTOSP_VPS_STATE.get("renko_live_info", ""),
                 "st_period": DSMAUTOSP_VPS_STATE.get("st_period", 10),
                 "st_mult": DSMAUTOSP_VPS_STATE.get("st_mult", 2.1),
                 "keys_saved": bool(sec.get("api_key") and sec.get("api_secret")),
@@ -4247,7 +4686,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v98",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v102",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -4485,6 +4924,9 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                     sec["github_token"] = gh_tok
                     save_secrets(sec)
                 saved = save_master_config(merged)
+                with _DSM_RENKO_LOCK:
+                    _DSM_RENKO_LIVE_STATE["cfg_key"] = ""
+                _DSM_WS_WAKE_EVENT.set()
                 gh_res = github_sync_master_config(saved)
                 sec_now = load_secrets()
                 self.send_json({
@@ -4841,7 +5283,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v98 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v102 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

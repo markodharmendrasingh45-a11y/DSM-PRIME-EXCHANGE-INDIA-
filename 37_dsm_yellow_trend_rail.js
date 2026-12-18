@@ -10,7 +10,7 @@
 
   var v94State = {
     enabled: true,         /* Show Yellow Trend-Rail on Replay chart */
-    useInReplayBot: true,  /* Run Replay Live Bot & 1Y Backtest on Yellow Trend-Rail */
+    useInReplayBot: false, /* v102: Default SuperTrend in Replay Bot (1-tap switch for Yellow Rail!) */
     showSignals: true,     /* Show confirmed closed-candle BUY/SELL arrows */
     atrLen: 14,            /* Wilder ATR period (5..50) */
     atrMult: 2.6,          /* Safe trailing floor distance multiplier (0.5..8.0) */
@@ -33,6 +33,11 @@
         ["enabled", "useInReplayBot", "showSignals", "atrLen", "atrMult", "smoothLen", "color", "lineWidth", "preset"].forEach(function(k) {
           if (sv[k] !== undefined) v94State[k] = sv[k];
         });
+        if (window.__dsmLS && !window.__dsmLS.getItem("dsm_v102_rail_bot_reset")) {
+          v94State.useInReplayBot = false;
+          window.__dsmLS.setItem("dsm_v102_rail_bot_reset", "1");
+          v94SaveCfg();
+        }
       }
     } catch (e) {}
   }

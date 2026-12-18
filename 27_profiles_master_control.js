@@ -443,6 +443,12 @@
       st_source: 'hl2',
       st_atr_method: 'rma',
       st_ws_enabled: true,
+      chart_type: 'candles',
+      renko_style: 'engulfing',
+      renko_close_mode: 'box_close',
+      renko_method: 'traditional',
+      renko_box_size: 10,
+      renko_atr_len: 14,
       auto_hide_top_bar: true,
       github_sync_enabled: false,
       github_repo: 'markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-',
@@ -480,6 +486,12 @@
       if (['hl2','close','hlc3','ohlc4'].indexOf(c.st_source) === -1) c.st_source = 'hl2';
       c.st_atr_method = (c.st_atr_method === 'sma') ? 'sma' : 'rma';
       c.st_ws_enabled = (c.st_ws_enabled !== false);
+      c.chart_type = (String(c.chart_type || 'candles').toLowerCase() === 'renko') ? 'renko' : 'candles';
+      c.renko_style = (String(c.renko_style || 'engulfing').toLowerCase() === 'original') ? 'original' : 'engulfing';
+      c.renko_close_mode = (String(c.renko_close_mode || 'box_close').toLowerCase() === 'tf_close') ? 'tf_close' : 'box_close';
+      c.renko_method = (String(c.renko_method || 'traditional').toLowerCase() === 'atr') ? 'atr' : 'traditional';
+      c.renko_box_size = isFinite(Number(c.renko_box_size)) ? Math.max(0.1, Math.min(50000, Number(c.renko_box_size))) : 10;
+      c.renko_atr_len = isFinite(Number(c.renko_atr_len)) ? Math.max(1, Math.min(200, Math.round(Number(c.renko_atr_len)))) : 14;
       c.auto_hide_top_bar = (c.auto_hide_top_bar !== false);
       c.github_sync_enabled = !!c.github_sync_enabled;
       c.github_repo = String(c.github_repo || V74_MC_DEFAULT.github_repo).trim();
@@ -514,6 +526,15 @@
         if (typeof chartTypeState !== 'undefined' && chartTypeState) {
           chartTypeState.stPeriod = c.st_period;
           chartTypeState.stMult = c.st_mult;
+          if (window.__DSM_APP_MODE === 'real') {
+            chartTypeState.type = (c.chart_type === 'renko') ? 'renko' : 'candles';
+            chartTypeState.renkoStyle = c.renko_style;
+            chartTypeState.closeMode = c.renko_close_mode;
+            chartTypeState.renkoMethod = c.renko_method;
+            chartTypeState.boxSize = c.renko_box_size;
+            chartTypeState.atrLength = c.renko_atr_len;
+            if (typeof syncChartTypeUi === 'function') syncChartTypeUi();
+          }
           if (persistLocal && typeof saveChartTypeState === 'function') saveChartTypeState();
         }
         if (persistLocal && typeof saveSt100State === 'function') saveSt100State();
@@ -594,6 +615,37 @@
       }).catch(function() { showSmartToast('⚠ वीपीएस से सेटिंग नहीं मिल सकी'); });
     };
 
+    window.v100PushRenkoConfigToVps = function(patch) {
+      if (window.__DSM_APP_MODE !== 'real') return;
+      var merged = Object.assign({}, window.dsmMasterCfg || V74_MC_DEFAULT, patch || {});
+      var cleanCfg = v74SanitizeMc(merged);
+      window.__v85LastMcSig = '';
+      v74ApplyMasterConfigLocally(cleanCfg, true);
+      window.__v74McDirty = false;
+      var lbl = (cleanCfg.chart_type === 'renko')
+        ? ('रेंको ' + cleanCfg.renko_box_size + 'pt ' + (cleanCfg.renko_style === 'engulfing' ? 'एंगल्फिंग' : 'सामान्य') + ' (' + (cleanCfg.renko_close_mode === 'box_close' ? 'शुद्ध पॉइंट क्लोज़' : 'TF क्लोज़') + ' · ST ' + cleanCfg.st_period + ',' + cleanCfg.st_mult + ')')
+        : ('कैंडल (' + cleanCfg.tf + ' · ST ' + cleanCfg.st_period + ',' + cleanCfg.st_mult + ')');
+      if (!brokerState || !brokerState.url) {
+        showSmartToast('✅ ' + lbl + ' फोन में सेव — लाइव ऑटो के लिए वीपीएस लिंक जोड़ें');
+        return;
+      }
+      window.__v74LastSyncStatus = 'वीपीएस पर ' + lbl + ' लागू हो रहा है...';
+      brokerFetch('/api/master-config', 'POST', { config: cleanCfg }).then(function(j) {
+        if (j && j.ok && j.config) {
+          window.__v85LastMcSig = '';
+          v74ApplyMasterConfigLocally(j.config, true);
+          window.__v74LastSyncStatus = 'रियल डेल्टा ऑटो ✅ · ' + lbl;
+          showSmartToast('⚡ रियल डेल्टा ऑटोमैटिक में ' + lbl + ' तुरंत लागू व चालू!');
+          if (typeof syncBrokerNow === 'function') syncBrokerNow(false);
+          if (typeof brokerOpen !== 'undefined' && brokerOpen && typeof renderBrokerPanel === 'function') renderBrokerPanel();
+        } else {
+          showSmartToast('⚠ वीपीएस सेव त्रुटि: ' + ((j && j.error) || 'असफल'));
+        }
+      }).catch(function() {
+        showSmartToast('⚠ फोन में सेव हुआ, वीपीएस संपर्क जाँचें');
+      });
+    };
+
     window.v74SaveMasterConfigAll = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       var ghInp = document.getElementById('mcGhTokInp');
@@ -640,7 +692,7 @@
       var tfs = ['1m','3m','5m','10m','15m','30m','1h','2h','4h','6h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 98</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 102</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.lastBotNote ? ('<br>बॉट: ' + bkEsc(brokerState.lastBotNote)) : '')

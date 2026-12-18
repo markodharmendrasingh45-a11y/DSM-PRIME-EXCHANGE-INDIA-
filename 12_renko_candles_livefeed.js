@@ -1281,7 +1281,12 @@
         var gSame = (rCfg.ghostSameColor !== false);
         var gOpPct = Math.round((isFinite(Number(rCfg.ghostOpacity)) ? Number(rCfg.ghostOpacity) : 1.0) * 100);
         var gWickOn = (rCfg.ghostShowWicks !== false);
+        var _isRealM = (window.__DSM_APP_MODE === 'real');
+        var _realAutoBanner = _isRealM
+          ? '<div class="bs-sec" style="border-color:#FFE047;background:rgba(255,224,71,0.08);padding:6px 8px;"><div style="font-size:9.3px;font-weight:900;color:#FFE047;">⚡ रियल डेल्टा लाइव ऑटो सक्रिय — सेव करते ही तुरंत ऑटोमैटिक ट्रेड में लागू</div><div style="font-size:8.4px;color:#CBD5E1;line-height:1.38;">यहाँ चुना गया पॉइंट बॉक्स (' + effBox.toFixed(dec) + 'pt), एंगल्फिंग (' + (effBox * 2).toFixed(dec) + 'pt रिवर्सल), नो-TF पॉइंट क्लोज़ व सुपरट्रेंड सीधे आपके मुंबई वीपीएस पर तुरंत लागू हो जाएगा।</div></div>'
+          : '';
         bodyEl.innerHTML =
+          _realAutoBanner +
           '<div class="bs-sec" style="border-color:rgba(0,255,170,0.48);">' +
             '<div class="bs-lbl"><span style="color:#00FFAA;">रेंको बॉडी स्टाइल (Engulfing / Normal)</span><span style="color:#FFE047;">' + (isEngulf ? 'फुल बॉडी एंगल्फिंग' : 'सामान्य रेंको') + '</span></div>' +
             '<div class="ct-meth-row">' +
@@ -1290,7 +1295,7 @@
             '</div>' +
             '<div class="bs-lbl" style="margin-top:3px;"><span>क्लोज़िंग नियम (Close Mode)</span><span style="color:#00FFAA;">' + (isTfClose ? '1h/TF अधूरा' : 'तय पॉइंट क्लोज़') + '</span></div>' +
             '<div class="ct-meth-row">' +
-              '<button class="ct-meth-btn' + (!isTfClose ? ' active' : '') + '" onclick="bsSetRenkoCloseMode(\'box_close\',event)">तय पॉइंट क्लोज़</button>' +
+              '<button class="ct-meth-btn' + (!isTfClose ? ' active' : '') + '" onclick="bsSetRenkoCloseMode(\'box_close\',event)">तय पॉइंट क्लोज़ (नो TF)</button>' +
               '<button class="ct-meth-btn' + (isTfClose ? ' active' : '') + '" onclick="bsSetRenkoCloseMode(\'tf_close\',event)">1h/TF सटीक क्लोज़</button>' +
             '</div>' +
           '</div>' +
@@ -1354,8 +1359,8 @@
           '<div class="bs-sec">' +
             '<div class="bs-lbl"><span>⚡ सुपरट्रेंड इंडिकेटर व डीएसएम एआई</span><span style="color:#00FF66;">(' + (st100State.period || 10) + ', ' + (st100State.multiplier || 2) + ')</span></div>' +
             '<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:5px;align-items:center;">' +
-              '<input id="bsStPerInp" class="ct-inp" type="number" min="2" max="200" step="1" value="' + (st100State.period || 10) + '" onchange="bsApplyRenkoSt(event)" />' +
-              '<input id="bsStMultInp" class="ct-inp" type="number" min="0.5" max="10" step="0.1" value="' + (st100State.multiplier || 2) + '" onchange="bsApplyRenkoSt(event)" />' +
+              '<input id="bsStPerInp" class="ct-inp" type="number" min="1" max="500" step="1" value="' + (st100State.period || 1) + '" onchange="bsApplyRenkoSt(event)" />' +
+              '<input id="bsStMultInp" class="ct-inp" type="number" min="0" max="50" step="0.1" value="' + (st100State.multiplier !== undefined ? st100State.multiplier : 1) + '" onchange="bsApplyRenkoSt(event)" />' +
               '<button class="ct-apply-btn" onclick="bsApplyRenkoSt(event)">सेट</button>' +
             '</div>' +
             '<button class="bs-btn gold" style="height:28px;font-size:9.6px;" onclick="closeBarSettingsModal(event);openIndicatorSettingsModal(\'supertrend\',event);">⚙ पूरी ओरिजिनल इंडिकेटर सेटिंग खोलें (रंग, मोटाई, स्रोत)</button>' +
@@ -1363,7 +1368,7 @@
           '<div class="bs-foot">' +
             '<button class="bs-btn gold" onclick="bsSwitchPaneMode(\'candle\',event)">🕯 कैंडल</button>' +
             '<button class="bs-btn" onclick="bsResetDefaults(\'renko\',event)">↺ डिफ़ॉल्ट</button>' +
-            '<button class="bs-btn green" onclick="closeBarSettingsModal(event)">ठीक</button>' +
+            '<button class="bs-btn green" onclick="v100SaveBarSettingsAndAutoSync(event)">' + (_isRealM ? '💾 सेव व ऑटो लागू' : '✅ ठीक / सेव') + '</button>' +
           '</div>';
       } else {
         var cCfg = desc.getCandleCfg();
@@ -1393,7 +1398,7 @@
           '<div class="bs-foot">' +
             '<button class="bs-btn green" onclick="bsSwitchPaneMode(\'renko\',event)">🧱 रेंको में बदलें</button>' +
             '<button class="bs-btn" onclick="bsResetDefaults(\'candle\',event)">↺ डिफ़ॉल्ट</button>' +
-            '<button class="bs-btn gold" onclick="closeBarSettingsModal(event)">ठीक</button>' +
+            '<button class="bs-btn gold" onclick="v100SaveBarSettingsAndAutoSync(event)">' + ((window.__DSM_APP_MODE === 'real') ? '💾 सेव व ऑटो लागू' : '✅ ठीक / सेव') + '</button>' +
           '</div>';
       }
     }
@@ -1573,8 +1578,10 @@
       var rCfg = desc.getRenkoCfg();
       var pEl = document.getElementById('bsStPerInp');
       var mEl = document.getElementById('bsStMultInp');
-      rCfg.stPeriod = Math.max(2, Math.min(200, Math.round(Number(pEl ? pEl.value : 10) || 10)));
-      rCfg.stMult = Math.max(0.5, Math.min(10, Number(mEl ? mEl.value : 2) || 2));
+      var _pRaw100 = Number(pEl ? pEl.value : 1);
+      var _mRaw100 = Number(mEl ? mEl.value : 1);
+      rCfg.stPeriod = isFinite(_pRaw100) ? Math.max(1, Math.min(500, Math.round(_pRaw100))) : 1;
+      rCfg.stMult = isFinite(_mRaw100) ? Math.max(0, Math.min(50, _mRaw100)) : 1.0;
       if (typeof st100State !== 'undefined') {
         st100State.period = rCfg.stPeriod;
         st100State.multiplier = rCfg.stMult;
@@ -1587,6 +1594,66 @@
       if (typeof refreshAllPanesForSt100 === 'function') refreshAllPanesForSt100();
       renderBarSettingsModal();
       showSmartToast('⚡ सुपरट्रेंड सेट: (' + rCfg.stPeriod + ', ' + rCfg.stMult + ')');
+    };
+
+    window.v100SaveBarSettingsAndAutoSync = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var desc = dsmGetPaneDesc(barSettingsCtx.paneIdx);
+      var isRnk = (barSettingsCtx.tabMode === 'renko');
+      var rCfg = desc.getRenkoCfg();
+
+      if (isRnk) {
+        if (rCfg.renkoMethod === 'atr') {
+          var elA = document.getElementById('bsAtrLenInp');
+          if (elA && isFinite(Number(elA.value))) rCfg.atrLength = Math.max(1, Math.min(200, Math.round(Number(elA.value))));
+        } else {
+          var elB = document.getElementById('bsBoxSizeInp');
+          if (elB && isFinite(Number(elB.value)) && Number(elB.value) > 0) rCfg.boxSize = Math.max(0.1, Number(elB.value));
+        }
+        var pEl = document.getElementById('bsStPerInp');
+        var mEl = document.getElementById('bsStMultInp');
+        if (pEl && isFinite(Number(pEl.value))) rCfg.stPeriod = Math.max(1, Math.min(500, Math.round(Number(pEl.value))));
+        if (mEl && isFinite(Number(mEl.value))) rCfg.stMult = Math.max(0, Math.min(50, Number(mEl.value)));
+        if (typeof st100State !== 'undefined') {
+          st100State.period = rCfg.stPeriod;
+          st100State.multiplier = rCfg.stMult;
+          st100State.cacheKey = '';
+          st100State.fastBaseKey = '';
+          if (typeof saveSt100State === 'function') saveSt100State();
+        }
+        desc.setMode('renko');
+      } else {
+        desc.setMode('candles');
+      }
+
+      if (desc.isMain && typeof saveChartTypeState === 'function') saveChartTypeState();
+      desc.renderFromRaw(true);
+      if (typeof refreshAllPanesForSt100 === 'function') refreshAllPanesForSt100();
+      if (typeof closeBarSettingsModal === 'function') closeBarSettingsModal();
+
+      /* STRICT REAL-DELTA-ONLY AUTO-SYNC TO MUMBAI VPS LIVE TRADING! */
+      if (window.__DSM_APP_MODE === 'real' && desc.isMain) {
+        var activeMode = (chartTypeState && chartTypeState.type === 'renko') ? 'renko' : 'candles';
+        var coinNow = (String(currentSym || 'ETHUSD').toUpperCase().indexOf('BTC') !== -1) ? 'BTC' : 'ETH';
+        var tfNow = String(currentTf || '1h');
+        var patch = {
+          coin: coinNow,
+          tf: tfNow,
+          chart_type: activeMode,
+          renko_style: (rCfg.renkoStyle === 'original') ? 'original' : 'engulfing',
+          renko_close_mode: (rCfg.closeMode === 'tf_close') ? 'tf_close' : 'box_close',
+          renko_method: (rCfg.renkoMethod === 'atr') ? 'atr' : 'traditional',
+          renko_box_size: Math.max(0.1, Number(rCfg.boxSize || 10)),
+          renko_atr_len: Math.max(1, Math.round(Number(rCfg.atrLength || 14))),
+          st_period: (typeof st100State !== 'undefined' && st100State.period) ? Number(st100State.period) : 1,
+          st_mult: (typeof st100State !== 'undefined' && st100State.multiplier !== undefined) ? Number(st100State.multiplier) : 1.0
+        };
+        if (typeof window.v100PushRenkoConfigToVps === 'function') {
+          window.v100PushRenkoConfigToVps(patch);
+        }
+      } else {
+        showSmartToast(isRnk ? '✅ रेंको सेटिंग केवल इस मोड में सेव हो गई (रियल डेल्टा अछूता)' : '✅ कैंडल सेटिंग सेव हो गई');
+      }
     };
 
     window.bsQuickRenkoSt = function(pVal, mVal, ev) {

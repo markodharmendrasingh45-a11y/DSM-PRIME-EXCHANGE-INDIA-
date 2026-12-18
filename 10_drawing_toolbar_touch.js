@@ -755,6 +755,28 @@
       if (!aimMode && !inspectState.active && sx > b.plotW) return;
 
       /* CASE 0: Bar Replay Cut Mode -> Touchpad 4-way control from ANY empty space (center never jumps under thumb!) */
+      /* CASE 0.6 (v102): Hand-Mouse Crosshair works EVERYWHERE — including Replay Cut Mode! */
+      if (inspectState.active) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        xh.rawX = xh.x;
+        xh.rawY = xh.y;
+        if (loState.open && isPointOnLoHeader(xh.x, xh.y)) {
+          scheduleLoHeaderGrab(false);
+        }
+        dragState = {
+          kind: 'inspect',
+          fromHold: false,
+          startX: sx, startY: sy,
+          lastX: sx, lastY: sy, lastTime: Date.now(),
+          accDx: 0, accDy: 0,
+          moved: false,
+          origXh: { x: xh.rawX, y: xh.rawY }
+        };
+        return;
+      }
+
+      /* CASE 0.7: Replay Cut Mode (without Hand-Mouse) -> Slide anywhere OR direct tap any candle! */
       if (replayState.active && replayState.phase === 'cut') {
         ev.preventDefault();
         ev.stopPropagation();
@@ -795,27 +817,6 @@
           moved: false,
           origXh: { x: xh.rawX, y: xh.rawY },
           origPts: oPts
-        };
-        return;
-      }
-
-      /* CASE 1.5: Inspect Crosshair is currently active -> Slide anywhere to guide crosshair (or move Order Window if center is on its empty space!) */
-      if (inspectState.active) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        xh.rawX = xh.x;
-        xh.rawY = xh.y;
-        if (loState.open && isPointOnLoHeader(xh.x, xh.y)) {
-          scheduleLoHeaderGrab(false);
-        }
-        dragState = {
-          kind: 'inspect',
-          fromHold: false,
-          startX: sx, startY: sy,
-          lastX: sx, lastY: sy, lastTime: Date.now(),
-          accDx: 0, accDy: 0,
-          moved: false,
-          origXh: { x: xh.rawX, y: xh.rawY }
         };
         return;
       }
@@ -1000,6 +1001,7 @@
         var bCutM = getPlotBounds();
         var nxCut = Math.max(8, Math.min(bCutM.plotW - 8, dragState.origCut.x + dragState.accDx));
         var nyCut = Math.max(12, Math.min(bCutM.plotH - 12, dragState.origCut.y + dragState.accDy));
+        if (dragState.moved) replayState.cutMovedByTouchpad = true;
         updateReplayCutPreviewAt(nxCut, nyCut);
         return;
       }
@@ -1019,6 +1021,9 @@
         dragState.accDy += adI.dy;
         if (dragState.moved) markXhMoving();
         updateInspectAt(dragState.origXh.x + dragState.accDx, dragState.origXh.y + dragState.accDy);
+        if (replayState && replayState.active && replayState.phase === 'cut' && typeof updateReplayCutPreviewAt === 'function') {
+          updateReplayCutPreviewAt(xh.x, xh.y);
+        }
         return;
       }
 
@@ -1101,7 +1106,11 @@
         ev.preventDefault();
         ev.stopPropagation();
         if (!st.moved) {
-          commitReplayCutAt(replayState.cutPreviewIdx);
+          if (!replayState.cutMovedByTouchpad) {
+            updateReplayCutPreviewAt(st.startX, st.startY);
+          }
+          replayState.cutMovedByTouchpad = false;
+          commitReplayCutAt(replayState.cutPreviewIdx, false);
         }
         return;
       }
@@ -1135,6 +1144,12 @@
             if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) {} }
             markXhStopped();
             if (typeof updateMouseCursorVisual === 'function') setTimeout(updateMouseCursorVisual, 60);
+          } else if (replayState && replayState.active && replayState.phase === 'cut') {
+            /* v102 Hand-Mouse Crosshair 1-Tap Candle Cut from ANYWHERE on screen! */
+            if (typeof updateReplayCutPreviewAt === 'function') updateReplayCutPreviewAt(xh.x, xh.y);
+            if (typeof commitReplayCutAt === 'function') commitReplayCutAt(replayState.cutPreviewIdx, false);
+            if (navigator.vibrate) { try { navigator.vibrate(14); } catch (e) {} }
+            markXhStopped();
           } else {
             var drawHit = (typeof hitTestDrawings === 'function') ? hitTestDrawings(xh.x, xh.y) : null;
             if (drawHit && drawHit.drawing) {

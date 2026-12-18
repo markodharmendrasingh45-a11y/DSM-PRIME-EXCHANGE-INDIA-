@@ -222,6 +222,8 @@
       dsmautospRpl.pos = null;
       dsmautospRpl.lockedDirAfterSpike = null;
       dsmautospRpl.lastClosedBarTime = 0;
+      dsmautospRpl.lastClosedBarKey = '';
+      dsmautospRpl.lastProcessedIdx = -1;
       dsmautospRpl.wins = 0;
       dsmautospRpl.losses = 0;
       dsmautospRpl.spikeStops = 0;
@@ -485,7 +487,7 @@
     }
 
     /* LEFT SECTION ACTION: 1-Tap 1-Year Instant Backtest (5-10 Seconds · try/finally Anti-Lock!) */
-    window.__v66AllowBackupHist = false;
+    window.__v66AllowBackupHist = true;
     dsmautospRpl.matrixRows = [];
     dsmautospRpl.lastError = '';
 
@@ -615,11 +617,11 @@
         window.dsmautospResetReplay();
         replayState.active = true;
         replayState.allCandles = res.bars.slice();
+        if (typeof closeReplayBotPanel === 'function') closeReplayBotPanel();
         if (typeof commitReplayCutAt === 'function') {
-          commitReplayCutAt(res.cutIdx);
+          commitReplayCutAt(res.cutIdx, true);
         }
         if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
-        if (rplBot.panelOpen) renderReplayBotPanel();
         showSmartToast('▶ 2025 (1 साल) लाइव शुरू (' + tfId + ' · ऊपर से 1x–5000x गति बदलें)');
       } catch (err) {
         dsmautospRpl.lastError = 'रीप्ले त्रुटि: ' + String(err && err.message ? err.message : err);
@@ -671,7 +673,7 @@
     }
 
     window.dsmautospOnReplayTick = function(curBar, isCandleClose) {
-      if (!replayState || !replayState.active || !rplBot || !rplBot.enabled || !curBar || !candles || candles.length < 16) return;
+      if (!replayState || !replayState.active || !rplBot || !rplBot.enabled || !curBar || !candles || candles.length < 4) return;
       var sObj = getSymObj();
       var dec = sObj.dec || 1;
       var lev = Math.max(1, Math.min(25, Number(dsmautospRpl.leverage) || 25));
@@ -685,32 +687,50 @@
         }
       }
 
+      var isRnkNow = (typeof isMainRenkoMode === 'function' && isMainRenkoMode());
       var closedIdx = candles.length - 1;
-      if (candles[closedIdx] && candles[closedIdx].isLiveForming && closedIdx >= 2) closedIdx--;
+      if (candles[closedIdx] && candles[closedIdx].isLiveForming && closedIdx >= 1) closedIdx--;
       var closedBar = candles[closedIdx];
-      if (!closedBar || closedBar.time === dsmautospRpl.lastClosedBarTime) return;
-      if (!isCandleClose && closedIdx === candles.length - 1) return;
+      if (!closedBar || closedIdx < 2) return;
+
+      /* On normal candles wait for candle close; on Renko Pure Point-Close evaluate immediately whenever any new brick closes! */
+      var isPurePointRenko = !!(isRnkNow && typeof chartTypeState !== 'undefined' && chartTypeState && chartTypeState.closeMode !== 'tf_close');
+      if (!isCandleClose && !isPurePointRenko && closedIdx === candles.length - 1) return;
+
+      var barKey = String(closedBar.time) + '_' + Number(closedBar.close).toFixed(dec) + '_' + closedIdx;
+      if (barKey === dsmautospRpl.lastClosedBarKey) return;
+
+      var prevIdx = (typeof dsmautospRpl.lastProcessedIdx === 'number' && dsmautospRpl.lastProcessedIdx >= 1 && dsmautospRpl.lastProcessedIdx < closedIdx)
+        ? dsmautospRpl.lastProcessedIdx
+        : Math.max(1, closedIdx - 1);
+
       dsmautospRpl.lastClosedBarTime = closedBar.time;
+      dsmautospRpl.lastClosedBarKey = barKey;
+      dsmautospRpl.lastProcessedIdx = closedIdx;
 
-      var _useV94Tick = (typeof window.v94ShouldUseRailInReplay === 'function' && window.v94ShouldUseRailInReplay() && typeof window.v94ComputeYellowTrendRail === 'function');
+      var _useV94Tick = (!isRnkNow && typeof window.v94ShouldUseRailInReplay === 'function' && window.v94ShouldUseRailInReplay() && typeof window.v94ComputeYellowTrendRail === 'function');
       var stArr = _useV94Tick ? window.v94ComputeYellowTrendRail(candles) : ((typeof computeSupertrend100_1 === 'function') ? computeSupertrend100_1(candles, sObj.id) : null);
-      if (!stArr || stArr.length <= closedIdx || closedIdx < 2) return;
-      var cSt = stArr[closedIdx], pSt = stArr[closedIdx - 1];
-      if (!cSt || !pSt) return;
+      if (!stArr || stArr.length <= closedIdx) return;
 
-      var flipSide = null;
-      if (pSt.dir === -1 && cSt.dir === 1) flipSide = 'long';
-      else if (pSt.dir === 1 && cSt.dir === -1) flipSide = 'short';
+      /* Scan EVERY newly closed bar/brick from prevIdx+1..closedIdx so multi-brick spikes NEVER skip a 20pt Engulfing flip! */
+      var startScan = Math.max(1, Math.min(closedIdx, prevIdx + 1));
+      for (var kIdx = startScan; kIdx <= closedIdx; kIdx++) {
+        var cSt = stArr[kIdx], pSt = stArr[kIdx - 1], kBar = candles[kIdx];
+        if (!cSt || !pSt || !kBar) continue;
 
-      if (flipSide) {
-        var entryPx = Number(closedBar.close.toFixed(dec));
+        var flipSide = null;
+        if (pSt.dir === -1 && cSt.dir === 1) flipSide = 'long';
+        else if (pSt.dir === 1 && cSt.dir === -1) flipSide = 'short';
+
+        if (!flipSide) continue;
+
+        var entryPx = Number(Number(kBar.close).toFixed(dec));
         if (dsmautospRpl.lockedDirAfterSpike && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
           dsmautospRpl.lockedDirAfterSpike = null;
         }
         if (dsmautospRpl.pos && dsmautospRpl.pos.side !== flipSide) {
-          dsmautospCloseReplayPos(entryPx, closedBar.time, 'सुपरट्रेंड फ्लिप');
+          dsmautospCloseReplayPos(entryPx, kBar.time, isRnkNow ? 'रेंको ST फ्लिप' : 'सुपरट्रेंड फ्लिप');
         }
-        /* REPLAY: ONLY FUTURES EVEN ON ₹500! Auto-reload ₹500 up to STRICT 5 ADDITIONAL ROUNDS if 1 lot doesn't fit */
         if (!dsmautospRpl.pos && dsmautospRpl.lockedDirAfterSpike !== flipSide) {
           var ord = rbCalcRealDeltaOrder(dsmautospRpl.fundInr, entryPx, lev, sObj, false);
           if ((!ord || ord.lots < 1) && dsmautospRpl.reloadOnZero && dsmautospRpl.reloadsUsed < V65_MAX_RELOAD_ROUNDS) {
@@ -732,7 +752,7 @@
           if (ord && ord.lots >= 1) {
             var spkSl = window.dsmautospCalcSpikeSlPrice(flipSide, entryPx, lev, dec);
             dsmautospRpl.pos = {
-              side: flipSide, entry: entryPx, entryTime: closedBar.time, spikeSl: spkSl,
+              side: flipSide, entry: entryPx, entryTime: kBar.time, spikeSl: spkSl,
               lots: ord.lots, leverage: lev, marginInr: Number(ord.usedTotalInr.toFixed(2)),
               contractSize: sObj.contractSize || 0.001
             };

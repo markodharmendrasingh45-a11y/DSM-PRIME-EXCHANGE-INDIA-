@@ -116,6 +116,8 @@
 
       elRplDot.classList.toggle('live', isPlaying);
       elRplStateTxt.textContent = isCut ? 'CUT POINT' : (isPlaying ? ('REPLAY ' + currentTf) : ('PAUSED ' + currentTf));
+      var elConfirmCut = document.getElementById('rplConfirmCutBtn');
+      if (elConfirmCut) elConfirmCut.style.display = isCut ? 'inline-flex' : 'none';
       elRplQuick30Btn.style.display = isCut ? 'inline-flex' : 'none';
       elRplPlayBtn.style.display = isCut ? 'none' : 'inline-flex';
       elRplStepBtn.style.display = isCut ? 'none' : 'inline-flex';
@@ -321,11 +323,12 @@
             if (!nxtBar) break;
             rawCandles.push({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close, volume: nxtBar.volume || 0 });
             if (isRnkFast) {
-              /* Authentic O -> L/H -> C path inside Renko even at high speed! */
+              /* Authentic O -> L/H -> C path inside Renko even at high speed + fresh SuperTrend! */
               var isB = nxtBar.close >= nxtBar.open;
               dsmSyncRenkoLiveTick(isB ? nxtBar.low : nxtBar.high, nxtBar.time, (nxtBar.volume || 0) * 0.3, false);
               dsmSyncRenkoLiveTick(isB ? nxtBar.high : nxtBar.low, nxtBar.time, (nxtBar.volume || 0) * 0.6, false);
               dsmSyncRenkoLiveTick(nxtBar.close, nxtBar.time, nxtBar.volume || 0, true);
+              computeSupertrend10_2();
             } else {
               candles.push({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close, volume: nxtBar.volume || 0 });
               if (candleSeries) { candleSeries.update({ time: nxtBar.time, open: nxtBar.open, high: nxtBar.high, low: nxtBar.low, close: nxtBar.close }); syncMainVolumeBar(nxtBar); }
@@ -414,19 +417,35 @@
       }, spec.tickMs);
     }
 
-    function commitReplayCutAt(cutIdx) {
-      var full = replayState.allCandles.length ? replayState.allCandles : candles.slice();
+    function commitReplayCutAt(cutIdx, isRawIdx) {
+      var full = replayState.allCandles.length ? replayState.allCandles : (rawCandles.length ? rawCandles.slice() : candles.slice());
       if (full.length < 10) {
         showSmartToast('रीप्ले के लिए और कैंडल लोड होने दें');
         return;
       }
-      var idx = Math.max(5, Math.min(full.length - 2, cutIdx));
+      var resolvedRawIdx = Number(cutIdx);
+      /* v102 CRITICAL FIX: Map selected Renko brick index -> exact raw OHLC candle index via origTime! */
+      if (!isRawIdx && isMainRenkoMode() && candles && candles.length && cutIdx >= 0 && cutIdx < candles.length) {
+        var selBrick = candles[cutIdx];
+        var mappedOrigT = (selBrick && selBrick.origTime) ? Number(selBrick.origTime) : ((typeof renkoOrigTimeMap !== 'undefined' && selBrick && renkoOrigTimeMap[selBrick.time]) ? Number(renkoOrigTimeMap[selBrick.time]) : Number(selBrick ? selBrick.time : 0));
+        if (mappedOrigT > 0) {
+          var bestR = 5;
+          for (var ri = 0; ri < full.length; ri++) {
+            if (Number(full[ri].time) <= mappedOrigT) bestR = ri;
+            else break;
+          }
+          resolvedRawIdx = bestR;
+        }
+      }
+      if (!isFinite(resolvedRawIdx)) resolvedRawIdx = Math.max(5, full.length - 30);
+      var idx = Math.max(5, Math.min(full.length - 2, Math.round(resolvedRawIdx)));
       replayState.allCandles = full.slice();
       rawCandles = full.slice(0, idx + 1);
       replayState.futureCandles = full.slice(idx + 1);
       replayState.curTarget = null;
       replayState.tickPath = [];
       replayState.tickIdx = 0;
+      replayState.cutMovedByTouchpad = false;
       replayState.simTime = rawCandles[rawCandles.length - 1].time;
       replayState.remainSec = getTfObj().sec || 300;
       replayState.cutPreviewY = -1;
@@ -440,6 +459,7 @@
       }
 
       setChartInteractive(true);
+      if (typeof st100State !== 'undefined' && st100State) { st100State.cacheKey = ''; st100State.fastBaseKey = ''; }
       computeSupertrend10_2();
       if (typeof window.v70ResetExtraPanesToReplayCut === 'function') window.v70ResetExtraPanesToReplayCut(replayState.simTime);
 
@@ -452,15 +472,20 @@
         drawFallback();
       }
 
-      /* Auto-enable Replay Auto-Bot (DSMAUTOBOT + ST 100,1) on normal Replay start unless user explicitly turned it OFF */
-      if (!rplBot.enabled && !rplBot.userPausedBot) {
-        rbResetSession(replayState.futureCandles.length, candles[candles.length - 1].time);
-        rplBot.enabled = true;
-        syncReplayBotChrome();
+      /* v102: Always ensure Replay Auto-Bot is initialized & synced (unless user explicitly paused) */
+      if (typeof rplBot !== 'undefined' && rplBot) {
+        if (!rplBot.userPausedBot) rplBot.enabled = true;
+        if (typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit();
+        if (typeof dsmautospRpl !== 'undefined' && dsmautospRpl) {
+          dsmautospRpl.lastClosedBarTime = 0;
+          dsmautospRpl.lastClosedBarKey = '';
+          dsmautospRpl.lastProcessedIdx = Math.max(0, candles.length - 2);
+        }
+        if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
       }
       applyReplayTickVisuals(candles[candles.length - 1], false);
       if (navigator.vibrate) { try { navigator.vibrate(14); } catch (e) {} }
-      showSmartToast('▶ रीप्ले शुरू (' + currentTf + ' · ' + rplBot.leverage + 'x · ' + replayState.futureCandles.length + ' कैंडल)');
+      showSmartToast('▶ रीप्ले शुरू (' + (isMainRenkoMode() ? ('रेंको ' + (chartTypeState.boxSize || 10) + 'pt') : currentTf) + ' · ' + rplBot.leverage + 'x · ' + replayState.futureCandles.length + ' कैंडल)');
       scheduleNextReplayTick();
     }
 
@@ -532,31 +557,42 @@
       showSmartToast('✂ किसी भी कैंडल पर टैप करके रीप्ले शुरू करें!');
     };
 
+    window.v102ConfirmReplayCutHere = function(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      if (!replayState.active || replayState.phase !== 'cut') return;
+      commitReplayCutAt(replayState.cutPreviewIdx, false);
+    };
+
     window.startReplayCutMode = function(ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
       pauseReplayTimer();
       if (replayState.allCandles.length) {
-        candles = replayState.allCandles.slice();
+        rawCandles = replayState.allCandles.slice();
+        candles = isMainRenkoMode() ? dsmBuildOriginalRenko(rawCandles, getSymObj()) : rawCandles.slice();
         if (lwChart && candleSeries) {
-          candleSeries.setData(candles.map(function(b) { return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; }));
-        syncMainVolumeAll();
+          candleSeries.setData(candles.map(dsmMapBarForLw));
+          syncMainVolumeAll();
         }
       }
       replayState.curTarget = null;
       replayState.futureCandles = [];
       replayState.phase = 'cut';
+      replayState.cutMovedByTouchpad = false;
       replayState.cutPreviewIdx = Math.max(5, candles.length - 30);
       setChartInteractive(false);
+      if (typeof inspectState !== 'undefined' && inspectState && inspectState.active && typeof xh !== 'undefined') {
+        updateReplayCutPreviewAt(xh.x, xh.y);
+      }
       updateReplayBarUi();
       renderDrawings();
-      showSmartToast('✂ नई शुरुआती कैंडल टैप करें');
+      showSmartToast('✂ हाथ-माउस क्रॉसहेयर या उँगली से किसी भी कैंडल पर टैप करें');
     };
 
     window.quickStartReplay = function(barsBack, ev) {
       if (ev && ev.stopPropagation) ev.stopPropagation();
-      var full = replayState.allCandles.length ? replayState.allCandles : candles.slice();
+      var full = replayState.allCandles.length ? replayState.allCandles : (rawCandles.length ? rawCandles.slice() : candles.slice());
       var idx = Math.max(5, full.length - (Number(barsBack) || 30));
-      commitReplayCutAt(idx);
+      commitReplayCutAt(idx, true);
     };
 
     window.toggleReplayPlay = function(ev) {
@@ -663,22 +699,31 @@
       }
       if (candles.length < 10) { showSmartToast('चार्ट लोड हो रहा है, 1 सेकंड रुकें'); return; }
       closeAllPopovers();
-      stopInspectMode();
+      /* v102: Do NOT turn off Hand-Mouse Crosshair (inspectState) so user can steer & tap ANY candle with Hand-Mouse! */
       if (aimMode) window.cancelAimMode();
       selectedId = null;
       if (elFloatBar) elFloatBar.classList.remove('open');
       closeDrawSettings();
       replayState.active = true;
-      if (typeof rplBot !== 'undefined' && rplBot) { rplBot.enabled = true; if (typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit(); }
+      if (typeof rplBot !== 'undefined' && rplBot) {
+        rplBot.enabled = true;
+        rplBot.userPausedBot = false;
+        if (typeof window.dsmautospEnsureReplayInit === 'function') window.dsmautospEnsureReplayInit();
+        if (typeof syncReplayBotChrome === 'function') syncReplayBotChrome();
+      }
       replayState.allCandles = (rawCandles.length ? rawCandles : candles).slice();
       replayState.futureCandles = [];
       replayState.curTarget = null;
       replayState.phase = 'cut';
+      replayState.cutMovedByTouchpad = false;
       replayState.cutPreviewIdx = Math.max(5, candles.length - 30);
       setChartInteractive(false);
+      if (typeof inspectState !== 'undefined' && inspectState && inspectState.active && typeof xh !== 'undefined') {
+        updateReplayCutPreviewAt(xh.x, xh.y);
+      }
       updateReplayBarUi();
       renderDrawings();
-      showSmartToast('✂ किसी भी कैंडल पर टैप करके रीप्ले शुरू करें!');
+      showSmartToast('✂ हाथ-माउस क्रॉसहेयर या उँगली से किसी भी कैंडल पर टैप करें!');
     };
 
 

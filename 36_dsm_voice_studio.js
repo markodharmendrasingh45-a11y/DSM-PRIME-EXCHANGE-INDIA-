@@ -607,6 +607,32 @@
     });
   };
 
+  window.v99ClearCloneConfig = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var kEl = document.getElementById("v92CloneKeyInp");
+    var vEl = document.getElementById("v92CloneVidInp");
+    if (kEl) kEl.value = "";
+    if (vEl) vEl.value = "";
+    v92State.elVoices = [];
+    v92State.elLoadErr = "";
+    if (v92State.cfg.engine === "clone") {
+      v92State.cfg.engine = "ai_male";
+      v92SaveCfg();
+    }
+    v92ApiJson("/api/voice/config", "POST", {
+      clear_clone_key: true,
+      clone_voice_id: "",
+      clone_voice_name: ""
+    }).then(function(st) {
+      if (st && st.ok) v92State.vpsStatus = st;
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") showSmartToast("🗑 क्लोनिंग कुंजी व वॉइस आईडी सुरक्षित हटा दी गई — मुफ़्त मधुर एआई चालू");
+    }).catch(function() {
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") showSmartToast("🗑 स्थानीय डिब्बे साफ़ हो गए (वीपीएस से हटाने हेतु वीपीएस जोड़ें)");
+    });
+  };
+
   window.v92RunInstantClone = function(ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     if (typeof showSmartToast === "function") showSmartToast("🧬 आपकी आवाज़ का एआई क्लोन तैयार हो रहा है...");
@@ -716,7 +742,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 98</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 102</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -800,7 +826,7 @@
         + '<div style="display:flex;gap:4px;margin-top:2px;">'
         + '  <button type="button" class="v92-btn ' + (isRec ? "red" : "cyn") + '" style="flex:1;height:26px;font-size:8.8px;" onclick="v92ToggleRecordSlot(\'' + sl.id + '\',event)">' + (isRec ? "⏹ रोकें व सेव करें" : "🎙️ रिकॉर्ड करें") + '</button>'
         + (hasAny ? '<button type="button" class="v92-btn grn" style="height:26px;font-size:8.8px;" onclick="v92PreviewSlot(\'' + sl.id + '\',event)">▶ सुनें</button>' : '')
-        + (hasAny ? '<button type="button" class="v92-btn red" style="height:26px;font-size:8.8px;" onclick="v92DeleteSlot(\'' + sl.id + '\',event)">🗑</button>' : '')
+        + (hasAny ? '<button type="button" class="v92-btn red" style="height:26px;font-size:8.8px;" onclick="v92DeleteSlot(\'' + sl.id + '\',event)">🗑 हटाएँ</button>' : '')
         + '</div>'
         + '</div>';
     }
@@ -815,7 +841,10 @@
       + '  <button type="button" class="v92-btn gld" onclick="v92SaveCloneConfig(event)">💾 कुंजी सेव करें</button>'
       + '  <button type="button" class="v92-btn cyn" onclick="v93LoadElevenVoices(event)">📋 इलेवनलैब्स आवाज़ें लोड करें</button>'
       + '</div>'
-      + '<button type="button" class="v92-btn grn" style="width:100%;" onclick="v92RunInstantClone(event)">🧬 1-क्लिक मेरी आवाज़ क्लोन बनाएँ (स्टार्टर प्लान)</button>'
+      + '<div class="v92-grid2">'
+      + '  <button type="button" class="v92-btn grn" onclick="v92RunInstantClone(event)">🧬 1-क्लिक क्लोन बनाएँ</button>'
+      + '  <button type="button" class="v92-btn red" onclick="v99ClearCloneConfig(event)">🗑 कुंजी व आईडी हटाएँ</button>'
+      + '</div>'
       + (v92State.elLoadErr ? ('<div style="font-size:8.3px;color:#FF6B85;">⚠ ' + v92Esc(v92State.elLoadErr) + '</div>') : '')
       + (v92State.elVoices.length ? (function() {
           var vh = '<div style="display:flex;flex-wrap:wrap;gap:4px;max-height:110px;overflow-y:auto;padding:4px;background:#02050C;border:1px solid #1E293B;border-radius:7px;">';

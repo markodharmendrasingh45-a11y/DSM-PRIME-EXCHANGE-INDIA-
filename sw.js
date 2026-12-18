@@ -1,10 +1,11 @@
-const CACHE_NAME = "dsm-prime-pwa-v98";
+const CACHE_NAME = "dsm-prime-pwa-v102";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
+  "./icon-maskable-512.png",
   "./badge-96.png",
   "./notification_banner.png",
   "./founder_sign.png",
