@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v117 — ISOLATED PLUGIN MODULE 38: 38_dsm_pro_select_sheet.js */
+/* DSM PRIME EXCHANGE INDIA v128 — ISOLATED PLUGIN MODULE 38: 38_dsm_pro_select_sheet.js */
 /* Universal Deep Black AMOLED & Gold Custom Select Sheet for EVERY <select> across ALL sections of the app:
    - Replaces Chrome's native grey dropdown picker with a sleek, animated, searchable iOS-18 AMOLED sheet
    - 100% scroll-safe on touch devices (opens only on genuine tap < 10px drag)
@@ -60,50 +60,9 @@
     document.head.appendChild(st);
   }
 
-  function getModelMeta(val) {
-    var s = String(val || "").toLowerCase();
-    if (!s) return null;
-    if (s.indexOf("image") !== -1 || s.indexOf("banana") !== -1) {
-      return { tag: "तस्वीर मॉडल", cls: "warn", sub: "कोडिंग के लिए नहीं — केवल तस्वीर बनाने हेतु" };
-    }
-    if (s.indexOf("transcribe") !== -1) {
-      return { tag: "आवाज़ से पाठ", cls: "warn", sub: "कोडिंग के लिए नहीं — केवल ऑडियो लिखने हेतु" };
-    }
-    if (s.indexOf("tts") !== -1) {
-      return { tag: "बोलने का मॉडल", cls: "warn", sub: "कोडिंग के लिए नहीं — केवल पाठ सुनाने हेतु" };
-    }
-    if (s.indexOf("4-hydrogen") !== -1) {
-      return { tag: "मुफ़्त एपीआई श्रेष्ठ", cls: "free", sub: "गूगल एआई स्टूडियो मुफ़्त कुंजी पर तेज़ व सटीक कोडिंग" };
-    }
-    if (s.indexOf("4-helium") !== -1) {
-      return { tag: "मुफ़्त · सबसे तेज़", cls: "free", sub: "छोटे व तुरंत बदलावों के लिए सबसे तेज़ मॉडल" };
-    }
-    if (s.indexOf("4-argon") !== -1) {
-      return { tag: "मुफ़्त · संतुलित", cls: "free", sub: "सामान्य कोडिंग व रोज़ के बदलावों के लिए" };
-    }
-    if (s.indexOf("3.8-flash") !== -1 || s.indexOf("3.7-flash") !== -1 || s.indexOf("3.6-flash") !== -1 || s.indexOf("3.5-flash") !== -1 || s.indexOf("3-flash") !== -1) {
-      return { tag: "मुफ़्त · फ्लैश", cls: "free", sub: "मुफ़्त एपीआई पर तेज़ कोडिंग और कम सीमा खर्च" };
-    }
-    if (s.indexOf("4-neon") !== -1) {
-      return { tag: "बिलिंग ज़रूरी", cls: "paid", sub: "बारीक विश्लेषण · मुफ़्त एपीआई कुंजी पर सीमा 0 हो सकती है" };
-    }
-    if (s.indexOf("4-carbon") !== -1) {
-      return { tag: "बिलिंग ज़रूरी", cls: "paid", sub: "कठिन कोडिंग · मुफ़्त एपीआई कुंजी पर सीमा 0 हो सकती है" };
-    }
-    if (s.indexOf("pro") !== -1) {
-      return { tag: "प्रो · गहरी सोच", cls: "paid", sub: "बड़ी कोडिंग · मुफ़्त एपीआई स्तर पर सीमा सीमित या 0" };
-    }
-    if (s.indexOf("flash") !== -1) {
-      return { tag: "फ्लैश मॉडल", cls: "free", sub: "तेज़ उत्तर व हल्के बदलावों के लिए" };
-    }
-    return null;
-  }
-
   function detectTitle(sel) {
     var explicit = sel.getAttribute("data-sheet-title") || sel.getAttribute("aria-label") || sel.getAttribute("title");
     if (explicit) return explicit;
-    if (sel.id === "v113ModelSel") return "जेमिनी एआई मॉडल चुनें";
-    if (sel.id === "v113TargetSel") return "बदलने के लिए फाइल चुनें";
     var prev = sel.previousElementSibling;
     if (prev && prev.textContent) {
       var t = prev.textContent.trim().replace(/\s+/g, " ");
@@ -153,7 +112,6 @@
     if (!listEl || !activeSelect) return;
     var q = String(filterTxt || "").trim().toLowerCase();
     var opts = activeSelect.options || [];
-    var isModelSel = (activeSelect.id === "v113ModelSel");
     var html = [];
     var shown = 0;
 
@@ -161,21 +119,16 @@
       var o = opts[i];
       var txt = String(o.textContent || o.label || o.value || "").trim();
       var val = String(o.value || "");
-      var meta = isModelSel ? getModelMeta(val + " " + txt) : null;
       if (q) {
-        var hay = (txt + " " + val + " " + (meta ? (meta.tag + " " + meta.sub) : "")).toLowerCase();
+        var hay = (txt + " " + val).toLowerCase();
         if (hay.indexOf(q) === -1) continue;
       }
       shown++;
       var isSel = (i === activeSelect.selectedIndex);
-      var subHtml = meta
-        ? '<div class="v117-opt-sub"><span class="v117-tag ' + meta.cls + '">' + esc(meta.tag) + '</span><span>' + esc(meta.sub) + '</span></div>'
-        : "";
       html.push(
         '<button type="button" class="v117-opt' + (isSel ? ' selected' : '') + (o.disabled ? ' disabled' : '') + '" data-opt-idx="' + i + '">' +
           '<div class="v117-opt-main">' +
             '<div class="v117-opt-txt">' + esc(txt) + '</div>' +
-            subHtml +
           '</div>' +
           '<span class="v117-chk">' + (isSel ? '✓' : '') + '</span>' +
         '</button>'

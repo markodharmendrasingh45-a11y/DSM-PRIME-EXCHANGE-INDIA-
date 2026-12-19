@@ -1,12 +1,26 @@
-/* DSM PRIME EXCHANGE INDIA v122 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
+/* DSM PRIME EXCHANGE INDIA v128 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
 /* Rock-Solid Permanent Layout Lock + Complete Green Border Removal:
    - Eliminates ALL neon green borders/outlines/glows around #stage and split panes permanently
    - Locks html, body, #stage & #leftPatti to a steady fixed pixel height per orientation
    - Blocks vertical layout jumping on Android Back Gesture, Notification Center pull, or empty taps */
 (function() {
   "use strict";
-  if (window.__dsmV122LayoutLocked) return;
-  window.__dsmV122LayoutLocked = true;
+  if (window.__dsmV128LayoutLocked) return;
+  window.__dsmV128LayoutLocked = true;
+
+  /* 1. Purge all retired AI Builder localStorage keys & leftover floating undo pills (fixes Illegal return / stale overrides!) */
+  try {
+    var deadLs = ["dsm_v114_hot_mods_v1", "dsm_v115_model_lock_v1", "dsm_v118_preset_lock_v1"];
+    for (var i = 0; i < deadLs.length; i++) {
+      try { if (window.__dsmLS && window.__dsmLS.removeItem) window.__dsmLS.removeItem(deadLs[i]); } catch (e) {}
+      try { localStorage.removeItem(deadLs[i]); } catch (e) {}
+    }
+    var deadEls = ["v113AiBuilderPanel", "v113AiBuilderCss", "v114UndoPill", "v113AiBuilderBtn"];
+    for (var j = 0; j < deadEls.length; j++) {
+      var elD = document.getElementById(deadEls[j]);
+      if (elD && elD.parentNode) elD.parentNode.removeChild(elD);
+    }
+  } catch (ePurge) {}
 
   var lockedOrientKey = "";
   var lockedHeightPx = 0;
@@ -65,7 +79,9 @@
       "}",
       "#chartHud, body.mode-real #chartHud { top: calc(6px + var(--sat, 0px)) !important; transition: none !important; }",
       "#tvBrandBadge { bottom: 28px !important; transition: none !important; }",
-      "#lwChart, #lwChart canvas { outline: none !important; border: none !important; }"
+      "#lwChart, #lwChart canvas { outline: none !important; border: none !important; }",
+      "/* Permanently hide DSM Bank / DSM Auto SP Bank (clean zero-error removal) */",
+      "#dsmBankPullHandle, #dsmBankDrawer, #dsmBankBackdrop, #dsmReplayBankPullHandle, #dsmReplayBankDrawer, #dsmReplayBankBackdrop, #dsmautospBankNotif, #v114UndoPill, #v113AiBuilderBtn, #v113AiBuilderPanel { display: none !important; visibility: hidden !important; pointer-events: none !important; }"
     ].join("\n");
     document.head.appendChild(st);
   }

@@ -20,6 +20,7 @@ import threading
 import subprocess
 import secrets
 import hashlib
+import struct
 import re
 import base64
 import sqlite3
@@ -39,7 +40,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 127
+DSM_VPS_VERSION = 128
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2109,7 +2110,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v127 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v128 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -3194,6 +3195,262 @@ def _dsm_voice_save_cfg(cfg):
     set_state("v92_voice_cfg", cfg)
 
 
+
+_DSM_GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_DSM_GEMINI_VOICES = [
+    {"id": "Kore",          "name_hi": "कोर",           "gender": "female", "style_hi": "मज़बूत व आत्मविश्वासी (लोकप्रिय)"},
+    {"id": "Puck",          "name_hi": "पक",            "gender": "male",   "style_hi": "उत्साही व जीवंत (लोकप्रिय)"},
+    {"id": "Zephyr",        "name_hi": "ज़ेफ़िर",        "gender": "female", "style_hi": "चमकीली व ताज़ा आवाज़"},
+    {"id": "Charon",        "name_hi": "कैरन",          "gender": "male",   "style_hi": "गंभीर व जानकार शैली"},
+    {"id": "Fenrir",        "name_hi": "फेनरिर",        "gender": "male",   "style_hi": "जोशीली व दमदार आवाज़"},
+    {"id": "Leda",          "name_hi": "लेडा",          "gender": "female", "style_hi": "युवा व मधुर आवाज़"},
+    {"id": "Orus",          "name_hi": "ओरस",           "gender": "male",   "style_hi": "दृढ़ व सधी हुई आवाज़"},
+    {"id": "Aoede",         "name_hi": "एओडी",          "gender": "female", "style_hi": "हल्की व सुरीली आवाज़"},
+    {"id": "Callirrhoe",    "name_hi": "कैलीरो",        "gender": "female", "style_hi": "सहज व शांत आवाज़"},
+    {"id": "Autonoe",       "name_hi": "ऑटोनोई",        "gender": "female", "style_hi": "उज्ज्वल व स्पष्ट आवाज़"},
+    {"id": "Enceladus",     "name_hi": "एंसेलेडस",      "gender": "male",   "style_hi": "कोमल व शांत स्वर"},
+    {"id": "Iapetus",       "name_hi": "आइपेटस",        "gender": "male",   "style_hi": "बिल्कुल साफ़ व स्पष्ट उच्चारण"},
+    {"id": "Umbriel",       "name_hi": "अम्ब्रियल",      "gender": "male",   "style_hi": "आरामदायक व सरल शैली"},
+    {"id": "Algieba",       "name_hi": "अल्जीबा",       "gender": "male",   "style_hi": "मखमली व चिकनी आवाज़"},
+    {"id": "Despina",       "name_hi": "डेस्पिना",       "gender": "female", "style_hi": "संतुलित व मधुर आवाज़"},
+    {"id": "Erinome",       "name_hi": "एरिनोम",        "gender": "female", "style_hi": "स्पष्ट व सीधी बोलचाल"},
+    {"id": "Algenib",       "name_hi": "अल्जेनिब",       "gender": "male",   "style_hi": "गहरी व भारी आवाज़"},
+    {"id": "Rasalgethi",    "name_hi": "रासलगेथी",      "gender": "male",   "style_hi": "जानकारीपूर्ण व शांत शैली"},
+    {"id": "Laomedeia",     "name_hi": "लाओमीडिया",     "gender": "female", "style_hi": "खिलखिलाती व उत्साही"},
+    {"id": "Achernar",      "name_hi": "अचेर्नार",       "gender": "female", "style_hi": "सौम्य व कोमल आवाज़"},
+    {"id": "Alnilam",       "name_hi": "अल्निलम",       "gender": "male",   "style_hi": "दृढ़ व सटीक स्वर"},
+    {"id": "Schedar",       "name_hi": "शेडार",         "gender": "male",   "style_hi": "संतुलित व सधी शैली"},
+    {"id": "Gacrux",        "name_hi": "गैक्रक्स",       "gender": "female", "style_hi": "परिपक्व व गंभीर आवाज़"},
+    {"id": "Pulcherrima",   "name_hi": "पल्चेरिमा",      "gender": "female", "style_hi": "ऊर्जावान व आगे बढ़कर बोलने वाली"},
+    {"id": "Achird",        "name_hi": "अचिर्ड",        "gender": "male",   "style_hi": "मित्रवत व आत्मीय आवाज़"},
+    {"id": "Zubenelgenubi", "name_hi": "ज़ुबेनेल्जेनुबी", "gender": "male",   "style_hi": "बोलचाल जैसी सहज आवाज़"},
+    {"id": "Vindemiatrix",  "name_hi": "विंडेमियाट्रिक्स", "gender": "female", "style_hi": "नम्र व शांत आवाज़"},
+    {"id": "Sadachbia",     "name_hi": "सदाकबिया",      "gender": "male",   "style_hi": "जीवंत व फुर्तीली आवाज़"},
+    {"id": "Sadaltager",    "name_hi": "सदलतागर",       "gender": "male",   "style_hi": "ज्ञानी व अनुभवी शैली"},
+    {"id": "Sulafat",       "name_hi": "सुलाफत",        "gender": "female", "style_hi": "गर्मजोशी भरी व मधुर आवाज़"},
+]
+_DSM_GEMINI_VOICE_MAP = {v["id"]: v for v in _DSM_GEMINI_VOICES}
+
+
+def _dsm_is_custom_voice_id(vname):
+    s = str(vname or "").strip()
+    return s.startswith("voice_") or s.startswith("voicekey_") or s.startswith("voices/")
+
+
+def _dsm_norm_gemini_voice(name):
+    raw = str(name or "Kore").strip()
+    if _dsm_is_custom_voice_id(raw) or raw in _DSM_GEMINI_VOICE_MAP:
+        return raw
+    low = raw.lower()
+    for vid in _DSM_GEMINI_VOICE_MAP:
+        if vid.lower() == low:
+            return vid
+    return "Kore"
+
+
+def _dsm_voice_fallback_gender(vname):
+    info = _DSM_GEMINI_VOICE_MAP.get(_dsm_norm_gemini_voice(vname))
+    return "ai_female" if (info and info.get("gender") == "female") else "ai_male"
+
+
+def _dsm_pcm16_to_wav(pcm_bytes, sample_rate=24000, channels=1, bits_per_sample=16):
+    if pcm_bytes[:4] == b"RIFF" and len(pcm_bytes) > 44:
+        return pcm_bytes
+    byte_rate = sample_rate * channels * (bits_per_sample // 8)
+    block_align = channels * (bits_per_sample // 8)
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + data_size, b"WAVE", b"fmt ", 16, 1,
+        channels, sample_rate, byte_rate, block_align, bits_per_sample,
+        b"data", data_size,
+    )
+    return header + pcm_bytes
+
+
+def _dsm_gemini_voices_catalog():
+    sec = load_secrets()
+    g_key = str(sec.get("gemini_api_key") or "").strip()
+    sel = _dsm_norm_gemini_voice(sec.get("gemini_voice") or "Kore")
+    return {
+        "ok": True,
+        "selected_voice": sel,
+        "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
+        "cloned_voice_name": str(sec.get("gemini_cloned_voice_name") or "").strip(),
+        "gemini_key_saved": bool(g_key),
+        "gemini_key_mask": (g_key[:6] + "..." + g_key[-4:]) if len(g_key) >= 12 else ("सेव है" if g_key else ""),
+        "voices": list(_DSM_GEMINI_VOICES),
+    }
+
+
+def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=22):
+    """Calls ONLY real active Gemini TTS model (gemini-3.1-flash-tts-preview) — zero fake 404 model calls!"""
+    clean = str(text or "").strip()
+    if not clean:
+        return None, "बोलने के लिए पाठ खाली है"
+    if len(clean) > 2200:
+        clean = clean[:2200]
+    vname = _dsm_norm_gemini_voice(voice_name)
+    is_custom = _dsm_is_custom_voice_id(vname)
+    gk = str(api_key or "").strip()
+    if not gk:
+        return None, "वॉइस स्टूडियो में जेमिनी एपीआई कुंजी सेव नहीं है"
+
+    cpath = ""
+    if cache_dir:
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            ckey = hashlib.sha256(f"gemtts128|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
+            cpath = os.path.join(cache_dir, f"g_{ckey}.wav")
+            if os.path.isfile(cpath) and os.path.getsize(cpath) > 1000:
+                with open(cpath, "rb") as f:
+                    return f.read(), f"gemini:{vname}:cache"
+        except Exception:
+            cpath = ""
+
+    mid = "gemini-3.1-flash-tts-preview"
+    url = f"{_DSM_GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+    v_cfg = {"voice": vname} if is_custom else {"prebuiltVoiceConfig": {"voiceName": vname}}
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": clean}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": v_cfg},
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "x-goog-api-key": gk,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "DSM-Prime-Voice-Studio/128",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        cands = data.get("candidates") or []
+        if not cands:
+            return None, "जेमिनी आवाज़ सर्वर से खाली उत्तर मिला"
+        parts = ((cands[0].get("content") or {}).get("parts") or [])
+        audio_b64 = ""
+        mime_t = "audio/L16;rate=24000"
+        for pt in parts:
+            inl = pt.get("inlineData") or pt.get("inline_data") or {}
+            if inl.get("data"):
+                audio_b64 = str(inl.get("data"))
+                mime_t = str(inl.get("mimeType") or inl.get("mime_type") or mime_t)
+                break
+        if not audio_b64:
+            return None, "जेमिनी से ऑडियो अंश प्राप्त नहीं हुआ"
+        raw_bytes = base64.b64decode(audio_b64)
+        sr = 24000
+        m_sr = re.search(r"rate=(\d+)", mime_t)
+        if m_sr:
+            try:
+                sr = int(m_sr.group(1))
+            except Exception:
+                sr = 24000
+        wav_bytes = _dsm_pcm16_to_wav(raw_bytes, sample_rate=sr) if ("wav" not in mime_t.lower() and raw_bytes[:4] != b"RIFF") else raw_bytes
+        if cpath and len(wav_bytes) > 1000:
+            try:
+                with open(cpath, "wb") as f:
+                    f.write(wav_bytes)
+            except Exception:
+                pass
+        return wav_bytes, f"gemini:{vname}:{mid}"
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:240]
+        except Exception:
+            pass
+        if he.code == 429:
+            return None, "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है"
+        if he.code in (401, 403):
+            return None, "जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है"
+        return None, f"जेमिनी आवाज़ त्रुटि {he.code}: {eb[:80]}"
+    except Exception as e:
+        return None, f"जेमिनी आवाज़ नेटवर्क देरी: {str(e)[:60]}"
+
+
+def _dsm_gemini_replicate_voice(payload):
+    """Official Gemini Voices API 1-Click Voice Cloning directly inside Voice Studio."""
+    sec = load_secrets()
+    gk = str(sec.get("gemini_api_key") or "").strip()
+    if not gk:
+        return {"ok": False, "error": "पहले वॉइस स्टूडियो के नीचे जेमिनी एपीआई कुंजी सेव करें"}
+    src_b64 = str((payload or {}).get("source_audio_b64") or "").strip()
+    con_b64 = str((payload or {}).get("consent_audio_b64") or "").strip()
+    src_mime = str((payload or {}).get("source_mime") or "audio/wav").strip()
+    con_mime = str((payload or {}).get("consent_mime") or "audio/wav").strip()
+    disp_name = str((payload or {}).get("display_name") or "मेरी क्लोन आवाज़").strip()[:48]
+    if "," in src_b64 and src_b64.startswith("data:"):
+        src_b64 = src_b64.split(",", 1)[1]
+    if "," in con_b64 and con_b64.startswith("data:"):
+        con_b64 = con_b64.split(",", 1)[1]
+    if len(src_b64) < 1000:
+        return {"ok": False, "error": "पहले आवाज़ नमूना (कम से कम 15 सेकंड) रिकॉर्ड करें"}
+    if len(con_b64) < 500:
+        return {"ok": False, "error": "पहले सहमति वाक्य रिकॉर्ड करें"}
+
+    url = f"{_DSM_GEMINI_API_BASE}/voices"
+    req_body = {
+        "store": True,
+        "display_name": disp_name,
+        "type": "replicated",
+        "replicated": {
+            "source_audio": {"mime_type": src_mime, "data": src_b64},
+            "consent_audio": {"mime_type": con_mime, "data": con_b64},
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(req_body).encode("utf-8"),
+        headers={
+            "x-goog-api-key": gk,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "DSM-Prime-Voice-Studio/128",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        vid = str(res.get("id") or res.get("key") or res.get("name") or "").strip()
+        if not vid:
+            return {"ok": False, "error": "गूगल से क्लोन वॉइस आईडी प्राप्त नहीं हुई"}
+        sec["gemini_cloned_voice_id"] = vid
+        sec["gemini_cloned_voice_name"] = disp_name
+        sec["gemini_voice"] = vid
+        save_secrets(sec)
+        return {
+            "ok": True,
+            "mode": "gemini_replicated",
+            "voice_id": vid,
+            "display_name": disp_name,
+            "message": f"✅ आपकी असली आवाज़ का जेमिनी क्लोन बन गया ({disp_name}) और 5वें सेक्शन में चालू हो गया!",
+        }
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:260]
+        except Exception:
+            pass
+        return {
+            "ok": False,
+            "api_restricted": True,
+            "http_code": he.code,
+            "error": f"गूगल जेमिनी की वॉइस क्लोनिंग सेवा (HTTP {he.code}) अभी मुफ़्त कुंजी पर सीमित है — निजी प्रोफ़ाइल 5वें सेक्शन में चालू की जा रही है। ({eb[:90]})",
+        }
+    except Exception as e:
+        return {"ok": False, "error": f"क्लोनिंग संपर्क त्रुटि: {str(e)[:100]}"}
+
+
 def _dsm_voice_status():
     os.makedirs(VOICE_CACHE_DIR, exist_ok=True)
     os.makedirs(VOICE_CLIPS_DIR, exist_ok=True)
@@ -3223,6 +3480,10 @@ def _dsm_voice_status():
         "ok": True,
         "edge_tts_ready": bool(_DSM_EDGE_TTS_READY),
         "clone_key_saved": bool(str(sec.get("elevenlabs_api_key") or "").strip()),
+        "gemini_key_saved": bool(str(sec.get("gemini_api_key") or "").strip()),
+        "gemini_key_mask": (str(sec.get("gemini_api_key") or "")[:6] + "..." + str(sec.get("gemini_api_key") or "")[-4:]) if len(str(sec.get("gemini_api_key") or "").strip()) >= 12 else ("सेव है" if str(sec.get("gemini_api_key") or "").strip() else ""),
+        "gemini_voice": _dsm_norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
+        "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
         "clone_voice_id": vcfg.get("clone_voice_id", ""),
         "clone_voice_name": vcfg.get("clone_voice_name", ""),
         "saved_clips": saved_clips,
@@ -5276,7 +5537,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/127", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/128", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5342,7 +5603,6 @@ def perform_vps_github_self_update(force=False, from_background=False):
             if new_etag:
                 DSM_VPS_UPDATER_STATE["last_etag"] = new_etag
             if p_txt is None and not force:
-                _dsm_sync_ai_builder_module_from_github(force=False)
                 DSM_VPS_UPDATER_STATE["last_status"] = f"नवीनतम संस्करण {DSM_VPS_VERSION} सक्रिय (30s ETag जांच)"
                 return {"ok": True, "updated": False, "not_modified": True, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
             p_obj = json.loads(p_txt)
@@ -5449,7 +5709,6 @@ def perform_vps_github_self_update(force=False, from_background=False):
         new_v_num = int(m_nv.group(1)) if m_nv else remote_ver
         DSM_VPS_UPDATER_STATE["remote_version"] = new_v_num
         DSM_VPS_UPDATER_STATE["last_status"] = f"✅ संस्करण {new_v_num} सफलतापूर्वक लागू — सर्वर 2 सेकंड में ताज़ा हो रहा है"
-        _dsm_sync_ai_builder_module_from_github()
         _dsm_save_worker_runtime_state()
         _dsm_schedule_safe_service_restart()
         return {
@@ -5470,69 +5729,15 @@ def perform_vps_github_self_update(force=False, from_background=False):
 
 
 
-_DSM_AI_BUILDER_MOD = None
-
-
-_DSM_AB_ETAG = ""
-
-
-def _dsm_sync_ai_builder_module_from_github(force=True):
-    """Zero-Termius auto-sync for isolated dsm_ai_builder.py with real dry-run verification."""
-    global _DSM_AI_BUILDER_MOD, _DSM_AB_ETAG
-    try:
-        cfg = load_master_config()
-        repo = str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-").strip()
-        branch = str(cfg.get("github_branch") or "main").strip()
-        url = f"https://raw.githubusercontent.com/{repo}/{branch}/dsm_ai_builder.py" + (f"?t={int(time.time())}" if force else "")
-        prev_et = "" if force else _DSM_AB_ETAG
-        code_txt, new_et = _dsm_http_get_text(url, timeout=15, etag=prev_et)
-        if new_et:
-            _DSM_AB_ETAG = new_et
-        if not code_txt:
-            return False
-        if len(code_txt) > 3000 and "def generate_ai_plan(" in code_txt:
-            compile(code_txt, "dsm_ai_builder_candidate.py", "exec")
-            dst = os.path.join(BASE_DIR, "dsm_ai_builder.py")
-            tmp = dst + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(code_txt)
-            _dry_ab = (
-                "import sys; "
-                "src = open(sys.argv[1], 'r', encoding='utf-8').read(); "
-                "ns = {'__name__': '__dsm_ab_chk__', '__file__': sys.argv[1]}; "
-                "exec(compile(src, sys.argv[1], 'exec'), ns); "
-                "assert '_MODELS_CACHE' in ns and '_TREE_CACHE' in ns and '_PENDING_DRAFTS' in ns"
-            )
-            _chk = subprocess.run([sys.executable, "-c", _dry_ab, tmp], capture_output=True, text=True, timeout=12)
-            if _chk.returncode != 0:
-                try:
-                    os.remove(tmp)
-                except Exception:
-                    pass
-                return False
-            os.replace(tmp, dst)
-            _DSM_AI_BUILDER_MOD = None
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def _dsm_get_ai_builder_mod():
-    global _DSM_AI_BUILDER_MOD
-    if _DSM_AI_BUILDER_MOD is not None:
-        return _DSM_AI_BUILDER_MOD
-    import importlib.util
-    mod_path = os.path.join(BASE_DIR, "dsm_ai_builder.py")
-    if not os.path.isfile(mod_path):
-        _dsm_sync_ai_builder_module_from_github()
-    if not os.path.isfile(mod_path):
-        return None
-    spec = importlib.util.spec_from_file_location("dsm_ai_builder", mod_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    _DSM_AI_BUILDER_MOD = mod
-    return mod
+def _dsm_cleanup_retired_ai_builder_files():
+    """One-time safe removal of retired AI Builder files on Mumbai VPS (keeps dsm_secrets.json 100% intact!)."""
+    for rel in ("dsm_ai_builder.py", os.path.join("backups", "ai_live_overrides.json")):
+        fp = os.path.join(BASE_DIR, rel)
+        try:
+            if os.path.isfile(fp):
+                os.remove(fp)
+        except Exception:
+            pass
 
 
 def dsm_github_auto_updater_loop():
@@ -5655,29 +5860,17 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": "फाइल नहीं मिली"}, 404)
             return
 
-        if parsed.path == "/ai-rollback":
-            ab = _dsm_get_ai_builder_mod()
-            html_em = ab.render_emergency_rollback_html(BASE_DIR) if ab else "<html><body style='background:#000;color:#fff;padding:20px;'>एआई बिल्डर मॉड्यूल लोड नहीं है</body></html>"
-            raw_h = html_em.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(raw_h)))
-            self.end_headers()
-            self.wfile.write(raw_h)
-            return
-
         if parsed.path in ("/api/health", "/health"):
             sec = load_secrets()
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v127",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v128",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 127),
+                "app_version": ver.get("version", 128),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5747,7 +5940,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v127",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v128",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5853,84 +6046,9 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw_c)
             return
 
-        if parsed.path == "/api/ai-builder/status":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
+        if parsed.path == "/api/voice/gemini-voices":
             try:
-                self.send_json(ab.get_status(BASE_DIR, load_secrets, load_master_config))
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
-        if parsed.path == "/api/ai-builder/live-bundle":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": True, "mods": []})
-                return
-            try:
-                self.send_json(ab.get_live_bundle(BASE_DIR))
-            except Exception:
-                self.send_json({"ok": True, "mods": []})
-            return
-
-        if parsed.path == "/api/ai-builder/voices":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
-            try:
-                self.send_json(ab.get_voices_catalog(load_secrets))
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
-        if parsed.path == "/api/ai-builder/job":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
-            try:
-                jid = (qs.get("id") or [""])[0]
-                self.send_json(ab.get_generate_job(jid))
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
-        if parsed.path == "/api/ai-builder/files":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
-            try:
-                sec = load_secrets()
-                cfg = load_master_config()
-                gt = str(sec.get("github_token") or "").strip()
-                if not gt:
-                    self.send_json({"ok": False, "error": "पहले कुंजी वॉल्ट में गिटहब टोकन सेव करें"}, 400)
-                    return
-                fl = ab.github_list_files(gt, cfg.get("github_repo"), cfg.get("github_branch", "main"), force=(qs.get("force", ["0"])[0] == "1"))
-                self.send_json({"ok": True, "files": fl})
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
-        if parsed.path == "/api/ai-builder/file":
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
-            try:
-                sec = load_secrets()
-                cfg = load_master_config()
-                gt = str(sec.get("github_token") or "").strip()
-                if not gt:
-                    self.send_json({"ok": False, "error": "पहले कुंजी वॉल्ट में गिटहब टोकन सेव करें"}, 400)
-                    return
-                f_res = ab.github_read_file(gt, cfg.get("github_repo"), cfg.get("github_branch", "main"), qs.get("path", [""])[0])
-                f_res["ok"] = True
-                self.send_json(f_res)
+                self.send_json(_dsm_gemini_voices_catalog())
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
@@ -6301,14 +6419,24 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/voice/config":
             try:
+                sec = load_secrets()
+                sec_dirty = False
+                gk_in = str(payload.get("gemini_api_key") or "").strip()
+                gv_in = str(payload.get("gemini_voice") or "").strip()
+                if gk_in:
+                    sec["gemini_api_key"] = gk_in
+                    sec_dirty = True
+                if gv_in:
+                    sec["gemini_voice"] = _dsm_norm_gemini_voice(gv_in)
+                    sec_dirty = True
                 el_key = str(payload.get("clone_api_key") or "").strip()
                 if el_key:
-                    sec = load_secrets()
                     sec["elevenlabs_api_key"] = el_key
-                    save_secrets(sec)
+                    sec_dirty = True
                 if payload.get("clear_clone_key"):
-                    sec = load_secrets()
                     sec.pop("elevenlabs_api_key", None)
+                    sec_dirty = True
+                if sec_dirty:
                     save_secrets(sec)
                 vcfg = _dsm_voice_get_cfg()
                 if "clone_voice_id" in payload:
@@ -6326,35 +6454,39 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/voice/tts":
             try:
                 req_eng = str(payload.get("engine", "gemini") or "gemini").strip().lower()
-                req_txt = payload.get("text", "")
+                req_txt = str(payload.get("text", "") or "").strip()
+                allow_fb = payload.get("allow_fallback", True) is not False
+                sec_v = load_secrets()
+                gk_v = str(sec_v.get("gemini_api_key") or "").strip()
+                v_nm = str(payload.get("voice_name") or sec_v.get("gemini_voice") or "Kore").strip()
+                if req_eng == "my_clone" and sec_v.get("gemini_cloned_voice_id"):
+                    v_nm = str(sec_v.get("gemini_cloned_voice_id")).strip()
+                gem_err = ""
+
                 if req_eng in ("gemini", "my_clone"):
-                    ab = _dsm_get_ai_builder_mod()
-                    sec_v = load_secrets()
-                    gk_v = str(sec_v.get("gemini_api_key") or "").strip()
-                    v_nm = str(payload.get("voice_name") or sec_v.get("gemini_voice") or "Kore").strip()
-                    if req_eng == "my_clone" and sec_v.get("gemini_cloned_voice_id"):
-                        v_nm = str(sec_v.get("gemini_cloned_voice_id")).strip()
-                    if not ab:
-                        self.send_json({"ok": False, "error": "जेमिनी आवाज़ मॉड्यूल लोड नहीं है"}, 200)
+                    if gk_v:
+                        tts_to = 42 if len(req_txt) > 350 else 18
+                        wav_bytes, used_g = _dsm_gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=tts_to)
+                        if wav_bytes:
+                            self.send_response(200)
+                            self.send_header("Content-Type", "audio/wav")
+                            self.send_header("X-DSM-Voice-Mode", used_g)
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
+                            self.send_header("Cache-Control", "no-store")
+                            self.send_header("Content-Length", str(len(wav_bytes)))
+                            self.end_headers()
+                            self.wfile.write(wav_bytes)
+                            return
+                        gem_err = str(used_g or "जेमिनी आवाज़ अभी व्यस्त है")
+                    else:
+                        gem_err = "वॉइस स्टूडियो में जेमिनी एपीआई कुंजी सेव नहीं है"
+
+                    if not allow_fb:
+                        self.send_json({"ok": False, "error": gem_err}, 200)
                         return
-                    if not gk_v:
-                        self.send_json({"ok": False, "error": "पहले एआई बिल्डर के कुंजी वॉल्ट में जेमिनी एपीआई कुंजी सेव करें"}, 200)
-                        return
-                    tts_to = 48 if len(str(req_txt or "")) > 350 else 22
-                    wav_bytes, used_g = ab.gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=tts_to)
-                    if wav_bytes:
-                        self.send_response(200)
-                        self.send_header("Content-Type", "audio/wav")
-                        self.send_header("X-DSM-Voice-Mode", used_g)
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
-                        self.send_header("Cache-Control", "no-store")
-                        self.send_header("Content-Length", str(len(wav_bytes)))
-                        self.end_headers()
-                        self.wfile.write(wav_bytes)
-                        return
-                    self.send_json({"ok": False, "error": str(used_g or "जेमिनी आवाज़ अभी उपलब्ध नहीं है")}, 200)
-                    return
+                    # Seamless Continuous Backup: NEVER let speaker buttons go dead on 429!
+                    req_eng = _dsm_voice_fallback_gender(v_nm)
 
                 mp3_bytes, used_mode = _dsm_tts_generate_mp3(
                     text=req_txt,
@@ -6363,11 +6495,11 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                     pitch_hz=payload.get("pitch_hz", 0),
                 )
                 if not mp3_bytes:
-                    self.send_json({"ok": False, "fallback": "local", "reason": used_mode}, 200)
+                    self.send_json({"ok": False, "fallback": "local", "error": gem_err or str(used_mode)}, 200)
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/mpeg")
-                self.send_header("X-DSM-Voice-Mode", used_mode)
+                self.send_header("X-DSM-Voice-Mode", f"backup:{used_mode}" if gem_err else used_mode)
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
                 self.send_header("Cache-Control", "no-store")
@@ -6376,6 +6508,13 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.wfile.write(mp3_bytes)
             except Exception as e:
                 self.send_json({"ok": False, "fallback": "local", "error": str(e)}, 200)
+            return
+
+        if parsed.path == "/api/voice/gemini-clone":
+            try:
+                self.send_json(_dsm_gemini_replicate_voice(payload))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
         if parsed.path == "/api/voice/clip/save":
@@ -6443,35 +6582,6 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "backup": bname})
             return
 
-        if parsed.path.startswith("/api/ai-builder/"):
-            ab = _dsm_get_ai_builder_mod()
-            if not ab:
-                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
-                return
-            try:
-                if parsed.path == "/api/ai-builder/config":
-                    self.send_json(ab.save_vault_config(payload, BASE_DIR, load_secrets, save_secrets, load_master_config, save_master_config))
-                elif parsed.path == "/api/ai-builder/test":
-                    self.send_json(ab.test_connections(payload, BASE_DIR, load_secrets, load_master_config))
-                elif parsed.path == "/api/ai-builder/probe":
-                    self.send_json(ab.probe_working_models(payload, BASE_DIR, load_secrets, load_master_config))
-                elif parsed.path == "/api/ai-builder/generate":
-                    if payload.get("async"):
-                        self.send_json(ab.start_generate_job(payload, BASE_DIR, load_secrets, load_master_config))
-                    else:
-                        self.send_json(ab.generate_ai_plan(payload, BASE_DIR, load_secrets, load_master_config))
-                elif parsed.path == "/api/ai-builder/voice-clone":
-                    self.send_json(ab.replicate_user_voice(payload, BASE_DIR, load_secrets, save_secrets))
-                elif parsed.path == "/api/ai-builder/apply":
-                    self.send_json(ab.apply_draft_to_github(payload, BASE_DIR, load_secrets, load_master_config))
-                elif parsed.path == "/api/ai-builder/rollback":
-                    self.send_json(ab.rollback_snapshot_to_github(payload, BASE_DIR, load_secrets, load_master_config))
-                else:
-                    self.send_json({"ok": False, "error": "अमान्य एआई बिल्डर रास्ता"}, 404)
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
         self.send_json({"error": "अमान्य पोस्ट रास्ता"}, 404)
 
 
@@ -6492,8 +6602,8 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    _dsm_threading.Thread(target=_dsm_sync_ai_builder_module_from_github, kwargs={"force": True}, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v127 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v128 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    _dsm_cleanup_retired_ai_builder_files()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

@@ -199,10 +199,15 @@
           btnEl,
           function() { window.dsmStopSpeech(); },
           function(errReason) {
-            /* v124: Madhur, Swara & Phone OS Voice disabled per user — NEVER switch silently to phone voice! */
-            window.dsmStopSpeech();
-            if (typeof window.showSmartToast === "function") {
-              window.showSmartToast("⚠ " + (errReason || "जेमिनी आवाज़ अभी व्यस्त है — कृपया कुछ सेकंड बाद दोबारा दबाएँ"));
+            /* v128 Continuous Voice Guarantee: if VPS/network is offline, seamlessly finish with local Hindi voice so speaker NEVER goes dead! */
+            if ("speechSynthesis" in window && clean) {
+              v83SpeechQueue = v83ChunkText(clean, 220);
+              v83SpeechTimer = setTimeout(function() { v83SpeechTimer = null; v83SpeakNextChunk(); }, 70);
+            } else {
+              window.dsmStopSpeech();
+              if (typeof window.showSmartToast === "function") {
+                window.showSmartToast("⚠ " + (errReason || "आवाज़ अभी व्यस्त है — दोबारा दबाएँ"));
+              }
             }
           }
         );

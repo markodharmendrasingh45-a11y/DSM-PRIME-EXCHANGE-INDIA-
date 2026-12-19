@@ -100,6 +100,7 @@
       clonedPitchHint: 1.0,
       clonedBassHint: 3,
       useMyClipsOnAlert: true,
+      allowAutoBackup: true,
       preset: "boss",
       bassDb: 6,
       clarityDb: 4,
@@ -350,7 +351,7 @@
       method: "POST",
       headers: hdrs,
       cache: "no-store",
-      body: JSON.stringify({ text: segText, engine: eng, voice_name: gVoice, rate_pct: ratePct, pitch_hz: pitchHz })
+      body: JSON.stringify({ text: segText, engine: eng, voice_name: gVoice, rate_pct: ratePct, pitch_hz: pitchHz, allow_fallback: c.allowAutoBackup !== false })
     };
     if (ctrl) opts.signal = ctrl.signal;
 
@@ -880,7 +881,7 @@
     if (ev && ev.stopPropagation) ev.stopPropagation();
     v92State.gemVoicesLoaded = true;
     v92RenderPanel();
-    v92ApiJson("/api/ai-builder/voices", "GET").then(function(res) {
+    v92ApiJson("/api/voice/gemini-voices", "GET").then(function(res) {
       if (res && res.ok && Array.isArray(res.voices) && res.voices.length) {
         v92State.gemVoices = res.voices;
         if (res.selected_voice && !v92State.cfg.geminiVoice) {
@@ -916,7 +917,7 @@
   window.v123SelectGemInStudio = function(vid, ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     window.v92SetGeminiVoice(vid, true);
-    v92ApiJson("/api/ai-builder/config", "POST", { gemini_voice: vid }).catch(function() {});
+    v92ApiJson("/api/voice/config", "POST", { gemini_voice: vid }).catch(function() {});
     if (typeof showSmartToast === "function") showSmartToast("✅ पूरे ऐप के हर स्पीकर पर जेमिनी आवाज़ लागू हो गई");
     v92RenderPanel();
     window.v92PreviewGeminiVoice(vid, "नमस्ते धर्मेंद्र जी, अब यह आवाज़ आपके पूरे ऐप पर सेट हो गई है।");
@@ -1045,7 +1046,7 @@
     v92State.cfg.engine = "gemini";
     v92State.cfg.geminiVoice = voiceId;
     v92SaveCfg();
-    v92ApiJson("/api/ai-builder/config", "POST", { gemini_voice: voiceId }).catch(function() {});
+    v92ApiJson("/api/voice/config", "POST", { gemini_voice: voiceId }).catch(function() {});
     v92RenderPanel();
     if (typeof showSmartToast === "function") showSmartToast("✨ चुनी गई जेमिनी आवाज़: " + voiceId + " — पूरे ऐप के हर स्पीकर पर लागू!");
     window.v92PreviewGeminiVoice(voiceId, "नमस्ते धर्मेंद्र जी, अब पूरे ऐप के हर स्पीकर पर यही जेमिनी आवाज़ सुनाई देगी।");
@@ -1139,7 +1140,7 @@
     v92State.cloneNote = "🧬 आपकी आवाज़ का 1-क्लिक जेमिनी क्लोन बनाया जा रहा है...";
     v92RenderPanel();
 
-    v92ApiJson("/api/ai-builder/voice-clone", "POST", {
+    v92ApiJson("/api/voice/gemini-clone", "POST", {
       display_name: "मेरी क्लोन आवाज़",
       source_audio_b64: v92State.cloneSourceWavB64,
       consent_audio_b64: v92State.cloneConsentWavB64,
@@ -1174,6 +1175,28 @@
       v92State.cloneBusy = false;
       v92State.cloneNote = "⚠ मुंबई वीपीएस से संपर्क नहीं हो सका — दोबारा प्रयास करें";
       v92RenderPanel();
+    });
+  };
+
+  window.v128SaveGeminiVoiceKey = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var inp = document.getElementById("v128GemVoiceKeyInp");
+    var val = inp ? String(inp.value || "").trim() : "";
+    if (!val) {
+      if (typeof showSmartToast === "function") showSmartToast("कृपया पहले अपनी जेमिनी एपीआई कुंजी पेस्ट करें");
+      return;
+    }
+    v92ApiJson("/api/voice/config", "POST", { gemini_api_key: val, gemini_voice: v92State.cfg.geminiVoice || "Kore" }).then(function(st) {
+      if (st && st.ok) {
+        v92State.vpsStatus = st;
+        if (inp) inp.value = "";
+        v92RenderPanel();
+        if (typeof showSmartToast === "function") showSmartToast("✅ जेमिनी आवाज़ कुंजी सुरक्षित सेव हो गई — अब सुनकर परखें!");
+      } else {
+        if (typeof showSmartToast === "function") showSmartToast("⚠ " + ((st && st.error) || "सेव विफल"));
+      }
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("⚠ मुंबई वीपीएस से संपर्क नहीं हुआ");
     });
   };
 
@@ -1229,7 +1252,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 127</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 128</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -1260,7 +1283,7 @@
 
     html += '<div class="v92-card" style="border-color:#FFE047;">'
       + '<div class="v92-row"><strong>🎧 मुख्य जेमिनी एआई आवाज़ चुनें (पूरे ऐप के हर स्पीकर हेतु)</strong><span style="font-size:8.4px;color:#00FFAA;">● 100% जेमिनी</span></div>'
-      + '<span class="v92-sub">मधुर, स्वरा और फोन की आवाज़ हटा दी गई है। अब पूरे ऐप के हर स्पीकर बटन पर केवल आपकी चुनी हुई जेमिनी आवाज़ या 5वें सेक्शन की क्लोन आवाज़ बजेगी:</span>'
+      + '<span class="v92-sub">आपकी चुनी हुई जेमिनी आवाज़ पूरे ऐप के हर स्पीकर पर चलेगी; गूगल की मुफ़्त सीमा (429) आने पर अबाध बैकअप आवाज़ स्वतः संभाल लेगी ताकि कोई भी स्पीकर कभी बंद न हो:</span>'
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Kore" ? "on" : "") + '" onclick="v124PickTopVoice(\'Kore\',event)">👩 महिला 1 · कोर<span class="v92-sub">दमदार व स्पष्ट हिंदी</span></button>'
       + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Zephyr" ? "on" : "") + '" onclick="v124PickTopVoice(\'Zephyr\',event)">👩 महिला 2 · ज़ेफ़िर<span class="v92-sub">मधुर व ताज़ा आवाज़</span></button>'
@@ -1274,6 +1297,8 @@
       + '</div>'
       + '<div class="v92-row"><div><span>🎙️ लाइव अलर्ट पर मेरी रिकॉर्ड आवाज़ पहले बजे</span><span class="v92-sub">बाय/सेल/एंट्री/एग्ज़िट पर पहले आपकी क्लिप, फिर आंकड़े</span></div>'
       + '<button type="button" class="v89-tog ' + (c.useMyClipsOnAlert ? "on" : "") + '" onclick="v92ToggleFlag(\'useMyClipsOnAlert\',event)">' + (c.useMyClipsOnAlert ? "ON" : "OFF") + '</button></div>'
+      + '<div class="v92-row"><div><span>🛡️ अबाध बैकअप आवाज़ (सीमा 429 सुरक्षा)</span><span class="v92-sub">जेमिनी मुफ़्त सीमा भरने पर आवाज़ बंद न हो, स्वतः साफ़ हिंदी चले</span></div>'
+      + '<button type="button" class="v89-tog ' + (c.allowAutoBackup !== false ? "on" : "") + '" onclick="v92ToggleFlag(\'allowAutoBackup\',event)">' + (c.allowAutoBackup !== false ? "ON" : "OFF") + '</button></div>'
       + '</div>';
 
     html += '<div id="v124CloneBoxCard" class="v92-card" style="border-color:#00FFAA;">'
@@ -1366,6 +1391,15 @@
           return gh + '</div>';
         })()
       + '<span class="v92-sub">कैश मेमोरी: ' + (vs.cache_files || 0) + ' फाइलें · ' + (vs.cache_mb || 0) + ' एमबी / 30 एमबी · जेमिनी व्यस्त होने पर स्वतः ₹0 मुफ़्त हिंदी आवाज़ चलती है</span>'
+      + '</div>';
+
+    html += '<div class="v92-card" style="border-color:rgba(0,229,255,0.45);">'
+      + '<div class="v92-row"><strong>🔑 जेमिनी वॉइस एपीआई कुंजी (वीपीएस 0600 वॉल्ट)</strong><span style="font-size:8.4px;color:' + (vs.gemini_key_saved ? '#00FFAA' : '#FF7A90') + ';">' + (vs.gemini_key_saved ? ('✓ ' + v92Esc(vs.gemini_key_mask || 'सेव है')) : '✕ सेव नहीं') + '</span></div>'
+      + '<span class="v92-sub">आपकी कुंजी मुंबई वीपीएस में सुरक्षित सेव है; बदलने या नई डालने के लिए नीचे पेस्ट करके सेव दबाएँ:</span>'
+      + '<div style="display:flex;gap:5px;">'
+      + '  <input id="v128GemVoiceKeyInp" class="v92-inp" style="flex:1;" type="password" autocomplete="off" placeholder="' + (vs.gemini_key_saved ? 'सुरक्षित सेव (बदलने हेतु नई डालें)' : 'जेमिनी एपीआई कुंजी पेस्ट करें') + '"/>'
+      + '  <button type="button" class="v92-btn grn" style="flex-shrink:0;" onclick="v128SaveGeminiVoiceKey(event)">💾 सेव</button>'
+      + '</div>'
       + '</div>';
 
     var sc = body.scrollTop || 0;
