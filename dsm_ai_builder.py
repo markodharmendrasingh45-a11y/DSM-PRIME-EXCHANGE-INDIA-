@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v120)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v122)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -15,6 +15,7 @@ import time
 import base64
 import secrets
 import hashlib
+import struct
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -106,6 +107,193 @@ def _preset_for_model(model_or_preset):
     if "helium" in v or "hydrogen" in v or "flash" in v or "argon" in v:
         return "helium"
     return "auto"
+
+GEMINI_VOICES = [
+    {"id": "Kore",          "name_hi": "कोर",           "gender": "female", "style_hi": "मज़बूत व आत्मविश्वासी (लोकप्रिय)"},
+    {"id": "Puck",          "name_hi": "पक",            "gender": "male",   "style_hi": "उत्साही व जीवंत (लोकप्रिय)"},
+    {"id": "Zephyr",        "name_hi": "ज़ेफ़िर",        "gender": "female", "style_hi": "चमकीली व ताज़ा आवाज़"},
+    {"id": "Charon",        "name_hi": "कैरन",          "gender": "male",   "style_hi": "गंभीर व जानकार शैली"},
+    {"id": "Fenrir",        "name_hi": "फेनरिर",        "gender": "male",   "style_hi": "जोशीली व दमदार आवाज़"},
+    {"id": "Leda",          "name_hi": "लेडा",          "gender": "female", "style_hi": "युवा व मधुर आवाज़"},
+    {"id": "Orus",          "name_hi": "ओरस",           "gender": "male",   "style_hi": "दृढ़ व सधी हुई आवाज़"},
+    {"id": "Aoede",         "name_hi": "एओडी",          "gender": "female", "style_hi": "हल्की व सुरीली आवाज़"},
+    {"id": "Callirrhoe",    "name_hi": "कैलीरो",        "gender": "female", "style_hi": "सहज व शांत आवाज़"},
+    {"id": "Autonoe",       "name_hi": "ऑटोनोई",        "gender": "female", "style_hi": "उज्ज्वल व स्पष्ट आवाज़"},
+    {"id": "Enceladus",     "name_hi": "एंसेलेडस",      "gender": "male",   "style_hi": "कोमल व शांत स्वर"},
+    {"id": "Iapetus",       "name_hi": "आइपेटस",        "gender": "male",   "style_hi": "बिल्कुल साफ़ व स्पष्ट उच्चारण"},
+    {"id": "Umbriel",       "name_hi": "अम्ब्रियल",      "gender": "male",   "style_hi": "आरामदायक व सरल शैली"},
+    {"id": "Algieba",       "name_hi": "अल्जीबा",       "gender": "male",   "style_hi": "मखमली व चिकनी आवाज़"},
+    {"id": "Despina",       "name_hi": "डेस्पिना",       "gender": "female", "style_hi": "संतुलित व मधुर आवाज़"},
+    {"id": "Erinome",       "name_hi": "एरिनोम",        "gender": "female", "style_hi": "स्पष्ट व सीधी बोलचाल"},
+    {"id": "Algenib",       "name_hi": "अल्जेनिब",       "gender": "male",   "style_hi": "गहरी व भारी आवाज़"},
+    {"id": "Rasalgethi",    "name_hi": "रासलगेथी",      "gender": "male",   "style_hi": "जानकारीपूर्ण व शांत शैली"},
+    {"id": "Laomedeia",     "name_hi": "लाओमीडिया",     "gender": "female", "style_hi": "खिलखिलाती व उत्साही"},
+    {"id": "Achernar",      "name_hi": "अचेर्नार",       "gender": "female", "style_hi": "सौम्य व कोमल आवाज़"},
+    {"id": "Alnilam",       "name_hi": "अल्निलम",       "gender": "male",   "style_hi": "दृढ़ व सटीक स्वर"},
+    {"id": "Schedar",       "name_hi": "शेडार",         "gender": "male",   "style_hi": "संतुलित व सधी शैली"},
+    {"id": "Gacrux",        "name_hi": "गैक्रक्स",       "gender": "female", "style_hi": "परिपक्व व गंभीर आवाज़"},
+    {"id": "Pulcherrima",   "name_hi": "पल्चेरिमा",      "gender": "female", "style_hi": "ऊर्जावान व आगे बढ़कर बोलने वाली"},
+    {"id": "Achird",        "name_hi": "अचिर्ड",        "gender": "male",   "style_hi": "मित्रवत व आत्मीय आवाज़"},
+    {"id": "Zubenelgenubi", "name_hi": "ज़ुबेनेल्जेनुबी", "gender": "male",   "style_hi": "बोलचाल जैसी सहज आवाज़"},
+    {"id": "Vindemiatrix",  "name_hi": "विंडेमियाट्रिक्स", "gender": "female", "style_hi": "नम्र व शांत आवाज़"},
+    {"id": "Sadachbia",     "name_hi": "सदाकबिया",      "gender": "male",   "style_hi": "जीवंत व फुर्तीली आवाज़"},
+    {"id": "Sadaltager",    "name_hi": "सदलतागर",       "gender": "male",   "style_hi": "ज्ञानी व अनुभवी शैली"},
+    {"id": "Sulafat",       "name_hi": "सुलाफत",        "gender": "female", "style_hi": "गर्मजोशी भरी व मधुर आवाज़"},
+]
+GEMINI_VOICE_IDS = {v["id"] for v in GEMINI_VOICES}
+
+DSM_APP_DOM_MAP = """DSM PRIME EXCHANGE INDIA ऐप के मुख्य एचटीएमएल आईडी व सेक्शन मानचित्र (कोडिंग के लिए सटीक संदर्भ):
+- मुख्य चार्ट स्टेज व कैनवास: #stage, #stage.pane-focused, #lwChart, #drawCanvas, #tvBrandBadge
+- बाईं मुख्य पट्टी (Left Patti): #leftPatti, #pattiSlots, #pattiLogoImg, #pattiToggle
+- ऊपर का चार्ट एचयूडी व भाव: #chartHud, #hudSymName, #hudLivePx, #hudMetaRow, #hudSubRow, #hudIndRow
+- डीएसएम बैंक (DSM Bank — वॉलेट / बैंक ड्रॉअर व हैंडल): #dsmBankPullHandle, #dsmBankHandleTxt, #dsmBankDrawer, #dsmBankBackdrop, #dsmBankBody, #dsmReplayBankPullHandle, #dsmReplayBankDrawer, #dsmReplayBankBackdrop, #walletBtn, #walletPanel
+- बाईं पट्टी के प्रमुख बटन: #brokerBtn (डेल्टा), #v89NotifBtn (अलर्ट), #v92VoiceBtn (आवाज़), #v113AiBuilderBtn (एआई), #v98MasterMuteBtn (शांत), #tfBtn (10m), #drawBtn (लाइन), #freeDrawBtn (पेंसिल), #optChainBtn (ऑप्शन चेन), #multiChartBtn (1x1), #oiBtn (ओआई), #tqtToggleBtn (बाय/सेल), #dsmV15HubBtn (टैक्स14)
+- त्वरित बाय/सेल पट्टी व पोजीशन कार्ड: #topQuickTradeBar, #tqtBuyBtn, #tqtSellBtn, #pane1QuickBar, #posRoiVal, #autoStratBtn, #v68SpRoiVal, #pendingLimitDock
+- प्रमुख पैनल: #brokerPanel, #autoTradePanel, #optChainPanel, #calcPanel, #newsPanel, #v89NotifPanel, #v92VoicePanel, #v113AiBuilderPanel, #autoChartWin
+- नियम: किसी भी हिस्से को हटाने या छिपाने के लिए नई अलग मॉड्यूलर फाइल (जैसे 40_custom_feature.js) में CSS (display:none !important) + सुरक्षित DOM सुरक्षा लिखें और window.__dsmAiCleanups[path] में वह स्टाइल हटाने का साफ़ कोड ज़रूर दें ताकि 1-क्लिक वापसी में वह चीज़ तुरंत वापस आ सके!"""
+
+
+def _norm_gemini_voice(name):
+    raw = str(name or "Kore").strip()
+    if raw in GEMINI_VOICE_IDS:
+        return raw
+    low = raw.lower()
+    for vid in GEMINI_VOICE_IDS:
+        if vid.lower() == low:
+            return vid
+    return "Kore"
+
+
+def _pcm16_to_wav(pcm_bytes, sample_rate=24000, channels=1, bits_per_sample=16):
+    if pcm_bytes[:4] == b"RIFF" and len(pcm_bytes) > 44:
+        return pcm_bytes
+    byte_rate = sample_rate * channels * (bits_per_sample // 8)
+    block_align = channels * (bits_per_sample // 8)
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        b"data",
+        data_size,
+    )
+    return header + pcm_bytes
+
+
+def get_voices_catalog(load_secrets_fn):
+    sec = load_secrets_fn()
+    return {
+        "ok": True,
+        "selected_voice": _norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
+        "gemini_key_saved": bool(str(sec.get("gemini_api_key") or "").strip()),
+        "voices": list(GEMINI_VOICES),
+    }
+
+
+def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=18):
+    clean = str(text or "").strip()
+    if not clean:
+        return None, "empty"
+    if len(clean) > 480:
+        clean = clean[:480]
+    vname = _norm_gemini_voice(voice_name)
+    gk = str(api_key or "").strip()
+    if not gk:
+        return None, "no_gemini_key"
+
+    cpath = ""
+    if cache_dir:
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            ckey = hashlib.sha256(f"gemtts|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
+            cpath = os.path.join(cache_dir, f"g_{ckey}.wav")
+            if os.path.isfile(cpath) and os.path.getsize(cpath) > 1000:
+                with open(cpath, "rb") as f:
+                    return f.read(), f"gemini:{vname}:cache"
+        except Exception:
+            cpath = ""
+
+    tts_models = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+    last_reason = "tts_failed"
+    for mid in tts_models:
+        url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+        payload = {
+            "contents": [{"parts": [{"text": clean}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": vname,
+                        }
+                    }
+                },
+            },
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-goog-api-key": gk,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "DSM-Prime-AI-Builder/122",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            cands = data.get("candidates") or []
+            if not cands:
+                last_reason = f"{mid}:no_cands"
+                continue
+            parts = ((cands[0].get("content") or {}).get("parts") or [])
+            audio_b64 = ""
+            mime_t = "audio/L16;rate=24000"
+            for pt in parts:
+                inl = pt.get("inlineData") or pt.get("inline_data") or {}
+                if inl.get("data"):
+                    audio_b64 = str(inl.get("data"))
+                    mime_t = str(inl.get("mimeType") or inl.get("mime_type") or mime_t)
+                    break
+            if not audio_b64:
+                last_reason = f"{mid}:no_audio_part"
+                continue
+            raw_bytes = base64.b64decode(audio_b64)
+            sr = 24000
+            m_sr = re.search(r"rate=(\d+)", mime_t)
+            if m_sr:
+                try:
+                    sr = int(m_sr.group(1))
+                except Exception:
+                    sr = 24000
+            wav_bytes = _pcm16_to_wav(raw_bytes, sample_rate=sr) if ("wav" not in mime_t.lower() and raw_bytes[:4] != b"RIFF") else raw_bytes
+            if cpath and len(wav_bytes) > 1000:
+                try:
+                    with open(cpath, "wb") as f:
+                        f.write(wav_bytes)
+                except Exception:
+                    pass
+            return wav_bytes, f"gemini:{vname}:{mid}"
+        except urllib.error.HTTPError as he:
+            last_reason = f"{mid}:http_{he.code}"
+            if he.code in (404, 429, 500, 502, 503, 504):
+                continue
+            break
+        except Exception as e:
+            last_reason = f"{mid}:{str(e)[:45]}"
+            continue
+    return None, last_reason
 
 _TREE_CACHE = {"key": "", "ts": 0.0, "files": []}
 _MODELS_CACHE = {"ts": 0.0, "models": []}
@@ -394,7 +582,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/120",
+        "User-Agent": "DSM-Prime-AI-Builder/122",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -488,7 +676,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/120",
+        "User-Agent": "DSM-Prime-AI-Builder/122",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -558,7 +746,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/120",
+            "User-Agent": "DSM-Prime-AI-Builder/122",
         },
         method="POST",
     )
@@ -695,7 +883,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/120",
+                "User-Agent": "DSM-Prime-AI-Builder/122",
             },
             method="POST",
         )
@@ -820,6 +1008,8 @@ def get_status(base_dir, load_secrets_fn, load_master_cfg_fn):
         "default_preset": _preset_for_model(sec.get("gemini_preset") or sec.get("gemini_model") or "auto"),
         "reasoning_level": _norm_reasoning_level(sec.get("gemini_reasoning_level") or "high"),
         "model_locked": True,
+        "gemini_voice": _norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
+        "voices": list(GEMINI_VOICES),
         "probe_results": dict(_PROBE_CACHE["results"]),
         "working_models": list(_PROBE_CACHE["working"]),
         "best_working_model": _PROBE_CACHE["best"],
@@ -846,6 +1036,9 @@ def save_vault_config(payload, base_dir, load_secrets_fn, save_secrets_fn, load_
         sec["gemini_preset"] = _preset_for_model(gp)
     if gr:
         sec["gemini_reasoning_level"] = _norm_reasoning_level(gr)
+    gv = str(payload.get("gemini_voice") or "").strip()
+    if gv:
+        sec["gemini_voice"] = _norm_gemini_voice(gv)
     if payload.get("clear_gemini_key"):
         sec.pop("gemini_api_key", None)
     save_secrets_fn(sec)
@@ -945,15 +1138,16 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "आप DSM PRIME EXCHANGE INDIA वेब ऐप के वरिष्ठ मॉड्यूलर डेवलपर हैं।\n"
         "कठोर नियम:\n"
         "1. सभी विवरण व सारांश शुद्ध हिंदी देवनागरी लिपि में लिखें और अंक गणितीय रूप (1, 2, 3...) में दें।\n"
-        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई स्व-निर्भर फाइल (जैसे 39_custom_feature.js (नंबर 37 व 38 पहले से मौजूद हैं)) बनाएँ जो अपना स्टाइल व एचटीएमएल खुद जोड़े, 'window.__dsmModLoaded = window.__dsmModLoaded || {}; if (window.__dsmModLoaded[\"38_custom_feature.js\"]) return; window.__dsmModLoaded[\"38_custom_feature.js\"] = true;' लिखे, और 1-क्लिक तुरंत हटाने के लिए 'window.__dsmAiCleanups = window.__dsmAiCleanups || {}; window.__dsmAiCleanups[\"38_custom_feature.js\"] = function(){ /* बनाए गए सभी डोम, स्टाइल व टाइमर हटाएँ और window.__dsmModLoaded[\"38_custom_feature.js\"]=false करें */ };' अवश्य दर्ज करे। साथ ही स्थायी सेव के लिए index.html में केवल 1 <script defer src=\"./38_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
+        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई स्व-निर्भर फाइल (जैसे 40_custom_feature.js (नंबर 37, 38 व 39 पहले से मौजूद हैं)) बनाएँ जो अपना स्टाइल व एचटीएमएल खुद जोड़े, 'window.__dsmModLoaded = window.__dsmModLoaded || {}; if (window.__dsmModLoaded[\"40_custom_feature.js\"]) return; window.__dsmModLoaded[\"40_custom_feature.js\"] = true;' लिखे, और 1-क्लिक तुरंत हटाने के लिए 'window.__dsmAiCleanups = window.__dsmAiCleanups || {}; window.__dsmAiCleanups[\"40_custom_feature.js\"] = function(){ /* बनाए गए सभी डोम, स्टाइल व टाइमर हटाएँ और window.__dsmModLoaded[\"40_custom_feature.js\"]=false करें */ };' अवश्य दर्ज करे। साथ ही स्थायी सेव के लिए index.html में केवल 1 <script defer src=\"./40_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
         "3. मौजूदा बड़ी फाइल बदलते समय 'action':'edit' के साथ सटीक 'edits': [{'find':'...','replace':'...'}] दें; नई या छोटी फाइल (<400 पंक्तियाँ) के लिए 'action':'create' या 'replace_full' के साथ पूरा 'content' दें।\n"
-        "4. केवल शुद्ध JSON लौटाएँ इस सटीक ढाँचे में:\n"
+        "4. यदि उपयोगकर्ता कोई बदलाव माँगे (जैसे हटा दो, छिपाओ, जोड़ो, बनाओ, बदलो, ठीक करो, लॉक करो), तो हमेशा 'changes' में असली चलने वाला मॉड्यूलर कोड (जैसे 40_custom_feature.js) अवश्य बनाएँ और नीचे दिए DSM मानचित्र के सटीक आईडी उपयोग करें। केवल तभी 'changes': [] खाली रखें जब उपयोगकर्ता सिर्फ प्रश्न पूछे या जानकारी माँगे।\n"
+        "5. केवल शुद्ध JSON लौटाएँ इस सटीक ढाँचे में:\n"
         "{\n"
         "  \"summary_hi\": \"हिंदी में 2-3 पंक्तियों का सटीक सारांश\",\n"
         "  \"warnings_hi\": [\"कोई चेतावनी हो तो लिखें, वरना खाली सूची\"],\n"
         "  \"changes\": [\n"
         "    {\n"
-        "      \"path\": \"38_my_feature.js\",\n"
+        "      \"path\": \"40_my_feature.js\",\n"
         "      \"action\": \"create\" | \"edit\" | \"replace_full\",\n"
         "      \"description_hi\": \"इस फाइल में क्या किया गया\",\n"
         "      \"content\": \"पूरा कोड (create या replace_full के लिए)\",\n"
@@ -963,11 +1157,30 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "}"
     )
 
+    kw_snippets = []
+    full_idx_txt = context_blobs.get("_full_index_html") or ""
+    if full_idx_txt:
+        raw_words = [w.lower() for w in re.findall(r"[A-Za-z0-9_]{3,}", prompt)]
+        hi_map = {"बैंक": "bank", "चार्ट": "stage", "बॉर्डर": "border", "पट्टी": "patti", "वॉलेट": "wallet", "बाय": "buy", "सेल": "sell", "अलर्ट": "notif", "आवाज़": "voice", "ऑप्शन": "opt", "न्यूज़": "news", "कैलकुलेटर": "calc"}
+        for hw, ew in hi_map.items():
+            if hw in prompt and ew not in raw_words:
+                raw_words.append(ew)
+        if raw_words:
+            for ln in full_idx_txt.splitlines():
+                ll = ln.lower()
+                if any(rw in ll for rw in raw_words[:5]) and ("id=" in ll or "class=" in ll or "onclick=" in ll):
+                    kw_snippets.append(ln.strip()[:180])
+                    if len(kw_snippets) >= 18:
+                        break
+
     user_parts = [
         f"उपयोगकर्ता का आदेश:\n{prompt}\n",
         f"चुना गया मोड: {'नई अलग मॉड्यूलर फाइल बनाएँ (सुरक्षित)' if mode == 'new_module' else 'चुनी गई मौजूदा फाइल में सटीक बदलाव'}",
+        DSM_APP_DOM_MAP,
+        ("इंडेक्स फाइल से मिले सटीक संबंधित तत्व:\n" + "\n".join(kw_snippets)) if kw_snippets else "",
         "गिटहब रिपॉज़िटरी में मौजूद फाइलें:\n" + ", ".join(tree_names[:80]),
     ]
+    user_parts = [p for p in user_parts if p]
     for k, v in context_blobs.items():
         if k.startswith("_"):
             continue
@@ -995,8 +1208,8 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
                 break
             except Exception as ce:
                 last_err = ce
-                ce_s = str(ce)
-                if "429" in ce_s or "404" in ce_s or "सीमा 0" in ce_s:
+                ce_s = str(ce).lower()
+                if any(k in ce_s for k in ("429", "404", "503", "502", "504", "500", "सीमा 0", "high demand", "overloaded", "unavailable", "timed out", "timeout")):
                     continue
                 raise
         if raw_ai is None:

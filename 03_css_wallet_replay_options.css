@@ -710,7 +710,7 @@
       box-sizing: border-box;
     }
     #stage.multi-active.pane-focused {
-      border: 2.5px solid #00FFAA !important;
+      border: 1px solid #1E293B !important;
       box-shadow: inset 0 0 14px rgba(0, 255, 170, 0.25), 0 0 10px rgba(0, 255, 170, 0.35);
     }
 
@@ -765,7 +765,7 @@
       flex-direction: column;
     }
     .mc-pane.pane-focused {
-      border: 2.5px solid #00FFAA !important;
+      border: 1px solid #1E293B !important;
       box-shadow: inset 0 0 14px rgba(0, 255, 170, 0.25), 0 0 10px rgba(0, 255, 170, 0.35);
       z-index: 18;
     }

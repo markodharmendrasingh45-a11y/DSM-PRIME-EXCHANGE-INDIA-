@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v120 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
+/* DSM PRIME EXCHANGE INDIA v122 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
 /* Exact Gemini Mobile App UI Replica inside DSM PRIME:
    - Exact Top Bar: [☰] [Model+Reasoning Pill ▾] ... [✏️ New Chat] [⏪ 1-Click Undo] [✕]
    - Exact Floating Dark Mode+Reasoning Popover (ONLY the 4 clean options + कम/सामान्य/ज़्यादा — zero 18-item clutter!)
@@ -92,7 +92,44 @@
     confirmServerEdit: false,
     testMsg: "",
     probeMsg: "",
-    speakingKey: ""
+    speakingKey: "",
+    voiceFilter: "all",
+    previewingVoice: "",
+    selectedGeminiVoice: (typeof window.v92GetVoiceConfig === "function" ? window.v92GetVoiceConfig().geminiVoice : "Kore"),
+    useGeminiVoiceAppWide: (typeof window.v92GetVoiceConfig === "function" ? (window.v92GetVoiceConfig().engine === "gemini") : true),
+    autoPrewarmVoice: true,
+    voicesCatalog: [
+      { id: "Kore", name_hi: "कोर", gender: "female", style_hi: "मज़बूत व आत्मविश्वासी (लोकप्रिय)" },
+      { id: "Puck", name_hi: "पक", gender: "male", style_hi: "उत्साही व जीवंत (लोकप्रिय)" },
+      { id: "Zephyr", name_hi: "ज़ेफ़िर", gender: "female", style_hi: "चमकीली व ताज़ा आवाज़" },
+      { id: "Charon", name_hi: "कैरन", gender: "male", style_hi: "गंभीर व जानकार शैली" },
+      { id: "Fenrir", name_hi: "फेनरिर", gender: "male", style_hi: "जोशीली व दमदार आवाज़" },
+      { id: "Leda", name_hi: "लेडा", gender: "female", style_hi: "युवा व मधुर आवाज़" },
+      { id: "Orus", name_hi: "ओरस", gender: "male", style_hi: "दृढ़ व सधी हुई आवाज़" },
+      { id: "Aoede", name_hi: "एओडी", gender: "female", style_hi: "हल्की व सुरीली आवाज़" },
+      { id: "Callirrhoe", name_hi: "कैलीरो", gender: "female", style_hi: "सहज व शांत आवाज़" },
+      { id: "Autonoe", name_hi: "ऑटोनोई", gender: "female", style_hi: "उज्ज्वल व स्पष्ट आवाज़" },
+      { id: "Enceladus", name_hi: "एंसेलेडस", gender: "male", style_hi: "कोमल व शांत स्वर" },
+      { id: "Iapetus", name_hi: "आइपेटस", gender: "male", style_hi: "बिल्कुल साफ़ व स्पष्ट उच्चारण" },
+      { id: "Umbriel", name_hi: "अम्ब्रियल", gender: "male", style_hi: "आरामदायक व सरल शैली" },
+      { id: "Algieba", name_hi: "अल्जीबा", gender: "male", style_hi: "मखमली व चिकनी आवाज़" },
+      { id: "Despina", name_hi: "डेस्पिना", gender: "female", style_hi: "संतुलित व मधुर आवाज़" },
+      { id: "Erinome", name_hi: "एरिनोम", gender: "female", style_hi: "स्पष्ट व सीधी बोलचाल" },
+      { id: "Algenib", name_hi: "अल्जेनिब", gender: "male", style_hi: "गहरी व भारी आवाज़" },
+      { id: "Rasalgethi", name_hi: "रासलगेथी", gender: "male", style_hi: "जानकारीपूर्ण व शांत शैली" },
+      { id: "Laomedeia", name_hi: "लाओमीडिया", gender: "female", style_hi: "खिलखिलाती व उत्साही" },
+      { id: "Achernar", name_hi: "अचेर्नार", gender: "female", style_hi: "सौम्य व कोमल आवाज़" },
+      { id: "Alnilam", name_hi: "अल्निलम", gender: "male", style_hi: "दृढ़ व सटीक स्वर" },
+      { id: "Schedar", name_hi: "शेडार", gender: "male", style_hi: "संतुलित व सधी शैली" },
+      { id: "Gacrux", name_hi: "गैक्रक्स", gender: "female", style_hi: "परिपक्व व गंभीर आवाज़" },
+      { id: "Pulcherrima", name_hi: "पल्चेरिमा", gender: "female", style_hi: "ऊर्जावान व आगे बढ़कर बोलने वाली" },
+      { id: "Achird", name_hi: "अचिर्ड", gender: "male", style_hi: "मित्रवत व आत्मीय आवाज़" },
+      { id: "Zubenelgenubi", name_hi: "ज़ुबेनेल्जेनुबी", gender: "male", style_hi: "बोलचाल जैसी सहज आवाज़" },
+      { id: "Vindemiatrix", name_hi: "विंडेमियाट्रिक्स", gender: "female", style_hi: "नम्र व शांत आवाज़" },
+      { id: "Sadachbia", name_hi: "सदाकबिया", gender: "male", style_hi: "जीवंत व फुर्तीली आवाज़" },
+      { id: "Sadaltager", name_hi: "सदलतागर", gender: "male", style_hi: "ज्ञानी व अनुभवी शैली" },
+      { id: "Sulafat", name_hi: "सुलाफत", gender: "female", style_hi: "गर्मजोशी भरी व मधुर आवाज़" }
+    ]
   };
 
   function esc(s) {
@@ -654,6 +691,13 @@
         else if (j.default_preset) v113State.selectedPreset = j.default_preset;
         if (locL.reasoning) v113State.reasoningLevel = locL.reasoning;
         else if (j.reasoning_level) v113State.reasoningLevel = j.reasoning_level;
+        if (Array.isArray(j.voices) && j.voices.length) v113State.voicesCatalog = j.voices;
+        if (j.gemini_voice) v113State.selectedGeminiVoice = j.gemini_voice;
+        if (typeof window.v92GetVoiceConfig === "function") {
+          var _vc = window.v92GetVoiceConfig();
+          v113State.useGeminiVoiceAppWide = (_vc.engine === "gemini");
+          if (_vc.geminiVoice) v113State.selectedGeminiVoice = _vc.geminiVoice;
+        }
         if ((!j.gemini_key_saved || !j.github_token_saved) && v113State.view === "chat" && !v113State.messages.length) {
           v113State.view = "vault";
         }
@@ -759,11 +803,12 @@
     var bothOk = !!(st.gemini_key_saved && st.github_token_saved);
     return '<div class="v118-drw-bg' + (v113State.drawerOpen ? ' open' : '') + '" onclick="v118CloseMenus(event)">' +
       '<div class="v118-drw" onclick="event.stopPropagation()">' +
-        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 120</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
+        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 122</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'chat' ? ' active' : '') + '" onclick="v118SetView(\'chat\',event)">💬 एआई चैट</button>' +
         '<button type="button" class="v118-drw-btn" onclick="v118NewChat(event)">✏️ नई चैट शुरू करें</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'files' ? ' active' : '') + '" onclick="v118SetView(\'files\',event)">📂 गिटहब फाइलें</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'backups' ? ' active' : '') + '" onclick="v118SetView(\'backups\',event)">⏪ बैकअप व 1-क्लिक वापसी</button>' +
+        '<button type="button" class="v118-drw-btn' + (v113State.view === 'voices' ? ' active' : '') + '" onclick="v118SetView(\'voices\',event)">🔊 जेमिनी आवाज़ें (30)</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'vault' ? ' active' : '') + '" onclick="v118SetView(\'vault\',event)">🔑 कुंजी वॉल्ट ' + (bothOk ? '<span style="margin-left:auto;color:#00FFAA;font-size:10px;">●</span>' : '<span style="margin-left:auto;color:#FF7A90;font-size:10px;">●</span>') + '</button>' +
         '<div style="margin-top:auto;font-size:10.5px;color:#747775;padding:8px 6px;border-top:1px solid #22252D;">0 सेकंड अंदर-ही-अंदर लाइव बदलाव · 4-स्तरीय सुरक्षा जाँच · 1-क्लिक वापसी</div>' +
       '</div>' +
@@ -923,6 +968,43 @@
     var st = v113State.status || {};
     var backBtn = '<button type="button" class="v118-btn" style="align-self:flex-start;height:32px;" onclick="v118SetView(\'chat\',event)">← चैट पर लौटें</button>';
 
+    if (v113State.view === "voices") {
+      var listV = (v113State.voicesCatalog || []).filter(function(v) {
+        if (v113State.voiceFilter === "male") return v.gender === "male";
+        if (v113State.voiceFilter === "female") return v.gender === "female";
+        return true;
+      });
+      var vCards = listV.map(function(v) {
+        var isSel = (v113State.selectedGeminiVoice === v.id);
+        var isPrev = (v113State.previewingVoice === v.id);
+        var gTag = v.gender === "male" ? "पुरुष" : "महिला";
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:' + (isSel ? 'rgba(0,255,170,0.10)' : '#0B0E14') + ';border:1px solid ' + (isSel ? '#00FFAA' : '#232732') + ';border-radius:12px;padding:9px 10px;">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<div style="font-size:12.5px;font-weight:800;color:' + (isSel ? '#00FFAA' : '#F8FAFC') + ';">' + esc(v.name_hi) + ' <span style="font-size:9.5px;font-weight:700;color:#A8C7FA;">(' + gTag + ')</span></div>' +
+            '<div style="font-size:10.5px;color:#9CA3AF;margin-top:2px;">' + esc(v.style_hi) + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:5px;flex-shrink:0;">' +
+            '<button type="button" class="v118-btn" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122PreviewVoice('' + esc(v.id) + '',event)">' + (isPrev ? '⏳' : '▶ सुनें') + '</button>' +
+            '<button type="button" class="v118-btn ' + (isSel ? 'green' : 'gold') + '" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122SelectVoice('' + esc(v.id) + '',event)">' + (isSel ? '✓ चालू' : 'चुनें') + '</button>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+
+      return '<div class="v118-sub">' + backBtn +
+        '<div class="v118-card ok">' +
+          '<div class="v118-lbl"><span>✨ असली जेमिनी एआई आवाज़ें (सभी 30 आवाज़ें)</span><span class="v118-pill-ok">' + (v113State.useGeminiVoiceAppWide ? '● पूरे ऐप पर चालू' : '● केवल पूर्वावलोकन') + '</span></div>' +
+          '<div style="font-size:11px;color:#CBD5E1;line-height:1.45;margin-bottom:8px;">यहाँ से जो भी जेमिनी आवाज़ चुनेंगे, वह इस एआई बिल्डर के साथ-साथ आपके पूरे ऐप के हर सेक्शन (चार्ट, न्यूज़, अलर्ट, नियम, वॉलेट, ब्रोकर) के हर स्पीकर बटन पर तुरंत लागू हो जाएगी।</div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-bottom:8px;">' +
+            '<button type="button" class="v118-btn ' + (v113State.voiceFilter === 'all' ? 'cyan' : '') + '" style="height:30px;font-size:10.8px;" onclick="v122SetVoiceFilter(\'all\',event)">सभी 30</button>' +
+            '<button type="button" class="v118-btn ' + (v113State.voiceFilter === 'male' ? 'cyan' : '') + '" style="height:30px;font-size:10.8px;" onclick="v122SetVoiceFilter(\'male\',event)">पुरुष (16)</button>' +
+            '<button type="button" class="v118-btn ' + (v113State.voiceFilter === 'female' ? 'cyan' : '') + '" style="height:30px;font-size:10.8px;" onclick="v122SetVoiceFilter(\'female\',event)">महिला (14)</button>' +
+          '</div>' +
+          '<button type="button" class="v118-btn ' + (v113State.useGeminiVoiceAppWide ? 'green' : 'gold') + '" style="width:100%;height:34px;font-size:11px;" onclick="v122ToggleAppWideGeminiVoice(event)">' + (v113State.useGeminiVoiceAppWide ? '✅ पूरे ऐप के हर स्पीकर पर जेमिनी आवाज़ चालू है' : '🔊 पूरे ऐप के हर स्पीकर पर जेमिनी आवाज़ चालू करें') + '</button>' +
+        '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:6px;">' + vCards + '</div>' +
+      '</div>';
+    }
+
     if (v113State.view === "vault") {
       var bothReady = !!(st.gemini_key_saved && st.github_token_saved);
       var pr = st.probe_results || {};
@@ -1012,11 +1094,14 @@
           '<button type="button" class="v118-pill-sel" onclick="v118ToggleModelMenu(event)">' +
             '<span>' + esc(pObj.shortHi) + '</span>' +
             '<span class="v118-pill-sub">' + esc(rTit) + '</span>' +
-            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">120</span>' +
+            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">122</span>' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>' +
           '</button>' +
         '</div>' +
         '<div class="v118-top-r">' +
+          '<button type="button" class="v118-ico-btn" style="color:#FFE047;" onclick="v118SetView(\'voices\',event)" title="जेमिनी की 30 आवाज़ें चुनें">' +
+            '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>' +
+          '</button>' +
           '<button type="button" class="v118-ico-btn" onclick="v118NewChat(event)" title="नई चैट">' +
             '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>' +
           '</button>' +
@@ -1329,6 +1414,11 @@
         msg.modelUsed = j.model || msg.modelUsed;
         msg.reasoningLabel = getReasoningTitle(j.reasoning_level || v113State.reasoningLevel);
         v113State.activeDraftMsgId = aiId;
+        if (v113State.autoPrewarmVoice && typeof window.v92PrewarmText === "function") {
+          setTimeout(function() {
+            try { window.v92PrewarmText(v116CleanTextForSpeech(buildMsgSpeechText(msg))); } catch (e) {}
+          }, 80);
+        }
       } else {
         msg.error = (j && j.error) || "जेमिनी से उत्तर नहीं मिला";
       }
@@ -1569,6 +1659,54 @@
   window.v116SpeakSnapshot = function(idx, ev) {
     var snaps = (v113State.status && v113State.status.snapshots) ? v113State.status.snapshots : [];
     if (snaps[idx]) v116SpeakTextNow("snap_" + idx, (snaps[idx].summary || "") + " " + (snaps[idx].created_at || ""));
+  };
+
+  window.v122SetVoiceFilter = function(f, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v113State.voiceFilter = f || "all";
+    render();
+  };
+
+  window.v122PreviewVoice = function(vid, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v113State.previewingVoice = vid;
+    render();
+    if (typeof window.v92PreviewGeminiVoice === "function") {
+      window.v92PreviewGeminiVoice(vid).then(function(ok) {
+        v113State.previewingVoice = "";
+        if (!ok) toast("⚠ आवाज़ लोड नहीं हो सकी — इंटरनेट व कुंजी वॉल्ट जाँचें");
+        render();
+      });
+    } else {
+      v113State.previewingVoice = "";
+      render();
+    }
+  };
+
+  window.v122SelectVoice = function(vid, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v113State.selectedGeminiVoice = vid;
+    v113State.useGeminiVoiceAppWide = true;
+    if (typeof window.v92SetGeminiVoice === "function") window.v92SetGeminiVoice(vid, true);
+    vpsCall("/api/ai-builder/config", "POST", { gemini_voice: vid }).catch(function() {});
+    toast("🔊 पूरे ऐप के हर स्पीकर पर नई जेमिनी आवाज़ लागू हो गई");
+    render();
+    if (typeof window.v92PreviewGeminiVoice === "function") {
+      window.v92PreviewGeminiVoice(vid, "नमस्ते धर्मेंद्र जी, अब यह आवाज़ आपके पूरे ऐप पर सेट हो गई है।");
+    }
+  };
+
+  window.v122ToggleAppWideGeminiVoice = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v113State.useGeminiVoiceAppWide = !v113State.useGeminiVoiceAppWide;
+    if (v113State.useGeminiVoiceAppWide) {
+      if (typeof window.v92SetGeminiVoice === "function") window.v92SetGeminiVoice(v113State.selectedGeminiVoice || "Kore", true);
+      toast("✅ पूरे ऐप के हर स्पीकर पर जेमिनी आवाज़ चालू");
+    } else {
+      if (typeof window.v92SetEngine === "function") window.v92SetEngine("ai_male");
+      toast("प्रीमियम एआई पुरुष (मधुर) आवाज़ चालू");
+    }
+    render();
   };
 
   bootLoadLiveOverrides();

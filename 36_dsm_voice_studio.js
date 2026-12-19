@@ -44,6 +44,7 @@
     speakSessionId: 0,
     cfg: {
       engine: "ai_male",
+      geminiVoice: "Kore",
       useMyClipsOnAlert: true,
       preset: "boss",
       bassDb: 6,
@@ -262,13 +263,14 @@
     }
   }
 
-  function v92FetchTtsChunk(segText) {
+  function v92FetchTtsChunk(segText, overrideEng, overrideGemVoice) {
     var c = v92State.cfg;
-    var eng = c.engine || "ai_male";
+    var eng = overrideEng || c.engine || "ai_male";
     if (eng === "local") return Promise.resolve(null);
+    var gVoice = overrideGemVoice || c.geminiVoice || "Kore";
     var ratePct = Math.round((Number(c.speed || 1.0) - 1.0) * 100);
     var pitchHz = Math.round((Number(c.pitch || 1.0) - 1.0) * 60);
-    var cKey = eng + "|" + ratePct + "|" + pitchHz + "|" + segText;
+    var cKey = eng + "|" + (eng === "gemini" ? gVoice : "") + "|" + ratePct + "|" + pitchHz + "|" + segText;
     if (v92State.memAudioCache[cKey]) {
       return Promise.resolve(v92State.memAudioCache[cKey]);
     }
@@ -280,7 +282,7 @@
       method: "POST",
       headers: hdrs,
       cache: "no-store",
-      body: JSON.stringify({ text: segText, engine: eng, rate_pct: ratePct, pitch_hz: pitchHz })
+      body: JSON.stringify({ text: segText, engine: eng, voice_name: gVoice, rate_pct: ratePct, pitch_hz: pitchHz })
     }).then(function(resp) {
       var ct = (resp.headers.get("Content-Type") || "").toLowerCase();
       if (!resp.ok || ct.indexOf("audio/") === -1) return null;
@@ -332,13 +334,44 @@
     };
   };
 
+  window.v92GetVoiceConfig = function() {
+    return { engine: v92State.cfg.engine || "ai_male", geminiVoice: v92State.cfg.geminiVoice || "Kore" };
+  };
+
+  window.v92SetGeminiVoice = function(voiceName, activateNow) {
+    v92State.cfg.geminiVoice = String(voiceName || "Kore").trim();
+    if (activateNow !== false) v92State.cfg.engine = "gemini";
+    v92SaveCfg();
+    try { if (v92State.open) v92RenderPanel(); } catch (e) {}
+  };
+
+  window.v92PrewarmText = function(cleanText) {
+    try {
+      var eng = v92State.cfg.engine || "ai_male";
+      if (eng === "local") return;
+      var chunks = v92ChunkHindi(String(cleanText || ""), eng === "gemini" ? 135 : 220);
+      if (chunks.length) v92FetchTtsChunk(chunks[0]);
+    } catch (e) {}
+  };
+
+  window.v92PreviewGeminiVoice = function(voiceName, sampleTxt) {
+    window.v92StopAudio();
+    var sid = v92State.speakSessionId;
+    var txt = sampleTxt || "नमस्ते धर्मेंद्र जी, यह आपकी चुनी हुई जेमिनी आवाज़ है। अब आपके पूरे ऐप के हर स्पीकर पर यही आवाज़ सुनाई देगी।";
+    return v92FetchTtsChunk(txt, "gemini", voiceName).then(function(buf) {
+      if (sid !== v92State.speakSessionId) return false;
+      if (!buf) return false;
+      return v92PlayArrayBufferStudioFX(buf, sid, false);
+    });
+  };
+
   window.v92SpeakWithStudio = function(cleanText, btnEl, onDone, onFallbackLocal) {
     var eng = v92State.cfg.engine || "ai_male";
     if (eng === "local") {
       if (typeof onFallbackLocal === "function") onFallbackLocal();
       return;
     }
-    var chunks = v92ChunkHindi(cleanText, 220);
+    var chunks = v92ChunkHindi(cleanText, eng === "gemini" ? 135 : 220);
     if (!chunks.length) {
       if (typeof onDone === "function") onDone();
       return;
@@ -742,7 +775,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 113</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 122</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -773,6 +806,7 @@
       + '  <button type="button" class="v92-eng ' + (c.engine === "ai_female" ? "on" : "") + '" onclick="v92SetEngine(\'ai_female\',event)">👩 प्रीमियम एआई महिला<span class="v92-sub">स्वरा · 100% मुफ़्त</span></button>'
       + '  <button type="button" class="v92-eng ' + (c.engine === "clone" ? "on" : "") + '" onclick="v92SetEngine(\'clone\',event)">🎙️ इलेवनलैब्स / क्लोन<span class="v92-sub">' + clReadyTxt + '</span></button>'
       + '  <button type="button" class="v92-eng ' + (c.engine === "local" ? "on" : "") + '" onclick="v92SetEngine(\'local\',event)">📱 फोन स्थानीय आवाज़<span class="v92-sub">बिना इंटरनेट बैकअप</span></button>'
+      + '  <button type="button" class="v92-eng ' + (c.engine === "gemini" ? "on" : "") + '" style="grid-column:1 / -1;border-color:rgba(255,224,71,0.55);" onclick="v92SetEngine(\'gemini\',event)">✨ असली जेमिनी एआई आवाज़ (30 आवाज़ें)<span class="v92-sub">चुनी हुई आवाज़: ' + v92Esc(c.geminiVoice || "Kore") + ' · पूरे ऐप के हर स्पीकर पर लागू</span></button>'
       + '</div>'
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-btn grn" onclick="v92TestVoiceNow(event)">🔊 सुनकर परखें</button>'

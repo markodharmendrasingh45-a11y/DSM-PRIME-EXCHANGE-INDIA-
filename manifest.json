@@ -1,10 +1,10 @@
 {
   "name": "DSM PRIME EXCHANGE INDIA",
   "short_name": "DSM PRIME EXCHANGE INDIA",
-  "description": "DSM PRIME EXCHANGE INDIA — डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 120 (शुद्ध काला-सुनहरा मास्केबल आइकन, ऑटो-DPI फुल-ब्लीड बैनर, सटीक ट्रेड अवधि व 1-टैप क्लोन हटाना)",
+  "description": "DSM PRIME EXCHANGE INDIA — डेल्टा एक्सचेंज इंडिया लाइव चार्ट, DSMAUTOSP संस्करण 122 (असली जेमिनी 30 आवाज़ें · स्मार्ट एआई बिल्डर · स्थायी लेआउट लॉक · शून्य हरी बॉर्डर)",
   "start_url": "./",
   "scope": "./",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "any",
   "background_color": "#000000",
   "theme_color": "#000000",
@@ -30,7 +30,6 @@
     }
   ],
   "display_override": [
-    "fullscreen",
     "standalone",
     "minimal-ui"
   ]

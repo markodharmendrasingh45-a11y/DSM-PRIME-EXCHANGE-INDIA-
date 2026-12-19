@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 120
+DSM_VPS_VERSION = 122
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2029,7 +2029,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v120 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v122 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -5196,7 +5196,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/120", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/122", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5548,12 +5548,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v120",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v122",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 120),
+                "app_version": ver.get("version", 122),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5623,7 +5623,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v120",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v122",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5743,6 +5743,14 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "mods": []})
                 return
             self.send_json(ab.get_live_bundle(BASE_DIR))
+            return
+
+        if parsed.path == "/api/ai-builder/voices":
+            ab = _dsm_get_ai_builder_mod()
+            if not ab:
+                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
+                return
+            self.send_json(ab.get_voices_catalog(load_secrets))
             return
 
         if parsed.path == "/api/ai-builder/files":
@@ -6172,9 +6180,31 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/voice/tts":
             try:
+                req_eng = str(payload.get("engine", "ai_male") or "ai_male").strip().lower()
+                req_txt = payload.get("text", "")
+                if req_eng == "gemini":
+                    ab = _dsm_get_ai_builder_mod()
+                    sec_v = load_secrets()
+                    gk_v = str(sec_v.get("gemini_api_key") or "").strip()
+                    v_nm = str(payload.get("voice_name") or sec_v.get("gemini_voice") or "Kore").strip()
+                    if ab and gk_v:
+                        wav_bytes, used_g = ab.gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR)
+                        if wav_bytes:
+                            self.send_response(200)
+                            self.send_header("Content-Type", "audio/wav")
+                            self.send_header("X-DSM-Voice-Mode", used_g)
+                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
+                            self.send_header("Cache-Control", "no-store")
+                            self.send_header("Content-Length", str(len(wav_bytes)))
+                            self.end_headers()
+                            self.wfile.write(wav_bytes)
+                            return
+                    req_eng = "ai_male"
+
                 mp3_bytes, used_mode = _dsm_tts_generate_mp3(
-                    text=payload.get("text", ""),
-                    engine=payload.get("engine", "ai_male"),
+                    text=req_txt,
+                    engine=req_eng,
                     rate_pct=payload.get("rate_pct", 0),
                     pitch_hz=payload.get("pitch_hz", 0),
                 )
@@ -6303,7 +6333,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v120 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v122 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
