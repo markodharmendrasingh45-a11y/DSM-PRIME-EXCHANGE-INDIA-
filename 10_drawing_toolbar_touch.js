@@ -1208,9 +1208,15 @@
             }
           }
         } else {
-          markXhStopped();
-          updateLoXhHoverVisual();
-          if (typeof updateMouseCursorVisual === 'function') updateMouseCursorVisual();
+          /* v134: Turn off crosshair on BOTH split panes immediately when finger lifts (unless Limit Ticket or Replay Cut is active)! */
+          var keepXhOpen = !!(loState.open || (replayState && replayState.active && replayState.phase === 'cut'));
+          if (!keepXhOpen) {
+            stopInspectMode();
+          } else {
+            markXhStopped();
+            updateLoXhHoverVisual();
+            if (typeof updateMouseCursorVisual === 'function') updateMouseCursorVisual();
+          }
         }
         return;
       }

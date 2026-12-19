@@ -225,6 +225,9 @@
           var h = p.chartBox.clientHeight;
           if (w > 20 && h > 20) {
             p.chart.applyOptions({ width: w, height: h, rightPriceScale: { visible: true } });
+            if (typeof syncNativeSt100All === 'function' && p.st100Series && p.candles && p.candles.length >= 2) {
+              try { syncNativeSt100All(p.candles, p.sym, p.st100HaloSeries, p.st100Series, false); } catch (eSt) {}
+            }
             runInExtraPane(p, function() {
               updateLiveOverlay();
               renderDrawings();
@@ -528,7 +531,9 @@
       var tfObj = TF_MAP[p.tf] || TF_MAP['5m'];
       var end = Math.floor(Date.now() / 1000);
       var baseSec = (TF_MAP[tfObj.deltaRes] ? TF_MAP[tfObj.deltaRes].sec : tfObj.sec);
-      var start = end - baseSec * 140;
+      var multTf = Math.max(1, Math.round((tfObj.sec || baseSec) / Math.max(1, baseSec)));
+      var needBase = Math.min(800, 180 * multTf);
+      var start = end - baseSec * needBase;
 
       /* Subscribe Delta WebSocket to BOTH v2/ticker (exact live Mark/Bid/Ask/IV) AND all_trades for this Option! */
       if (p.isOpt && ws && ws.readyState === 1) {
@@ -562,8 +567,9 @@
               return { time: Number(x.time), open: Number(x.open), high: Number(x.high), low: Number(x.low), close: Number(x.close), volume: Number(x.volume || 0) };
             }).filter(function(c) { return c.time && isFinite(c.open) && isFinite(c.close); });
             parsed.sort(function(a, b) { return a.time - b.time; });
-            if (parsed.length >= 4) {
-              applyExtraPaneData(p, parsed);
+            var aggBars = (typeof aggregateCandles === 'function') ? aggregateCandles(parsed, tfObj) : parsed;
+            if (aggBars && aggBars.length >= 4) {
+              applyExtraPaneData(p, aggBars);
               return;
             }
           }
@@ -581,7 +587,8 @@
               var bArr = a2.map(function(k) {
                 return { time: Math.floor(Number(k[0]) / 1000), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]) };
               });
-              applyExtraPaneData(p, bArr);
+              var bAgg = (typeof aggregateCandles === 'function') ? aggregateCandles(bArr, tfObj) : bArr;
+              applyExtraPaneData(p, (bAgg && bAgg.length >= 4) ? bAgg : bArr);
               return;
             }
           }
@@ -1013,6 +1020,12 @@
     }
 
     function clearSyncedCrosshairsExcept(sourceUid) {
+      /* v134: Cancel any queued rAF sync immediately so the opposite pane NEVER pops back on 16ms later! */
+      if (v60SyncRaf) {
+        try { cancelAnimationFrame(v60SyncRaf); } catch (e) {}
+        v60SyncRaf = 0;
+      }
+      v60PendingSync = null;
       if (typeof window.v60SyncAutoChartCrosshair === 'function') window.v60SyncAutoChartCrosshair(null);
       if (isSyncingXh) return;
       isSyncingXh = true;
@@ -1022,6 +1035,8 @@
           inspectState.candleIdx = -1;
           xh.visible = false;
           xh.mode = 'draw';
+          xh.snapCandleTime = null;
+          xh.snapPrice = null;
           if (elCib) elCib.classList.remove('open');
           if (elXhPlusBtn) elXhPlusBtn.classList.remove('open', 'moving');
           if (elXhPrice) elXhPrice.style.display = 'none';
@@ -1033,13 +1048,18 @@
         for (var i = 0; i < extraPanes.length; i++) {
           var ep = extraPanes[i];
           if (ep.uid === sourceUid) continue;
-          if (ep.inspectState.active || ep.xh.visible) {
+          if (ep.inspectState.active || ep.xh.visible || (ep.elXhPx && ep.elXhPx.style.display !== 'none')) {
             runInExtraPane(ep, function() {
               inspectState.active = false;
               inspectState.candleIdx = -1;
               xh.visible = false;
               xh.mode = 'draw';
-              elCib.classList.remove('open');
+              xh.snapCandleTime = null;
+              xh.snapPrice = null;
+              if (elCib) elCib.classList.remove('open');
+              if (elXhPlusBtn) elXhPlusBtn.classList.remove('open', 'moving');
+              if (elXhPrice) elXhPrice.style.display = 'none';
+              if (elXhTime) elXhTime.style.display = 'none';
               setChartInteractive(true);
               renderDrawings();
             });
