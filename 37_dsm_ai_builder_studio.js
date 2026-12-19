@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v115 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
+/* DSM PRIME EXCHANGE INDIA v116 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
 /* 100% Isolated In-App Gemini AI Builder Studio (0-Second Instant Hot-Apply + 1-Click Instant Undo/Rollback):
    - Zero app close · Zero 60-second GitHub wait: changes appear INSTANTLY right inside the running app!
    - Auto DOM-Diff & Timer Sandbox: even if AI forgets cleanup, 1-Click Undo removes 100% of elements/styles/timers in 0.01s!
@@ -62,7 +62,8 @@
     lastAppliedPaths: [],
     confirmServerEdit: false,
     testMsg: "",
-    lastBanner: ""
+    lastBanner: "",
+    speakingKey: ""
   };
 
   function esc(s) {
@@ -74,6 +75,187 @@
   function toast(msg) {
     if (typeof window.showSmartToast === "function") window.showSmartToast(msg);
   }
+
+  /* ================= v116 GEMINI-STYLE RIGHT-CORNER SPEAKER ENGINE (HINDI NEURAL + LOCAL FALLBACK) ================= */
+  var v116SpkQueue = [];
+  var v116SpkTimer = null;
+
+  function v116CleanTextForSpeech(raw) {
+    return String(raw || "")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+      .replace(/[✅✕⚠🔒✨⚡🚀⏪🆕✏️📂🔑🧠💬🤖🛡️📄●✓]/g, " ")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[*_`#|<>]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function v116ChunkHindi(txt, maxLen) {
+    var out = [];
+    var parts = String(txt || "").split(/(?<=[।.!?\n])\s+/);
+    var cur = "";
+    for (var i = 0; i < parts.length; i++) {
+      var seg = String(parts[i] || "").trim();
+      if (!seg) continue;
+      if ((cur + " " + seg).trim().length <= maxLen) {
+        cur = (cur + " " + seg).trim();
+      } else {
+        if (cur) out.push(cur);
+        while (seg.length > maxLen) {
+          out.push(seg.slice(0, maxLen));
+          seg = seg.slice(maxLen).trim();
+        }
+        cur = seg;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  function v116SyncSpkBtns() {
+    var btns = document.querySelectorAll(".v116-spk-btn");
+    for (var i = 0; i < btns.length; i++) {
+      var k = btns[i].getAttribute("data-spk-key") || "";
+      var active = !!(v113State.speakingKey && k === v113State.speakingKey);
+      btns[i].classList.toggle("speaking", active);
+      btns[i].innerHTML = active
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+      btns[i].title = active ? "बोलना रोकें" : "जवाब सुनें";
+    }
+  }
+
+  window.v116StopAiSpeech = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (v116SpkTimer) { clearTimeout(v116SpkTimer); v116SpkTimer = null; }
+    v116SpkQueue = [];
+    v113State.speakingKey = "";
+    try { if (typeof window.v92StopAudio === "function") window.v92StopAudio(); } catch (e) {}
+    try { if (typeof window.dsmStopSpeech === "function") window.dsmStopSpeech(); } catch (e) {}
+    try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) {}
+    v116SyncSpkBtns();
+  };
+
+  function v116SpeakLocalNext(keyId) {
+    if (v113State.speakingKey !== keyId || !v116SpkQueue.length) {
+      window.v116StopAiSpeech();
+      return;
+    }
+    var seg = v116SpkQueue.shift();
+    try {
+      var utt = new SpeechSynthesisUtterance(seg);
+      utt.lang = "hi-IN";
+      var _p = (typeof window.v92GetLocalSpeechParams === "function") ? window.v92GetLocalSpeechParams() : { rate: 0.98, pitch: 1.0 };
+      utt.rate = _p.rate || 0.98;
+      utt.pitch = _p.pitch || 1.0;
+      var voices = (window.speechSynthesis && window.speechSynthesis.getVoices) ? (window.speechSynthesis.getVoices() || []) : [];
+      var hv = voices.find(function(v) { return (v.lang || "").toLowerCase() === "hi-in"; })
+        || voices.find(function(v) { return (v.lang || "").toLowerCase().indexOf("hi") === 0; })
+        || voices.find(function(v) { return (v.lang || "").toLowerCase().indexOf("in") !== -1; });
+      if (hv) utt.voice = hv;
+      utt.onend = function() {
+        if (v113State.speakingKey === keyId && v116SpkQueue.length) v116SpeakLocalNext(keyId);
+        else window.v116StopAiSpeech();
+      };
+      utt.onerror = function() {
+        if (v113State.speakingKey === keyId && v116SpkQueue.length) v116SpeakLocalNext(keyId);
+        else window.v116StopAiSpeech();
+      };
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+      window.speechSynthesis.speak(utt);
+    } catch (e) {
+      window.v116StopAiSpeech();
+    }
+  }
+
+  function v116SpeakTextNow(keyId, rawText) {
+    if (v113State.speakingKey === keyId) {
+      window.v116StopAiSpeech();
+      return;
+    }
+    window.v116StopAiSpeech();
+    var clean = v116CleanTextForSpeech(rawText);
+    if (!clean) {
+      toast("सुनने के लिए कोई पाठ नहीं मिला");
+      return;
+    }
+    if (clean.length > 2200) clean = clean.slice(0, 2200);
+    v113State.speakingKey = keyId;
+    v116SyncSpkBtns();
+
+    var runLocalFallback = function(remTxt) {
+      if (v113State.speakingKey !== keyId) return;
+      if (!("speechSynthesis" in window)) {
+        toast("इस ब्राउज़र में आवाज़ सुविधा उपलब्ध नहीं है");
+        window.v116StopAiSpeech();
+        return;
+      }
+      v116SpkQueue = v116ChunkHindi(remTxt || clean, 220);
+      v116SpkTimer = setTimeout(function() {
+        v116SpkTimer = null;
+        v116SpeakLocalNext(keyId);
+      }, 70);
+    };
+
+    /* Layer 1: App's Mumbai VPS Neural Hindi Voice (works even when background alerts are muted!) */
+    if (typeof window.v92SpeakWithStudio === "function") {
+      try {
+        window.v92SpeakWithStudio(
+          clean,
+          null,
+          function() { if (v113State.speakingKey === keyId) window.v116StopAiSpeech(); },
+          function(remTxt) { runLocalFallback(remTxt); }
+        );
+        return;
+      } catch (e) {}
+    }
+    runLocalFallback(clean);
+  }
+
+  function v116BuildDraftSpeechText(dr) {
+    if (!dr) return "";
+    var parts = [];
+    if (dr.summary_hi) parts.push(dr.summary_hi);
+    if (dr.warnings_hi && dr.warnings_hi.length) parts.push("ध्यान दें: " + dr.warnings_hi.join("। "));
+    if (dr.changes && dr.changes.length) {
+      parts.push("कुल " + dr.changes.length + " फाइल बदलाव तैयार हैं।");
+      for (var i = 0; i < dr.changes.length; i++) {
+        var c = dr.changes[i];
+        var stTxt = c.valid ? "सुरक्षा जाँच पास है।" : ("त्रुटि है: " + (c.errors || []).join(", ") + "।");
+        if (c.description_hi) parts.push((i + 1) + ". " + c.description_hi + "। " + stTxt);
+        else parts.push((i + 1) + ". फाइल " + (c.path || "") + "। " + stTxt);
+      }
+    }
+    return parts.join(" ");
+  }
+
+  function v116SpkBtnHtml(keyId, clickExpr) {
+    var active = !!(v113State.speakingKey && v113State.speakingKey === keyId);
+    var ico = active
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+    return '<button type="button" class="v116-spk-btn' + (active ? ' speaking' : '') + '" data-spk-key="' + esc(keyId) + '" onclick="' + clickExpr + '" title="' + (active ? 'बोलना रोकें' : 'जवाब सुनें') + '" aria-label="जवाब सुनें">' + ico + '</button>';
+  }
+
+  window.v116SpeakDraft = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (!v113State.draft) return;
+    v116SpeakTextNow("draft", v116BuildDraftSpeechText(v113State.draft));
+  };
+
+  window.v116SpeakBanner = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (!v113State.lastBanner) return;
+    v116SpeakTextNow("banner", v113State.lastBanner);
+  };
+
+  window.v116SpeakSnapshot = function(idx, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var snaps = (v113State.status && v113State.status.snapshots) ? v113State.status.snapshots : [];
+    var sn = snaps[idx];
+    if (!sn) return;
+    v116SpeakTextNow("snap_" + idx, (sn.summary || "बैकअप स्नैपशॉट") + "। समय " + (sn.created_at || ""));
+  };
 
   function vpsCall(path, method, bodyObj) {
     if (typeof window.brokerFetch === "function") {
@@ -329,7 +511,12 @@
       ".v114-up-btn{height:26px;border-radius:99px;border:none;font-size:9.3px;font-weight:900;padding:0 10px;cursor:pointer;white-space:nowrap;}",
       ".v114-up-btn.grn{background:#00FFAA;color:#000;}",
       ".v114-up-btn.red{background:#FF3355;color:#FFF;}",
-      ".v114-up-x{width:22px;height:22px;border-radius:99px;border:1px solid #334155;background:#0B1220;color:#94A3B8;font-size:10px;font-weight:900;cursor:pointer;}"
+      ".v114-up-x{width:22px;height:22px;border-radius:99px;border:1px solid #334155;background:#0B1220;color:#94A3B8;font-size:10px;font-weight:900;cursor:pointer;}",
+      ".v116-reply-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.18);gap:6px;}",
+      ".v116-spk-btn{width:34px;height:34px;border-radius:99px;border:1px solid rgba(255,224,71,0.45);background:rgba(15,23,42,0.92);color:#E2E8F0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;transition:transform 0.12s ease,background 0.15s ease;}",
+      ".v116-spk-btn:active{transform:scale(0.92);}",
+      ".v116-spk-btn.speaking{background:#00FFAA;color:#000000;border-color:#00FFAA;box-shadow:0 0 12px rgba(0,255,170,0.55);}",
+      ".v116-banner-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}"
     ].join("\n");
     document.head.appendChild(st);
   }
@@ -343,7 +530,7 @@
       el.setAttribute("aria-label", "DSM एआई बिल्डर स्टूडियो");
       el.innerHTML =
         '<div class="v113-hd">' +
-          '<div class="v113-title">🤖 एआई बिल्डर <span class="v113-badge">0 सेकंड · गहरी सोच · 115</span></div>' +
+          '<div class="v113-title">🤖 एआई बिल्डर <span class="v113-badge">0 सेकंड · आवाज़ · 116</span></div>' +
           '<div class="v113-hd-acts">' +
             '<button type="button" id="v114TopUndoBtn" class="v113-undo-top" onclick="v114InstantUndoLatest(event)" title="आख़िरी एआई बदलाव 1 क्लिक में तुरंत हटाएँ">⏪ 1-क्लिक वापसी</button>' +
             '<button type="button" class="v113-x" onclick="closeAiBuilderPanel(event)">✕</button>' +
@@ -411,7 +598,7 @@
     var st = v113State.status || {};
     var bothReady = !!(st.gemini_key_saved && st.github_token_saved);
     var bannerHtml = v113State.lastBanner
-      ? '<div class="v113-card gold" style="font-size:9.6px;color:#FFE047;line-height:1.4;">' + esc(v113State.lastBanner) + '</div>'
+      ? '<div class="v113-card gold v116-banner-row"><div style="font-size:9.6px;color:#FFE047;line-height:1.4;flex:1;">' + esc(v113State.lastBanner) + '</div>' + v116SpkBtnHtml("banner", "v116SpeakBanner(event)") + '</div>'
       : "";
 
     if (v113State.tab === "vault") {
@@ -463,9 +650,9 @@
       var vpsUrl = (typeof brokerState !== "undefined" && brokerState && brokerState.url) ? String(brokerState.url).replace(/\/+$/, "") : "";
       var emUrl = vpsUrl ? (vpsUrl + "/ai-rollback") : "";
       var snapRows = snaps.length
-        ? snaps.map(function(sn) {
+        ? snaps.map(function(sn, snIdx) {
             return '<div style="background:#040812;border:1px solid #1E293B;border-radius:8px;padding:8px;margin-bottom:6px;">' +
-              '<div style="display:flex;justify-content:space-between;font-size:9.3px;"><strong style="color:#FFE047;">' + esc(sn.id) + '</strong><span style="color:#94A3B8;">' + esc(sn.created_at) + '</span></div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:9.3px;gap:6px;"><strong style="color:#FFE047;">' + esc(sn.id) + '</strong><span style="color:#94A3B8;flex:1;text-align:right;">' + esc(sn.created_at) + '</span>' + v116SpkBtnHtml("snap_" + snIdx, "v116SpeakSnapshot(" + snIdx + ",event)") + '</div>' +
               '<div style="font-size:9.5px;color:#E2E8F0;margin:4px 0;">' + esc(sn.summary) + '</div>' +
               '<div style="font-size:8.6px;color:#7CE8FF;margin-bottom:6px;">फाइलें: ' + esc((sn.files || []).join(", ")) + '</div>' +
               '<button type="button" class="v113-btn gold" style="width:100%;height:30px;font-size:9.5px;" onclick="v113Rollback(\'' + esc(sn.id) + '\',event)">⏪ 1-क्लिक तुरंत वापस लाएँ (0 सेकंड)</button>' +
@@ -522,9 +709,16 @@
           (hasHot && dr.all_valid
             ? '<button type="button" class="v113-btn cyan" style="width:100%;margin-top:8px;" onclick="v114PreviewDraftNow(event)">⚡ अभी 0 सेकंड लाइव झलक देखें (बिना सेव किए)</button>'
             : '') +
-          '<div class="v113-row2" style="margin-top:6px;">' +
-            '<button type="button" class="v113-btn green" ' + ((!dr.all_valid || v113State.applying) ? 'disabled' : '') + ' onclick="v113ApplyDraft(event)">' + (v113State.applying ? '⏳ लागू हो रहा...' : '🚀 तुरंत लागू व सेव (0 सेकंड)') + '</button>' +
-            '<button type="button" class="v113-btn red" onclick="v113DiscardDraft(event)">✕ रद्द करें</button>' +
+          (dr.chat_only
+            ? ''
+            : ('<div class="v113-row2" style="margin-top:6px;">' +
+                '<button type="button" class="v113-btn green" ' + ((!dr.all_valid || v113State.applying) ? 'disabled' : '') + ' onclick="v113ApplyDraft(event)">' + (v113State.applying ? '⏳ लागू हो रहा...' : '🚀 तुरंत लागू व सेव (0 सेकंड)') + '</button>' +
+                '<button type="button" class="v113-btn red" onclick="v113DiscardDraft(event)">✕ रद्द करें</button>' +
+              '</div>')
+          ) +
+          '<div class="v116-reply-foot">' +
+            '<span style="font-size:8.8px;color:#94A3B8;">जवाब सुनने के लिए दाएँ कोने का स्पीकर दबाएँ</span>' +
+            v116SpkBtnHtml("draft", "v116SpeakDraft(event)") +
           '</div>' +
         '</div>';
     }
