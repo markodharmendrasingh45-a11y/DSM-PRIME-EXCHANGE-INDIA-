@@ -181,7 +181,7 @@
         if (typeof window.showSmartToast === "function") window.showSmartToast("इस सेक्शन में पढ़ने योग्य पाठ नहीं मिला");
         return;
       }
-      if (clean.length > 1600) clean = clean.slice(0, 1600);
+      if (clean.length > 3600) clean = clean.slice(0, 3600);
 
       v83SpeechQueue = v83ChunkText(clean, 220);
       if (btnEl) {

@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 124
+DSM_VPS_VERSION = 125
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -278,23 +278,101 @@ def get_state(key, default=None):
     return default
 
 
-def load_secrets():
-    if not os.path.exists(SECRETS_PATH):
-        return {"pin_hash": "", "pin_salt": "", "api_key": "", "api_secret": ""}
+_SECRETS_LOCK = threading.RLock()
+SECRETS_BACKUP_PATH = os.path.join(BASE_DIR, "backups", "dsm_secrets_vault_backup.json")
+_PROTECTED_SECRET_KEYS = (
+    "gemini_api_key",
+    "github_token",
+    "api_key",
+    "api_secret",
+    "pin_hash",
+    "pin_salt",
+    "bridge_token",
+    "gemini_cloned_voice_id",
+    "gemini_cloned_voice_name",
+)
+
+
+def _read_json_dict_safe(path_str):
+    if not path_str or not os.path.isfile(path_str):
+        return None
     try:
-        with open(SECRETS_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
+        raw = open(path_str, "r", encoding="utf-8").read().strip()
+        if not raw:
+            return None
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
     except Exception:
-        return {"pin_hash": "", "pin_salt": "", "api_key": "", "api_secret": ""}
+        return None
 
 
-def save_secrets(data):
-    with open(SECRETS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+def _write_json_atomic_0600(path_str, obj):
+    parent = os.path.dirname(path_str)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_p = f"{path_str}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp_p, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except Exception:
+            pass
     try:
-        os.chmod(SECRETS_PATH, 0o600)
+        os.chmod(tmp_p, 0o600)
     except Exception:
         pass
+    os.replace(tmp_p, path_str)
+    try:
+        os.chmod(path_str, 0o600)
+    except Exception:
+        pass
+
+
+def load_secrets():
+    with _SECRETS_LOCK:
+        primary = _read_json_dict_safe(SECRETS_PATH)
+        backup = _read_json_dict_safe(SECRETS_BACKUP_PATH)
+        if primary is not None:
+            # Self-heal any accidentally missing protected key from mirror backup!
+            if backup:
+                healed = False
+                for pk in _PROTECTED_SECRET_KEYS:
+                    if (not str(primary.get(pk) or "").strip()) and str(backup.get(pk) or "").strip():
+                        primary[pk] = backup[pk]
+                        healed = True
+                if healed:
+                    try:
+                        _write_json_atomic_0600(SECRETS_PATH, primary)
+                    except Exception:
+                        pass
+            return dict(primary)
+        if backup is not None:
+            # Primary was missing/corrupted — auto-restore from mirror vault backup!
+            try:
+                _write_json_atomic_0600(SECRETS_PATH, backup)
+            except Exception:
+                pass
+            return dict(backup)
+        return {"pin_hash": "", "pin_salt": "", "api_key": "", "api_secret": ""}
+
+
+def save_secrets(data, allow_wipe=False):
+    with _SECRETS_LOCK:
+        incoming = dict(data) if isinstance(data, dict) else {}
+        existing = _read_json_dict_safe(SECRETS_PATH) or _read_json_dict_safe(SECRETS_BACKUP_PATH) or {}
+        if not allow_wipe and isinstance(existing, dict):
+            # Ironclad Anti-Wipe Guard: NEVER drop saved API keys or GitHub token on partial/concurrent writes!
+            for pk in _PROTECTED_SECRET_KEYS:
+                if (not str(incoming.get(pk) or "").strip()) and str(existing.get(pk) or "").strip():
+                    incoming[pk] = existing[pk]
+        _write_json_atomic_0600(SECRETS_PATH, incoming)
+        # Keep verified 0600 mirror backup whenever any real key exists
+        if any(str(incoming.get(pk) or "").strip() for pk in ("gemini_api_key", "github_token", "api_key", "pin_hash")):
+            try:
+                _write_json_atomic_0600(SECRETS_BACKUP_PATH, incoming)
+            except Exception:
+                pass
 
 
 def hash_pin(pin, salt):
@@ -2029,7 +2107,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v124 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v125 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -5196,7 +5274,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/124", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/125", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5548,12 +5626,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v124",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v125",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 124),
+                "app_version": ver.get("version", 125),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5623,7 +5701,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v124",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v125",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6204,7 +6282,8 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                     if not gk_v:
                         self.send_json({"ok": False, "error": "पहले एआई बिल्डर के कुंजी वॉल्ट में जेमिनी एपीआई कुंजी सेव करें"}, 200)
                         return
-                    wav_bytes, used_g = ab.gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=22)
+                    tts_to = 48 if len(str(req_txt or "")) > 350 else 22
+                    wav_bytes, used_g = ab.gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=tts_to)
                     if wav_bytes:
                         self.send_response(200)
                         self.send_header("Content-Type", "audio/wav")
@@ -6355,7 +6434,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v124 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v125 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

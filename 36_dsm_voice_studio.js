@@ -344,7 +344,7 @@
     var hdrs = { "Content-Type": "application/json" };
     if (creds.tok) hdrs["X-Bridge-Token"] = creds.tok;
     var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-    var tMs = customTimeoutMs || 24000;
+    var tMs = customTimeoutMs || (String(segText || '').length > 350 ? 52000 : 24000);
     var tid = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, tMs) : null;
     var opts = {
       method: "POST",
@@ -427,8 +427,8 @@
   }
 
   function v92ChunkHindi(str, maxLen) {
-    var lim = maxLen || 220;
-    var parts = String(str || "").split(/[।.!?\n·]+/);
+    var lim = maxLen || 1750;
+    var parts = String(str || "").split(/(?<=[।.!?\n])\s+/);
     var out = [], cur = "";
     for (var i = 0; i < parts.length; i++) {
       var seg = (parts[i] || "").trim();
@@ -438,8 +438,14 @@
       } else {
         if (cur) out.push(cur);
         if (seg.length > lim) {
-          for (var j = 0; j < seg.length; j += lim) out.push(seg.slice(j, j + lim));
-          cur = "";
+          var rem = seg;
+          while (rem.length > lim) {
+            var cut = rem.lastIndexOf(" ", lim);
+            if (cut < Math.floor(lim * 0.5)) cut = lim;
+            out.push(rem.slice(0, cut).trim());
+            rem = rem.slice(cut).trim();
+          }
+          cur = rem;
         } else {
           cur = seg;
         }
@@ -479,7 +485,7 @@
     try {
       var eng = v92State.cfg.engine || "ai_male";
       if (eng === "local") return;
-      var chunks = v92ChunkFastFirst(String(cleanText || ""), eng === "gemini" ? 72 : 120, eng === "gemini" ? 155 : 220);
+      var chunks = v92ChunkFastFirst(String(cleanText || ""), 105, 1750);
       if (chunks.length) v92FetchTtsChunk(chunks[0]);
     } catch (e) {}
   };
@@ -497,7 +503,8 @@
 
   window.v92SpeakWithStudio = function(cleanText, btnEl, onDone, onFallbackLocal) {
     var eng = (v92State.cfg.engine === "my_clone") ? "my_clone" : "gemini";
-    var chunks = v92ChunkFastFirst(cleanText, 95, 195);
+    /* v125 Smart 2-Chunk Architecture: Chunk 0 (105 chars) starts in 2-3s; Chunk 1 (up to 1750 chars) reads entire card in 1 call -> ZERO halfway stop! */
+    var chunks = v92ChunkFastFirst(cleanText, 105, 1750);
     if (!chunks.length) {
       if (typeof onDone === "function") onDone();
       return;
@@ -506,31 +513,41 @@
     var sid = v92State.speakSessionId;
     var nextPromise = v92FetchTtsChunk(chunks[0]);
 
-    function playIdx(i) {
+    function playIdx(i, retryCnt) {
       if (sid !== v92State.speakSessionId) return;
       if (i >= chunks.length) {
         if (typeof onDone === "function") onDone();
         return;
       }
-      var curP = nextPromise;
-      nextPromise = (i + 1 < chunks.length) ? v92FetchTtsChunk(chunks[i + 1]) : null;
+      var curP = (retryCnt > 0) ? v92FetchTtsChunk(chunks[i]) : nextPromise;
+      /* Prefetch next chunk cleanly once current chunk starts! */
+      if (retryCnt === 0) {
+        nextPromise = (i + 1 < chunks.length) ? v92FetchTtsChunk(chunks[i + 1]) : null;
+      }
       curP.then(function(buf) {
         if (sid !== v92State.speakSessionId) return;
         if (!buf) {
-          if (typeof onFallbackLocal === "function") onFallbackLocal(v92State.lastTtsError || "जेमिनी आवाज़ अभी व्यस्त है");
+          var errTxt = String(v92State.lastTtsError || "");
+          /* Auto-retry up to 2 times on temporary 429/network hiccup so long cards NEVER cut off halfway! */
+          if (retryCnt < 2 && (errTxt.indexOf("429") !== -1 || errTxt.indexOf("व्यस्त") !== -1 || errTxt.indexOf("समय") !== -1)) {
+            var waitMs = (errTxt.indexOf("429") !== -1) ? 8500 : 2200;
+            setTimeout(function() { playIdx(i, retryCnt + 1); }, waitMs);
+            return;
+          }
+          if (typeof onFallbackLocal === "function") onFallbackLocal(errTxt || "जेमिनी आवाज़ अभी व्यस्त है");
           return;
         }
         v92PlayArrayBufferStudioFX(buf, sid, false).then(function(okPlay) {
           if (sid !== v92State.speakSessionId) return;
           if (!okPlay && typeof onFallbackLocal === "function") {
-            onFallbackLocal(chunks.slice(i).join("। "));
+            onFallbackLocal("ऑडियो चलाने में समस्या आई — कृपया दोबारा दबाएँ");
             return;
           }
-          playIdx(i + 1);
+          playIdx(i + 1, 0);
         });
       });
     }
-    playIdx(0);
+    playIdx(0, 0);
   };
 
   window.v92PlayRecordedClip = function(slot, onAfter) {
@@ -1212,7 +1229,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 124</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 125</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'

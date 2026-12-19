@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v124)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v125)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -250,8 +250,8 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=2
     clean = str(text or "").strip()
     if not clean:
         return None, "बोलने के लिए पाठ खाली है"
-    if len(clean) > 480:
-        clean = clean[:480]
+    if len(clean) > 2200:
+        clean = clean[:2200]
     raw_v = str(voice_name or "Kore").strip()
     is_custom = _is_custom_voice_id(raw_v)
     vname = raw_v if is_custom else _norm_gemini_voice(raw_v)
@@ -263,7 +263,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=2
     if cache_dir:
         try:
             os.makedirs(cache_dir, exist_ok=True)
-            ckey = hashlib.sha256(f"gemtts124|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
+            ckey = hashlib.sha256(f"gemtts125|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
             cpath = os.path.join(cache_dir, f"g_{ckey}.wav")
             if os.path.isfile(cpath) and os.path.getsize(cpath) > 1000:
                 with open(cpath, "rb") as f:
@@ -301,7 +301,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=2
                 "x-goog-api-key": gk,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/124",
+                "User-Agent": "DSM-Prime-AI-Builder/125",
             },
             method="POST",
         )
@@ -402,7 +402,7 @@ def replicate_user_voice(payload, base_dir, load_secrets_fn, save_secrets_fn):
             "x-goog-api-key": gk,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/124",
+            "User-Agent": "DSM-Prime-AI-Builder/125",
         },
         method="POST",
     )
@@ -787,7 +787,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/124",
+        "User-Agent": "DSM-Prime-AI-Builder/125",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -881,7 +881,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/124",
+        "User-Agent": "DSM-Prime-AI-Builder/125",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -951,7 +951,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/124",
+            "User-Agent": "DSM-Prime-AI-Builder/125",
         },
         method="POST",
     )
@@ -1088,7 +1088,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/124",
+                "User-Agent": "DSM-Prime-AI-Builder/125",
             },
             method="POST",
         )
