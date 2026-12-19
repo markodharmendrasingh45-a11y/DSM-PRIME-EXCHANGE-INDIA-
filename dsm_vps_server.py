@@ -10,6 +10,8 @@ DSM PRIME EXCHANGE INDIA — Ubuntu 24.04 Cloud VPS Backend Server (v3)
 """
 
 import os
+import io
+import zipfile
 import sys
 import json
 import gzip
@@ -40,7 +42,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 130
+DSM_VPS_VERSION = 132
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1813,6 +1815,174 @@ def _dsm_load_worker_runtime_state():
         pass
 
 
+
+
+def _dsm_gh_api_req(token, method, url, body_obj=None, timeout=25):
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "DSM-Prime-VPS-ZipUploader/132",
+        "Content-Type": "application/json",
+    }
+    data_b = json.dumps(body_obj).encode("utf-8") if body_obj is not None else None
+    req = urllib.request.Request(url, data=data_b, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw else {}
+
+
+def _dsm_github_uploader_status():
+    sec = load_secrets()
+    cfg = load_master_config()
+    tok = str(sec.get("github_token") or "").strip()
+    return {
+        "ok": True,
+        "gh_token_saved": bool(tok),
+        "gh_token_mask": (tok[:8] + "..." + tok[-4:]) if len(tok) >= 14 else ("सेव है" if tok else ""),
+        "github_repo": str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-"),
+        "github_branch": str(cfg.get("github_branch") or "main"),
+        "vps_version": DSM_VPS_VERSION,
+    }
+
+
+def _dsm_push_zip_to_github(payload):
+    """
+    v132 1-Click Zip-to-GitHub Atomic Committer:
+    - Extracts user-uploaded .zip in memory (max 12 MB)
+    - Validates every file (blocks secrets/traversal, compiles .py, parses .json)
+    - Pushes ALL changed files to GitHub in 1 SINGLE ATOMIC COMMIT via Git Data API!
+    """
+    sec = load_secrets()
+    cfg = load_master_config()
+    tok_in = str((payload or {}).get("github_token") or "").strip()
+    if tok_in:
+        sec["github_token"] = tok_in
+        save_secrets(sec)
+    token = str(sec.get("github_token") or "").strip()
+    if not token:
+        return {"ok": False, "error": "पहले नीचे अपना गिटहब टोकन सेव करें"}
+
+    repo = str((payload or {}).get("github_repo") or cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-").strip()
+    branch = str((payload or {}).get("github_branch") or cfg.get("github_branch") or "main").strip()
+    z_b64 = str((payload or {}).get("zip_b64") or "").strip()
+    z_name = str((payload or {}).get("filename") or "update.zip").strip()[:80]
+    if "," in z_b64 and z_b64.startswith("data:"):
+        z_b64 = z_b64.split(",", 1)[1]
+    if not z_b64:
+        return {"ok": False, "error": "पहले डाउनलोड की गई ज़िप फाइल चुनें"}
+
+    try:
+        z_bytes = base64.b64decode(z_b64)
+    except Exception:
+        return {"ok": False, "error": "ज़िप फाइल पढ़ने योग्य नहीं है"}
+    if len(z_bytes) < 64 or len(z_bytes) > 12 * 1024 * 1024:
+        return {"ok": False, "error": "ज़िप फाइल आकार 12 एमबी सीमा से बाहर है"}
+
+    allowed_exts = (".html", ".js", ".css", ".py", ".json", ".png", ".svg", ".txt", ".sh", ".md")
+    blocked_names = {"dsm_secrets.json", "dsm_secrets_vault_backup.json", "dsm_prime.db"}
+    extracted = []
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(z_bytes), "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                raw_name = info.filename.replace("\\", "/").lstrip("/")
+                if ".." in raw_name or raw_name.startswith("__MACOSX/") or "/__MACOSX/" in raw_name:
+                    continue
+                # Flatten top folder if zip wrapped files inside a single folder
+                rel_p = raw_name.split("/")[-1] if ("/" in raw_name and not raw_name.startswith(("styles/", "js/", "assets/"))) else raw_name
+                if not rel_p or rel_p in blocked_names or not rel_p.lower().endswith(allowed_exts):
+                    continue
+                data_raw = zf.read(info)
+                if len(data_raw) > 5 * 1024 * 1024:
+                    return {"ok": False, "error": f"फाइल बहुत बड़ी है: {rel_p}"}
+                # Strict pre-push safety validation
+                if rel_p.endswith(".py"):
+                    try:
+                        compile(data_raw.decode("utf-8"), rel_p, "exec")
+                    except Exception as pe:
+                        return {"ok": False, "error": f"पायथन सिंटैक्स त्रुटि ({rel_p}): {str(pe)[:120]}"}
+                elif rel_p.endswith(".json"):
+                    try:
+                        json.loads(data_raw.decode("utf-8"))
+                    except Exception as je:
+                        return {"ok": False, "error": f"जेसन त्रुटि ({rel_p}): {str(je)[:100]}"}
+                extracted.append((rel_p, data_raw))
+    except zipfile.BadZipFile:
+        return {"ok": False, "error": "यह वैध ज़िप फाइल नहीं है"}
+    except Exception as e:
+        return {"ok": False, "error": f"ज़िप खोलने में त्रुटि: {str(e)[:120]}"}
+
+    if not extracted:
+        return {"ok": False, "error": "इस ज़िप में कोई वैध ऐप फाइल नहीं मिली"}
+
+    api_base = f"https://api.github.com/repos/{repo}"
+    try:
+        # 1. Get current branch HEAD commit & base tree SHA
+        ref_obj = _dsm_gh_api_req(token, "GET", f"{api_base}/git/ref/heads/{urllib.parse.quote(branch)}")
+        head_sha = str(((ref_obj.get("object") or {}).get("sha") or "")).strip()
+        if not head_sha:
+            return {"ok": False, "error": f"ब्रांच '{branch}' का मुख्य बिंदु नहीं मिला"}
+        commit_obj = _dsm_gh_api_req(token, "GET", f"{api_base}/git/commits/{head_sha}")
+        base_tree_sha = str(((commit_obj.get("tree") or {}).get("sha") or "")).strip()
+
+        # 2. Upload each file as a Git blob
+        tree_entries = []
+        uploaded_names = []
+        for rel_p, data_raw in extracted:
+            blob_res = _dsm_gh_api_req(token, "POST", f"{api_base}/git/blobs", {
+                "content": base64.b64encode(data_raw).decode("ascii"),
+                "encoding": "base64",
+            }, timeout=30)
+            b_sha = str(blob_res.get("sha") or "").strip()
+            if not b_sha:
+                return {"ok": False, "error": f"गिटहब पर फाइल अपलोड विफल: {rel_p}"}
+            tree_entries.append({
+                "path": rel_p,
+                "mode": "100644",
+                "type": "blob",
+                "sha": b_sha,
+            })
+            uploaded_names.append(rel_p)
+
+        # 3. Create new tree + 1 atomic commit + advance branch ref
+        new_tree = _dsm_gh_api_req(token, "POST", f"{api_base}/git/trees", {
+            "base_tree": base_tree_sha,
+            "tree": tree_entries,
+        }, timeout=25)
+        new_tree_sha = str(new_tree.get("sha") or "").strip()
+        c_msg = str((payload or {}).get("commit_message") or f"DSM 1-Click Auto Upload ({z_name} · {len(uploaded_names)} files)").strip()[:160]
+        new_commit = _dsm_gh_api_req(token, "POST", f"{api_base}/git/commits", {
+            "message": c_msg,
+            "tree": new_tree_sha,
+            "parents": [head_sha],
+        }, timeout=25)
+        new_commit_sha = str(new_commit.get("sha") or "").strip()
+        _dsm_gh_api_req(token, "PATCH", f"{api_base}/git/refs/heads/{urllib.parse.quote(branch)}", {
+            "sha": new_commit_sha,
+            "force": False,
+        }, timeout=20)
+        return {
+            "ok": True,
+            "count": len(uploaded_names),
+            "files": uploaded_names,
+            "commit_sha": new_commit_sha[:8],
+            "message": f"✅ सभी {len(uploaded_names)} फाइलें 1 क्लिक में गिटहब पर कमिट हो गईं (कमिट {new_commit_sha[:8]}) — 30 सेकंड में वीपीएस अपने-आप अपडेट हो जाएगा!",
+        }
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:220]
+        except Exception:
+            pass
+        if he.code in (401, 403):
+            return {"ok": False, "error": "गिटहब टोकन अमान्य है या रिपॉज़िटरी लिखने की अनुमति नहीं है"}
+        return {"ok": False, "error": f"गिटहब त्रुटि ({he.code}): {eb[:120]}"}
+    except Exception as e:
+        return {"ok": False, "error": f"गिटहब अपलोड विफल: {str(e)[:120]}"}
+
+
 def github_sync_master_config(cfg):
     if not cfg.get("github_sync_enabled"):
         return {"skipped": True, "reason": "गिटहब ऑटो-सिंक बंद है"}
@@ -2192,7 +2362,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v130 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v132 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -6042,7 +6212,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/130", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/132", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -6370,12 +6540,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v130",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v132",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 130),
+                "app_version": ver.get("version", 132),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -6445,7 +6615,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v130",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v132",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6549,6 +6719,13 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw_c)))
             self.end_headers()
             self.wfile.write(raw_c)
+            return
+
+        if parsed.path == "/api/vps/github-status":
+            try:
+                self.send_json(_dsm_github_uploader_status())
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
         if parsed.path == "/api/voice/gemini-voices":
@@ -7083,6 +7260,29 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
+        if parsed.path == "/api/vps/github-save-token":
+            try:
+                tok_v = str(payload.get("github_token") or "").strip()
+                if not tok_v:
+                    self.send_json({"ok": False, "error": "कृपया गिटहब टोकन भरें"}, 400)
+                    return
+                sec = load_secrets()
+                sec["github_token"] = tok_v
+                save_secrets(sec)
+                st = _dsm_github_uploader_status()
+                st["message"] = "✅ गिटहब टोकन मुंबई वीपीएस में सुरक्षित सेव हो गया"
+                self.send_json(st)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/vps/github-upload-zip":
+            try:
+                self.send_json(_dsm_push_zip_to_github(payload))
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         if parsed.path == "/api/backup":
             bname = create_db_backup()
             self.send_json({"ok": True, "backup": bname})
@@ -7109,7 +7309,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v130 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v132 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     _dsm_cleanup_retired_ai_builder_files()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
