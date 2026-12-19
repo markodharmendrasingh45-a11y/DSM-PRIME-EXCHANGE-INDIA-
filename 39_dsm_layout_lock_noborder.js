@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v130 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
+/* DSM PRIME EXCHANGE INDIA v133 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
 /* Rock-Solid Permanent Layout Lock + Complete Green Border Removal:
    - Eliminates ALL neon green borders/outlines/glows around #stage and split panes permanently
    - Locks html, body, #stage & #leftPatti to a steady fixed pixel height per orientation
@@ -67,10 +67,16 @@
       "  height: var(--dsm-lock-h, 100svh) !important; min-height: var(--dsm-lock-h, 100svh) !important; max-height: var(--dsm-lock-h, 100svh) !important;",
       "  overflow: hidden !important; overscroll-behavior: none !important; margin: 0 !important; padding: 0 !important; background: #000000 !important;",
       "}",
-      "#stage {",
+      "#stage:not(.multi-active) {",
       "  position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; width: 100% !important;",
       "  height: var(--dsm-lock-h, 100svh) !important; min-height: var(--dsm-lock-h, 100svh) !important; max-height: var(--dsm-lock-h, 100svh) !important;",
       "  overflow: hidden !important; transition: none !important; transform: none !important;",
+      "}",
+      "#stage.multi-active {",
+      "  position: fixed !important; right: auto !important; bottom: auto !important;",
+      "  min-height: 0 !important; max-height: var(--dsm-lock-h, 100svh) !important;",
+      "  overflow: hidden !important; transition: none !important; transform: none !important;",
+      "  border-right: 1px solid #334155 !important;",
       "}",
       "#leftPatti, body.mode-real #leftPatti {",
       "  position: fixed !important; top: var(--sat, 0px) !important;",
@@ -92,6 +98,7 @@
     var cw = stg.clientWidth || 0, ch = stg.clientHeight || 0;
     if (cw > 100 && ch > 100 && (Math.abs(cw - lastResizeCallW) >= 2 || Math.abs(ch - lastResizeCallH) >= 2)) {
       lastResizeCallW = cw; lastResizeCallH = ch;
+      if (typeof window.v133ReapplyMultiGeometry === "function") { try { window.v133ReapplyMultiGeometry(); } catch (e) {} }
       if (typeof window.resize === "function") { try { window.resize(); } catch (e) {} }
     }
   }

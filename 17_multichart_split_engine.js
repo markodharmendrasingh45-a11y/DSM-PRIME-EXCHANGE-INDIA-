@@ -105,25 +105,88 @@
     MAIN_STAGE_EL.addEventListener('mousedown', function(ev) { if (!isUiElement(ev.target)) setFocusedPane(0); }, { passive: true });
     MAIN_STAGE_EL.addEventListener('touchstart', function(ev) { if (!isUiElement(ev.target)) setFocusedPane(0); }, { passive: true });
 
+    var _v133SyncingDraw = false;
+    window.v133SyncSplitDrawings = function() {
+      if (_v133SyncingDraw || !extraPanes || !extraPanes.length) return;
+      _v133SyncingDraw = true;
+      requestAnimationFrame(function() {
+        try {
+          if (!activeCtxPaneUid) {
+            for (var i = 0; i < extraPanes.length; i++) {
+              var ep = extraPanes[i];
+              if (ep && ep.chart) {
+                runInExtraPane(ep, function() { renderDrawings(); });
+              }
+            }
+          } else {
+            /* Drawing changed inside an extra pane -> also repaint main pane + other panes */
+            var curU = activeCtxPaneUid;
+            try { renderDrawings(); } catch (e0) {}
+            for (var j = 0; j < extraPanes.length; j++) {
+              var ep2 = extraPanes[j];
+              if (ep2 && ep2.chart && ep2.uid !== curU) {
+                runInExtraPane(ep2, function() { renderDrawings(); });
+              }
+            }
+          }
+        } catch (eS) {}
+        _v133SyncingDraw = false;
+      });
+    };
+
+    function v133GetSplitBaseDims() {
+      var lockH = 0;
+      try {
+        var cssH = getComputedStyle(document.documentElement).getPropertyValue('--dsm-lock-h');
+        lockH = parseInt(cssH, 10) || 0;
+      } catch (e) {}
+      var h = lockH > 200 ? lockH : (window.innerHeight || document.documentElement.clientHeight || 760);
+      var w = window.innerWidth || document.documentElement.clientWidth || 360;
+      return { w: Math.round(w), h: Math.round(h) };
+    }
+
+    function v133ReflowChartsNow() {
+      if (lwChart && elStage) {
+        var sw = elStage.clientWidth;
+        var sh = elStage.clientHeight;
+        if (sw > 40 && sh > 40) {
+          lwChart.applyOptions({
+            width: sw,
+            height: sh,
+            rightPriceScale: { visible: true }
+          });
+        }
+        updateLiveOverlay();
+        renderDrawings();
+      } else if (candles.length) {
+        drawFallback();
+      }
+      resizeExtraPanes();
+    }
+
     function applyPaneGeometry() {
       var lay = MULTI_MAP[multiLayout] || MULTI_LAYOUTS[0];
       var b0 = lay.boxes[0];
+      var dims = v133GetSplitBaseDims();
 
-      /* Pane 1 (#stage) exact layout box */
+      /* Pane 1 (#stage) exact pixel layout box so right price bar is 100% visible in split mode! */
       if (multiLayout === '1') {
-        elStage.style.left = '0';
-        elStage.style.top = '0';
-        elStage.style.width = '100vw';
-        elStage.style.height = '100dvh';
+        elStage.style.left = '0px';
+        elStage.style.top = '0px';
+        elStage.style.right = '0px';
+        elStage.style.width = dims.w + 'px';
+        elStage.style.height = dims.h + 'px';
       } else {
-        elStage.style.left = b0.l + 'vw';
-        elStage.style.top = b0.t + 'dvh';
-        elStage.style.width = b0.w + 'vw';
-        elStage.style.height = b0.h + 'dvh';
+        elStage.style.right = 'auto';
+        elStage.style.bottom = 'auto';
+        elStage.style.left = Math.round(dims.w * b0.l / 100) + 'px';
+        elStage.style.top = Math.round(dims.h * b0.t / 100) + 'px';
+        elStage.style.width = Math.round(dims.w * b0.w / 100) + 'px';
+        elStage.style.height = Math.round(dims.h * b0.h / 100) + 'px';
       }
       elStage.classList.toggle('pane-focused', multiLayout !== '1' && focusedPaneIdx === 0);
 
-      /* Extra Panes exact layout boxes */
+      /* Extra Panes exact pixel layout boxes */
       for (var i = 0; i < extraPanes.length; i++) {
         var p = extraPanes[i];
         var box = lay.boxes[i + 1] || { l: 50, t: 0, w: 50, h: 100 };
@@ -131,10 +194,10 @@
         p.el.classList.toggle('maximized', isMax);
         p.el.classList.toggle('pane-focused', focusedPaneIdx === (i + 1));
         if (!isMax) {
-          p.el.style.left = box.l + 'vw';
-          p.el.style.top = box.t + 'dvh';
-          p.el.style.width = box.w + 'vw';
-          p.el.style.height = box.h + 'dvh';
+          p.el.style.left = Math.round(dims.w * box.l / 100) + 'px';
+          p.el.style.top = Math.round(dims.h * box.t / 100) + 'px';
+          p.el.style.width = Math.round(dims.w * box.w / 100) + 'px';
+          p.el.style.height = Math.round(dims.h * box.h / 100) + 'px';
         }
         var maxBtn = document.getElementById('mcMaxBtn_' + p.uid);
         if (maxBtn) {
@@ -143,18 +206,16 @@
         }
       }
 
-      /* Resize all LightweightCharts instances cleanly after DOM layout settles */
-      requestAnimationFrame(function() {
-        if (lwChart && elStage) {
-          lwChart.applyOptions({ width: elStage.clientWidth, height: elStage.clientHeight });
-          updateLiveOverlay();
-          renderDrawings();
-        } else if (candles.length) {
-          drawFallback();
-        }
-        resizeExtraPanes();
-      });
+      /* Dual-pass resize (rAF + 120ms settle) guarantees left chart price bar & drawings always align cleanly! */
+      requestAnimationFrame(v133ReflowChartsNow);
+      setTimeout(v133ReflowChartsNow, 130);
     }
+
+    window.v133ReapplyMultiGeometry = function() {
+      if (typeof multiLayout !== 'undefined' && multiLayout && multiLayout !== '1') {
+        applyPaneGeometry();
+      }
+    };
 
     function resizeExtraPanes() {
       for (var i = 0; i < extraPanes.length; i++) {
@@ -162,7 +223,13 @@
         if (p.chart && p.chartBox) {
           var w = p.chartBox.clientWidth;
           var h = p.chartBox.clientHeight;
-          if (w > 20 && h > 20) p.chart.applyOptions({ width: w, height: h });
+          if (w > 20 && h > 20) {
+            p.chart.applyOptions({ width: w, height: h, rightPriceScale: { visible: true } });
+            runInExtraPane(p, function() {
+              updateLiveOverlay();
+              renderDrawings();
+            });
+          }
         }
       }
     }

@@ -35,6 +35,7 @@
           strokesByScope: v75PencilState.strokesByScope
         }));
       } catch (e) {}
+      if (typeof window.v133SyncSplitDrawings === 'function') window.v133SyncSplitDrawings();
     }
 
     function v75GetPencilScope() {

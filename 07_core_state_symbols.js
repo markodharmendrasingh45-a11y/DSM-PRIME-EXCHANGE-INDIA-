@@ -230,12 +230,13 @@
     function saveDrawings() {
       try { window.__dsmLS.setItem('dsm_clean_drawings_v1', JSON.stringify(drawingsBySym)); } catch (e) {}
       updateDrawCountUi();
+      if (typeof window.v133SyncSplitDrawings === 'function') window.v133SyncSplitDrawings();
     }
 
     function getDrawingScopeKey() {
       var base = currentSym || 'BTCUSD';
-      var prof = (typeof window.__DSM_APP_MODE === 'string' && window.__DSM_APP_MODE) ? window.__DSM_APP_MODE : 'manual';
-      if (activeCtxPaneUid) return 'P_' + prof + '_PANE_' + activeCtxPaneUid + '_' + base;
+      var prof = 'real';
+      /* v133: Share drawings & pencil strokes cleanly per symbol across ALL split panes! */
       if (typeof replayState !== 'undefined' && replayState && replayState.active) return 'P_replay_' + base;
       if (prof === 'manual') return base;
       return 'P_' + prof + '_' + base;

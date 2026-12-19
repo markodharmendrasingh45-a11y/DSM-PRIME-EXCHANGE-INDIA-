@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v132 — ISOLATED PLUGIN MODULE 41: 41_dsm_pro_hybrid_notepad.js */
+/* DSM PRIME EXCHANGE INDIA v133 — ISOLATED PLUGIN MODULE 41: 41_dsm_pro_hybrid_notepad.js */
 /* Professional Hybrid Bug-Report & Chart Notepad + 1-Click Zip-to-GitHub Auto-Uploader:
    - Opens via Left Patti icon (1-tap) OR Top-Right Subtle Double-Tap Zone (double-tap only!)
    - Voice Dictation (hi-IN) + Typing + Quick Issue Tags
@@ -21,6 +21,7 @@
     listening: false,
     speechRec: null,
     rightDblEnabled: true,
+    geminiChatUrl: "https://gemini.google.com/app",
     savedNotes: [],
     ghStatus: { gh_token_saved: false, gh_token_mask: "", github_repo: "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-", github_branch: "main" },
     uploadingZip: false,
@@ -50,13 +51,14 @@
       var po = JSON.parse(rawP);
       if (po && typeof po.rightDblEnabled === "boolean") npState.rightDblEnabled = po.rightDblEnabled;
       if (po && typeof po.draft === "string") npState.noteText = po.draft;
+      if (po && typeof po.geminiChatUrl === "string" && po.geminiChatUrl.trim()) npState.geminiChatUrl = po.geminiChatUrl.trim();
     } catch (e) {}
   }
 
   function saveLocalData() {
     try {
       var s1 = JSON.stringify(npState.savedNotes.slice(0, 30));
-      var s2 = JSON.stringify({ rightDblEnabled: !!npState.rightDblEnabled, draft: String(npState.noteText || "") });
+      var s2 = JSON.stringify({ rightDblEnabled: !!npState.rightDblEnabled, draft: String(npState.noteText || ""), geminiChatUrl: String(npState.geminiChatUrl || "") });
       if (window.__dsmLS) {
         window.__dsmLS.setItem(LS_NOTES_KEY, s1);
         window.__dsmLS.setItem(LS_PREF_KEY, s2);
@@ -108,7 +110,7 @@
   function buildFormattedCopyReport() {
     var ctx = collectLiveContext();
     var lines = [];
-    lines.push("📋 डीएसएम प्राइम रिपोर्ट (संस्करण 132)");
+    lines.push("📋 डीएसएम प्राइम रिपोर्ट (संस्करण 133)");
     lines.push("समय: " + ctx.istNow + " | चार्ट: " + ctx.sym + " (" + ctx.tf + ") | भाव: " + ctx.px);
     if (ctx.stTxt) lines.push("सुपरट्रेंड: " + ctx.stTxt + " | स्क्रीन: " + ctx.orient);
     if (ctx.errs.length) {
@@ -135,9 +137,8 @@
   /* ================= 1-CLICK LIVE CHART SCREENSHOT CAPTURE ================= */
   function captureLiveChartScreenshot() {
     try {
-      var stg = document.getElementById("stage");
-      var w = (stg && stg.clientWidth) ? stg.clientWidth : window.innerWidth || 720;
-      var h = (stg && stg.clientHeight) ? stg.clientHeight : window.innerHeight || 400;
+      var w = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 720) || 720;
+      var h = window.innerHeight || (document.documentElement ? document.documentElement.clientHeight : 400) || 400;
       var scale = Math.min(2, window.devicePixelRatio || 1.5);
       var out = document.createElement("canvas");
       out.width = Math.round(w * scale);
@@ -147,30 +148,52 @@
       c2.fillStyle = "#000000";
       c2.fillRect(0, 0, w, h);
 
-      var stgRect = stg ? stg.getBoundingClientRect() : { left: 0, top: 0 };
-      var canvases = stg ? stg.querySelectorAll("canvas") : document.querySelectorAll("canvas");
+      /* Composite ALL visible chart & drawing canvases across BOTH main #stage AND #extraPanesLayer (full split screen!) */
+      var roots = [document.getElementById("stage"), document.getElementById("extraPanesLayer")];
       var drawn = 0;
-      for (var i = 0; i < canvases.length; i++) {
-        var cv = canvases[i];
-        if (!cv || cv.width < 10 || cv.height < 10) continue;
-        var r = cv.getBoundingClientRect();
-        if (r.width < 10 || r.height < 10) continue;
-        try {
-          c2.drawImage(cv, r.left - stgRect.left, r.top - stgRect.top, r.width, r.height);
-          drawn++;
-        } catch (eDraw) {}
+      for (var ri = 0; ri < roots.length; ri++) {
+        var rootEl = roots[ri];
+        if (!rootEl) continue;
+        var stStyle = getComputedStyle(rootEl);
+        if (stStyle && (stStyle.display === "none" || stStyle.visibility === "hidden")) continue;
+        var canvases = rootEl.querySelectorAll("canvas");
+        for (var i = 0; i < canvases.length; i++) {
+          var cv = canvases[i];
+          if (!cv || cv.width < 10 || cv.height < 10) continue;
+          var r = cv.getBoundingClientRect();
+          if (r.width < 10 || r.height < 10) continue;
+          try {
+            c2.drawImage(cv, r.left, r.top, r.width, r.height);
+            drawn++;
+          } catch (eDraw) {}
+        }
       }
 
-      /* Stamp crisp live info header bar at top-left so Gemini sees exact live context! */
+      /* Draw crisp subtle divider outline around split panes if split screen is active */
+      var stgEl = document.getElementById("stage");
+      var isSplit = !!(stgEl && stgEl.classList.contains("multi-active"));
+      if (isSplit) {
+        var sr = stgEl.getBoundingClientRect();
+        c2.strokeStyle = "#475569";
+        c2.lineWidth = 1.5;
+        c2.strokeRect(sr.left, sr.top, sr.width, sr.height);
+        var epCards = document.querySelectorAll("#extraPanesLayer .mc-pane");
+        for (var k = 0; k < epCards.length; k++) {
+          var er = epCards[k].getBoundingClientRect();
+          if (er.width > 20 && er.height > 20) c2.strokeRect(er.left, er.top, er.width, er.height);
+        }
+      }
+
+      /* Stamp crisp live info header bar at top-left */
       var ctx = collectLiveContext();
-      c2.fillStyle = "rgba(4, 8, 18, 0.88)";
-      c2.fillRect(8, 8, Math.min(w - 16, 440), 42);
+      c2.fillStyle = "rgba(4, 8, 18, 0.90)";
+      c2.fillRect(8, 8, Math.min(w - 16, 460), 42);
       c2.strokeStyle = "#FFE047";
       c2.lineWidth = 1.2;
-      c2.strokeRect(8, 8, Math.min(w - 16, 440), 42);
+      c2.strokeRect(8, 8, Math.min(w - 16, 460), 42);
       c2.fillStyle = "#FFE047";
       c2.font = "bold 12px system-ui, sans-serif";
-      c2.fillText("DSM PRIME v132 · " + ctx.sym + " (" + ctx.tf + ") · भाव: " + ctx.px, 16, 25);
+      c2.fillText("DSM PRIME v133" + (isSplit ? " (स्प्लिट)" : "") + " · " + ctx.sym + " (" + ctx.tf + ") · भाव: " + ctx.px, 16, 25);
       c2.fillStyle = "#00FFAA";
       c2.font = "bold 10.5px system-ui, sans-serif";
       c2.fillText(ctx.istNow + (ctx.stTxt ? (" · " + ctx.stTxt) : ""), 16, 42);
@@ -180,10 +203,10 @@
       npState.screenshots.push({
         id: "SC_" + Date.now(),
         dataUrl: dataUrl,
-        label: "लाइव चार्ट (" + ctx.sym + " · " + ctx.px + ")",
+        label: (isSplit ? "पूरा स्प्लिट चार्ट (" : "लाइव चार्ट (") + ctx.sym + " · " + ctx.px + ")",
         ts: ctx.istNow
       });
-      toast(drawn > 0 ? "📸 लाइव चार्ट स्क्रीनशॉट नोटपैड में जुड़ गया!" : "📸 स्क्रीन स्नैपशॉट जुड़ गया!");
+      toast(drawn > 0 ? "📸 पूरा लाइव चार्ट स्क्रीनशॉट नोटपैड में जुड़ गया!" : "📸 स्क्रीन स्नैपशॉट जुड़ गया!");
       renderNotepad();
     } catch (e) {
       toast("⚠ चार्ट स्नैपशॉट नहीं बन सका — गैलरी से स्क्रीनशॉट जोड़ें");
@@ -313,7 +336,7 @@
       bd.innerHTML =
         '<div id="v132NpPanel" role="dialog" aria-label="डीएसएम हाइब्रिड नोटपैड">' +
           '<div class="v132-hd">' +
-            '<div class="v132-hd-t"><span>📝 हाइब्रिड नोटपैड व अपलोडर</span><span class="v132-bdg">संस्करण 132</span></div>' +
+            '<div class="v132-hd-t"><span>📝 हाइब्रिड नोटपैड व अपलोडर</span><span class="v132-bdg">संस्करण 133</span></div>' +
             '<button type="button" class="v132-x" onclick="closeV132Notepad(event)" title="बंद करें">✕</button>' +
           '</div>' +
           '<div class="v132-tabs">' +
@@ -372,15 +395,26 @@
         + scHtml
         + '</div>';
 
-      /* 2. Auto-Formatted Pro Copy Box */
+      /* 2. Auto-Formatted Pro Copy Box + Direct 1-Tap Send to Gemini Chat */
       html += '<div class="v132-card grn">'
-        + '<div class="v132-row"><strong style="font-size:10.8px;color:#00FFAA;">📋 प्रोफेशनल कॉपी बॉक्स (जेमिनी को भेजने हेतु तैयार)</strong><span style="font-size:8.2px;color:#94A3B8;">ऑटो-अपडेट</span></div>'
+        + '<div class="v132-row"><strong style="font-size:10.8px;color:#00FFAA;">📋 प्रोफेशनल कॉपी बॉक्स व सीधा जेमिनी लिंक</strong><span style="font-size:8.2px;color:#94A3B8;">ऑटो-अपडेट</span></div>'
         + '<div id="v132CopyPreviewBox" class="v132-copybox">' + esc(buildFormattedCopyReport()) + '</div>'
-        + '<button type="button" class="v132-btn solid" style="width:100%;" onclick="v132CopyFullReport(event)">📋 पूरी रिपोर्ट 1-क्लिक कॉपी करें</button>'
+        + '<button type="button" class="v132-btn solid" style="width:100%;" onclick="v133SendDirectlyToGemini(event)">🚀 सीधे जेमिनी में भेजें (कॉपी + स्क्रीनशॉट सेव + चैट खोलें)</button>'
+        + '<div class="v132-g2">'
+        + '  <button type="button" class="v132-btn grn" onclick="v132CopyFullReport(event)">📋 पूरी रिपोर्ट कॉपी</button>'
+        + '  <button type="button" class="v132-btn gld" onclick="v133CopyOnlyMyNote(event)">📝 केवल मेरा नोट कॉपी</button>'
+        + '</div>'
         + '<div class="v132-g3">'
-        + '  <button type="button" class="v132-btn cyn" onclick="v132ShareReportAndShot(event)">📤 शेयर करें</button>'
+        + '  <button type="button" class="v132-btn cyn" onclick="v132ShareReportAndShot(event)">📤 साथ शेयर करें</button>'
         + '  <button type="button" class="v132-btn gld" onclick="v132SaveToHistory(event)">💾 सेव करें</button>'
         + '  <button type="button" class="v132-btn red" onclick="v132ClearDraft(event)">🗑 साफ़ करें</button>'
+        + '</div>'
+        + '<div style="margin-top:3px;">'
+        + '  <div class="v132-sub" style="color:#FFE047;margin-bottom:3px;">🔗 मेरी जेमिनी चैट का लिंक (1 बार सेव करें, हर बार ठीक यही चैट खुलेगी):</div>'
+        + '  <div style="display:flex;gap:4px;">'
+        + '    <input id="v133GemUrlInp" class="v132-inp" style="flex:1;height:28px;font-size:9.5px;" type="url" value="' + esc(npState.geminiChatUrl || "https://gemini.google.com/app") + '" placeholder="https://gemini.google.com/app/..." />'
+        + '    <button type="button" class="v132-btn grn" style="height:28px;font-size:8.6px;" onclick="v133SaveGeminiUrl(event)">💾 सेव</button>'
+        + '  </div>'
         + '</div>'
         + '<div class="v132-row" style="margin-top:2px;"><span class="v132-sub">दाएँ ऊपर कोने में डबल-टैप आइकन (📝) दिखाएँ</span>'
         + '<button type="button" class="v132-btn ' + (npState.rightDblEnabled ? 'grn' : 'red') + '" style="height:24px;font-size:8.4px;" onclick="v132ToggleRightDbl(event)">' + (npState.rightDblEnabled ? 'चालू' : 'बंद') + '</button></div>'
@@ -592,6 +626,64 @@
       }
     } catch (e) {}
     fallbackCopy(rep);
+  };
+
+  window.v133CopyOnlyMyNote = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var txt = String(npState.noteText || "").trim();
+    if (!txt) { toast("पहले ऊपर कुछ लिखें या बोलें"); return; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function() {
+          toast("📝 केवल आपका लिखा हुआ नोट कॉपी हो गया!");
+        }).catch(function() { fallbackCopy(txt); });
+        return;
+      }
+    } catch (e) {}
+    fallbackCopy(txt);
+  };
+
+  window.v133SaveGeminiUrl = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var inp = document.getElementById("v133GemUrlInp");
+    var u = inp ? String(inp.value || "").trim() : "";
+    if (!u || u.indexOf("http") !== 0) u = "https://gemini.google.com/app";
+    npState.geminiChatUrl = u;
+    saveLocalData();
+    toast("✅ जेमिनी चैट का लिंक सुरक्षित सेव हो गया");
+    renderNotepad();
+  };
+
+  window.v133SendDirectlyToGemini = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var inp = document.getElementById("v133GemUrlInp");
+    if (inp && inp.value && inp.value.trim().indexOf("http") === 0) {
+      npState.geminiChatUrl = inp.value.trim();
+      saveLocalData();
+    }
+    var rep = buildFormattedCopyReport();
+    /* 1. Copy report immediately */
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(rep).catch(function() { fallbackCopy(rep); });
+      else fallbackCopy(rep);
+    } catch (eC) { fallbackCopy(rep); }
+
+    /* 2. Download newest screenshot so it sits at #1 in gallery for 1-tap attach */
+    if (npState.screenshots.length) {
+      try {
+        var lastShot = npState.screenshots[npState.screenshots.length - 1];
+        var a = document.createElement("a");
+        a.href = lastShot.dataUrl;
+        a.download = "DSM_Chart_" + Date.now() + ".png";
+        a.click();
+      } catch (eD) {}
+    }
+
+    toast("🚀 रिपोर्ट कॉपी व स्क्रीनशॉट सेव हो गया — अब आपकी जेमिनी चैट खुल रही है...");
+    var targetUrl = (npState.geminiChatUrl && npState.geminiChatUrl.indexOf("http") === 0) ? npState.geminiChatUrl : "https://gemini.google.com/app";
+    setTimeout(function() {
+      try { window.open(targetUrl, "_blank", "noopener"); } catch (eO) { window.location.href = targetUrl; }
+    }, 350);
   };
 
   function fallbackCopy(txt) {
