@@ -1262,7 +1262,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 129</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 130</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -1292,7 +1292,7 @@
       : (c.clonedVoiceMode === "acoustic_profile" ? "🟡 निजी आवाज़ प्रोफ़ाइल सक्रिय" : "नीचे से 1-क्लिक में क्लोन बनाएँ");
 
     html += '<div class="v92-card" style="border-color:#FFE047;">'
-      + '<div class="v92-row"><strong>🎧 मुख्य जेमिनी एआई आवाज़ चुनें (पूरे ऐप के हर स्पीकर हेतु)</strong><span style="font-size:8.4px;color:#00FFAA;">● 100% जेमिनी</span></div>'
+      + '<div class="v92-row"><strong>🎧 मुख्य जेमिनी एआई आवाज़ चुनें (पूरे ऐप के हर स्पीकर हेतु)</strong><span style="font-size:8.4px;color:' + (vs.gemini_key_saved ? (vs.gemini_cooldown_rem > 0 ? "#FFE047" : "#00FFAA") : "#FF7A90") + ';">' + (!vs.gemini_key_saved ? "⚠ नीचे कुंजी सेव करें" : (vs.gemini_cooldown_rem > 0 ? ("⏳ कूलडाउन " + vs.gemini_cooldown_rem + "s · बैकअप चालू") : "● जेमिनी तैयार")) + '</span></div>'
       + '<span class="v92-sub">आपकी चुनी हुई जेमिनी आवाज़ पूरे ऐप के हर स्पीकर पर चलेगी; गूगल की मुफ़्त सीमा (429) आने पर अबाध बैकअप आवाज़ स्वतः संभाल लेगी ताकि कोई भी स्पीकर कभी बंद न हो:</span>'
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Kore" ? "on" : "") + '" onclick="v124PickTopVoice(\'Kore\',event)">👩 महिला 1 · कोर<span class="v92-sub">दमदार व स्पष्ट हिंदी</span></button>'

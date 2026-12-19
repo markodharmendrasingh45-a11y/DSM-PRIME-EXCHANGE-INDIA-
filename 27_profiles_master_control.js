@@ -348,8 +348,8 @@
       enabled: true,
       mode: 'LIVE',
       coin: 'ETH',
-      trade_mode: 'futures_only',
-      tf: '1h',
+      trade_mode: 'options_only',
+      tf: '10m',
       lot_mode: 'auto_pct',
       smart_tsl_limit_mode: true,
       bot_internal_tsl_only: true,
@@ -359,8 +359,20 @@
       futures_min_inr: 0,
       spike_sl_pct: 0,
       same_dir_lock: false,
-      opt_max_prem_usd: 100,
-      opt_risk_pct: 2,
+      futures_enabled: false,
+      options_enabled: true,
+      auto_fallback_futures: true,
+      opt_max_prem_usd: 1.0,
+      opt_eth_lots: 100,
+      opt_btc_lots: 1000,
+      opt_coin_mode: 'both_first',
+      opt_limit_en_ex: true,
+      opt_next_day_after_5pm: true,
+      rr_sl_pct: 25,
+      rr_mult: 3,
+      rr_reentry_enabled: true,
+      rr_reentry_cooldown_sec: 5,
+      opt_risk_pct: 100,
       opt_expiry_guard: true,
       bank_alert_enabled: true,
       usd_inr: 85,
@@ -404,7 +416,19 @@
       c.futures_min_inr = isFinite(Number(c.futures_min_inr)) ? Math.max(0, Math.min(10000000, Number(c.futures_min_inr))) : 0;
       c.spike_sl_pct = isFinite(Number(c.spike_sl_pct)) ? Math.max(0, Math.min(95, Number(c.spike_sl_pct))) : 0;
       c.same_dir_lock = !!c.same_dir_lock;
-      c.opt_max_prem_usd = isFinite(Number(c.opt_max_prem_usd)) ? Math.max(1, Math.min(100000, Number(c.opt_max_prem_usd))) : 100;
+      c.futures_enabled = (typeof raw === 'object' && raw && 'futures_enabled' in raw) ? !!raw.futures_enabled : (c.trade_mode === 'futures_only' || c.trade_mode === 'both');
+      c.options_enabled = (typeof raw === 'object' && raw && 'options_enabled' in raw) ? !!raw.options_enabled : (c.trade_mode === 'options_only' || c.trade_mode === 'both');
+      c.auto_fallback_futures = (c.auto_fallback_futures !== false);
+      c.opt_max_prem_usd = isFinite(Number(c.opt_max_prem_usd)) ? Math.max(0.05, Math.min(100000, Number(c.opt_max_prem_usd))) : 1.0;
+      c.opt_eth_lots = isFinite(Number(c.opt_eth_lots)) ? Math.max(1, Math.min(100000, Math.round(Number(c.opt_eth_lots)))) : 100;
+      c.opt_btc_lots = isFinite(Number(c.opt_btc_lots)) ? Math.max(1, Math.min(500000, Math.round(Number(c.opt_btc_lots)))) : 1000;
+      if (['both_first', 'ETH', 'BTC'].indexOf(c.opt_coin_mode) === -1) c.opt_coin_mode = 'both_first';
+      c.opt_limit_en_ex = (c.opt_limit_en_ex !== false);
+      c.opt_next_day_after_5pm = (c.opt_next_day_after_5pm !== false);
+      c.rr_sl_pct = isFinite(Number(c.rr_sl_pct)) ? Math.max(0, Math.min(95, Number(c.rr_sl_pct))) : 25;
+      c.rr_mult = isFinite(Number(c.rr_mult)) ? Math.max(1, Math.min(10, Number(c.rr_mult))) : 3;
+      c.rr_reentry_enabled = (c.rr_reentry_enabled !== false);
+      c.rr_reentry_cooldown_sec = isFinite(Number(c.rr_reentry_cooldown_sec)) ? Math.max(2, Math.min(60, Number(c.rr_reentry_cooldown_sec))) : 5;
       c.opt_risk_pct = isFinite(Number(c.opt_risk_pct)) ? Math.max(0.5, Math.min(100, Number(c.opt_risk_pct))) : 2;
       c.opt_expiry_guard = (c.opt_expiry_guard !== false);
       c.bank_alert_enabled = (c.bank_alert_enabled !== false);
@@ -613,7 +637,7 @@
       var tfs = ['5s','1m','3m','5m','10m','15m','30m','45m','75m','1h','2h','4h','6h','12h','1d'];
       var h = '';
       h += '<div class="bk-card" style="border-color:#00FFAA;">'
-        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 113</span></div>'
+        + '<div class="bk-card-hd"><span>⚙ 100% मास्टर कंट्रोल (फोन + वीपीएस + गिटहब)</span><span style="font-size:8.6px;color:#00FFAA;">संस्करण 130</span></div>'
         + '<div style="font-size:9px;color:#FFE047;background:#040812;border:1px solid #1E293B;border-radius:6px;padding:5px 7px;line-height:1.4;">'
         + 'स्थिति: ' + bkEsc(window.__v74LastSyncStatus)
         + (brokerState.renkoLiveInfo ? ('<br><span style="color:#00FFAA;font-weight:900;">' + bkEsc(brokerState.renkoLiveInfo) + '</span>') : '')
@@ -691,7 +715,7 @@
         + '  <div><div class="mc-lbl"><span>डॉलर दर ₹</span></div><input class="mc-inp" type="number" min="50" max="200" step="0.5" value="' + c.usd_inr + '" oninput="v74McInp(\'usd_inr\',this.value,true)" /></div>'
         + '</div>'
         + '<div class="mc-grid-2" style="margin-top:4px;">'
-        + '  <div><div class="mc-lbl"><span>ऑप्शन अधिकतम $</span></div><input class="mc-inp" type="number" min="1" max="10000" step="1" value="' + c.opt_max_prem_usd + '" oninput="v74McInp(\'opt_max_prem_usd\',this.value,true)" /></div>'
+        + '  <div><div class="mc-lbl"><span>ऑप्शन अधिकतम $</span></div><input class="mc-inp" type="number" min="0.05" max="10000" step="0.1" value="' + c.opt_max_prem_usd + '" oninput="v74McInp(\'opt_max_prem_usd\',this.value,true)" /></div>'
         + '  <div><div class="mc-lbl"><span>ऑटो फंड उपयोग %</span></div><input class="mc-inp" type="number" min="1" max="100" step="1" value="' + c.auto_pct + '" oninput="v74McInp(\'auto_pct\',this.value,true)" /></div>'
         + '</div>'
         + '<div class="mc-grid-3" style="margin-top:5px;">'

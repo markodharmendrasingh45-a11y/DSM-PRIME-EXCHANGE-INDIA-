@@ -40,7 +40,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 129
+DSM_VPS_VERSION = 130
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1509,7 +1509,7 @@ MASTER_CONFIG_DEFAULT = {
     "enabled": True,
     "mode": "LIVE",
     "coin": "ETH",
-    "trade_mode": "futures_only",
+    "trade_mode": "options_only",
     "tf": "10m",
     "lot_mode": "auto_pct",
     "fixed_lots": 1,
@@ -1520,8 +1520,20 @@ MASTER_CONFIG_DEFAULT = {
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
     "same_dir_lock": False,
-    "opt_max_prem_usd": 100.0,
-    "opt_risk_pct": 2.0,
+    "futures_enabled": False,
+    "options_enabled": True,
+    "auto_fallback_futures": True,
+    "opt_max_prem_usd": 1.0,
+    "opt_eth_lots": 100,
+    "opt_btc_lots": 1000,
+    "opt_coin_mode": "both_first",
+    "opt_limit_en_ex": True,
+    "opt_next_day_after_5pm": True,
+    "rr_sl_pct": 25.0,
+    "rr_mult": 3.0,
+    "rr_reentry_enabled": True,
+    "rr_reentry_cooldown_sec": 5.0,
+    "opt_risk_pct": 100.0,
     "opt_expiry_guard": True,
     "bank_alert_enabled": True,
     "usd_inr": 85.0,
@@ -1560,8 +1572,26 @@ def sanitize_master_config(raw):
     cfg["enabled"] = bool(cfg.get("enabled", True))
     cfg["mode"] = "LIVE" if str(cfg.get("mode", "LIVE")).upper() == "LIVE" else "TEST"
     cfg["coin"] = "ETH" if str(cfg.get("coin", "ETH")).upper() == "ETH" else "BTC"
-    tm = str(cfg.get("trade_mode", "futures_only")).lower()
-    cfg["trade_mode"] = tm if tm in ("futures_only", "options_only", "both") else "futures_only"
+    raw_has_fe = isinstance(raw, dict) and ("futures_enabled" in raw)
+    raw_has_oe = isinstance(raw, dict) and ("options_enabled" in raw)
+    tm_in = str((raw or {}).get("trade_mode") or cfg.get("trade_mode") or "options_only").lower() if isinstance(raw, dict) else str(cfg.get("trade_mode") or "options_only").lower()
+    if tm_in not in ("futures_only", "options_only", "both"):
+        tm_in = "options_only"
+    if raw_has_fe or raw_has_oe:
+        fe = bool(cfg.get("futures_enabled", False))
+        oe = bool(cfg.get("options_enabled", True))
+        if fe and oe:
+            tm_in = "both"
+        elif oe:
+            tm_in = "options_only"
+        elif fe:
+            tm_in = "futures_only"
+    else:
+        fe = (tm_in in ("futures_only", "both"))
+        oe = (tm_in in ("options_only", "both"))
+    cfg["futures_enabled"] = fe
+    cfg["options_enabled"] = oe
+    cfg["trade_mode"] = tm_in
     tf = str(cfg.get("tf", "5m"))
     cfg["tf"] = tf if tf in TF_SECONDS_MAP else "10m"
     lm = str(cfg.get("lot_mode", "auto_pct")).lower()
@@ -1589,10 +1619,36 @@ def sanitize_master_config(raw):
     except Exception:
         cfg["spike_sl_pct"] = 0.0
     cfg["same_dir_lock"] = bool(cfg.get("same_dir_lock", False))
+    cfg["auto_fallback_futures"] = bool(cfg.get("auto_fallback_futures", True))
     try:
-        cfg["opt_max_prem_usd"] = max(1.0, min(100000.0, float(cfg.get("opt_max_prem_usd", 100.0))))
+        cfg["opt_max_prem_usd"] = max(0.05, min(100000.0, float(cfg.get("opt_max_prem_usd", 1.0))))
     except Exception:
-        cfg["opt_max_prem_usd"] = 100.0
+        cfg["opt_max_prem_usd"] = 1.0
+    try:
+        cfg["opt_eth_lots"] = max(1, min(100000, int(float(cfg.get("opt_eth_lots", 100)))))
+    except Exception:
+        cfg["opt_eth_lots"] = 100
+    try:
+        cfg["opt_btc_lots"] = max(1, min(500000, int(float(cfg.get("opt_btc_lots", 1000)))))
+    except Exception:
+        cfg["opt_btc_lots"] = 1000
+    ocm = str(cfg.get("opt_coin_mode", "both_first")).strip()
+    cfg["opt_coin_mode"] = ocm if ocm in ("both_first", "ETH", "BTC") else "both_first"
+    cfg["opt_limit_en_ex"] = bool(cfg.get("opt_limit_en_ex", True))
+    cfg["opt_next_day_after_5pm"] = bool(cfg.get("opt_next_day_after_5pm", True))
+    try:
+        cfg["rr_sl_pct"] = max(0.0, min(95.0, float(cfg.get("rr_sl_pct", 25.0))))
+    except Exception:
+        cfg["rr_sl_pct"] = 25.0
+    try:
+        cfg["rr_mult"] = max(1.0, min(10.0, float(cfg.get("rr_mult", 3.0))))
+    except Exception:
+        cfg["rr_mult"] = 3.0
+    cfg["rr_reentry_enabled"] = bool(cfg.get("rr_reentry_enabled", True))
+    try:
+        cfg["rr_reentry_cooldown_sec"] = max(2.0, min(60.0, float(cfg.get("rr_reentry_cooldown_sec", 5.0))))
+    except Exception:
+        cfg["rr_reentry_cooldown_sec"] = 5.0
     try:
         cfg["opt_risk_pct"] = max(0.5, min(100.0, float(cfg.get("opt_risk_pct", 2.0))))
     except Exception:
@@ -1687,7 +1743,19 @@ def apply_master_config_to_runtime(cfg):
     DSMAUTOSP_VPS_STATE["futures_min_inr"] = cfg["futures_min_inr"]
     DSMAUTOSP_VPS_STATE["spike_sl_pct"] = cfg["spike_sl_pct"]
     DSMAUTOSP_VPS_STATE["same_dir_lock"] = cfg["same_dir_lock"]
+    DSMAUTOSP_VPS_STATE["futures_enabled"] = bool(cfg.get("futures_enabled", False))
+    DSMAUTOSP_VPS_STATE["options_enabled"] = bool(cfg.get("options_enabled", True))
+    DSMAUTOSP_VPS_STATE["auto_fallback_futures"] = bool(cfg.get("auto_fallback_futures", True))
     DSMAUTOSP_VPS_STATE["opt_max_prem_usd"] = cfg["opt_max_prem_usd"]
+    DSMAUTOSP_VPS_STATE["opt_eth_lots"] = int(cfg.get("opt_eth_lots", 100))
+    DSMAUTOSP_VPS_STATE["opt_btc_lots"] = int(cfg.get("opt_btc_lots", 1000))
+    DSMAUTOSP_VPS_STATE["opt_coin_mode"] = str(cfg.get("opt_coin_mode", "both_first"))
+    DSMAUTOSP_VPS_STATE["opt_limit_en_ex"] = bool(cfg.get("opt_limit_en_ex", True))
+    DSMAUTOSP_VPS_STATE["opt_next_day_after_5pm"] = bool(cfg.get("opt_next_day_after_5pm", True))
+    DSMAUTOSP_VPS_STATE["rr_sl_pct"] = float(cfg.get("rr_sl_pct", 25.0))
+    DSMAUTOSP_VPS_STATE["rr_mult"] = float(cfg.get("rr_mult", 3.0))
+    DSMAUTOSP_VPS_STATE["rr_reentry_enabled"] = bool(cfg.get("rr_reentry_enabled", True))
+    DSMAUTOSP_VPS_STATE["rr_reentry_cooldown_sec"] = float(cfg.get("rr_reentry_cooldown_sec", 5.0))
     DSMAUTOSP_VPS_STATE["opt_risk_pct"] = cfg["opt_risk_pct"]
     DSMAUTOSP_VPS_STATE["opt_expiry_guard"] = cfg["opt_expiry_guard"]
     DSMAUTOSP_VPS_STATE["bank_alert_enabled"] = cfg["bank_alert_enabled"]
@@ -2083,7 +2151,21 @@ DSMAUTOSP_VPS_STATE = {
     "futures_min_inr": 0.0,
     "spike_sl_pct": 0.0,
     "same_dir_lock": False,
-    "opt_max_prem_usd": 100.0,
+    "futures_enabled": False,
+    "options_enabled": True,
+    "auto_fallback_futures": True,
+    "opt_max_prem_usd": 1.0,
+    "opt_eth_lots": 100,
+    "opt_btc_lots": 1000,
+    "opt_coin_mode": "both_first",
+    "opt_limit_en_ex": True,
+    "opt_next_day_after_5pm": True,
+    "rr_sl_pct": 25.0,
+    "rr_mult": 3.0,
+    "rr_reentry_enabled": True,
+    "rr_reentry_cooldown_sec": 5.0,
+    "pending_reentry": None,
+    "last_tp_reentry_ts": 0.0,
     "opt_risk_pct": 2.0,
     "opt_expiry_guard": True,
     "bank_alert_enabled": True,
@@ -2110,7 +2192,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v129 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v130 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -2361,6 +2443,36 @@ def _dsm_apply_v112_candles_only_once():
         save_master_config(cur)
         DSMAUTOSP_VPS_STATE["renko_live_info"] = ""
         set_state("v112_candles_only_applied", True)
+    except Exception:
+        pass
+
+
+def _dsm_apply_v130_option_futures_control_once():
+    """One-time v130 upgrade: activates $1 nearest-to-spot Options + Auto-Shift Futures + 25% SL / 75% (1:3) TP + Auto Re-Entry starting TODAY!"""
+    try:
+        if get_state("v130_opt_fut_ctrl_applied", False):
+            return
+        cur = load_master_config()
+        cur["enabled"] = True
+        cur["mode"] = "LIVE"
+        cur["options_enabled"] = True
+        cur["futures_enabled"] = False
+        cur["auto_fallback_futures"] = True
+        cur["trade_mode"] = "options_only"
+        cur["opt_max_prem_usd"] = 1.0
+        cur["opt_eth_lots"] = 100
+        cur["opt_btc_lots"] = 1000
+        cur["opt_coin_mode"] = "both_first"
+        cur["opt_limit_en_ex"] = True
+        cur["opt_next_day_after_5pm"] = True
+        cur["rr_sl_pct"] = 25.0
+        cur["rr_mult"] = 3.0
+        cur["rr_reentry_enabled"] = True
+        cur["rr_reentry_cooldown_sec"] = 5.0
+        cur["auto_pct"] = 100.0
+        cur["opt_risk_pct"] = 100.0
+        save_master_config(cur)
+        set_state("v130_opt_fut_ctrl_applied", True)
     except Exception:
         pass
 
@@ -3234,6 +3346,12 @@ _DSM_GEM_TTS_COOLDOWN_UNTIL = 0.0
 _DSM_GEM_TTS_LAST_ERR = ""
 
 
+def _dsm_reset_gem_tts_cooldown():
+    global _DSM_GEM_TTS_COOLDOWN_UNTIL, _DSM_GEM_TTS_LAST_ERR
+    _DSM_GEM_TTS_COOLDOWN_UNTIL = 0.0
+    _DSM_GEM_TTS_LAST_ERR = ""
+
+
 def _dsm_is_custom_voice_id(vname):
     s = str(vname or "").strip()
     return s.startswith("voice_") or s.startswith("voicekey_") or s.startswith("voices/")
@@ -3278,6 +3396,8 @@ def _dsm_gemini_voices_catalog():
         "ok": True,
         "selected_voice": sel,
         "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
+        "gemini_cooldown_rem": max(0, int(_DSM_GEM_TTS_COOLDOWN_UNTIL - time.time())),
+        "gemini_last_err": str(_DSM_GEM_TTS_LAST_ERR or ""),
         "cloned_voice_name": str(sec.get("gemini_cloned_voice_name") or "").strip(),
         "gemini_key_saved": bool(g_key),
         "gemini_key_mask": (g_key[:6] + "..." + g_key[-4:]) if len(g_key) >= 12 else ("सेव है" if g_key else ""),
@@ -3316,8 +3436,7 @@ def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, time
         rem_cd = max(1, int(_DSM_GEM_TTS_COOLDOWN_UNTIL - now_cd))
         return None, f"जेमिनी मुफ़्त आवाज़ सीमा कूलडाउन ({rem_cd} सेकंड) — बैकअप हिंदी आवाज़ चालू"
 
-    mid = "gemini-3.1-flash-tts-preview"
-    url = f"{_DSM_GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+    tts_models = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
     v_cfg = {"voice": vname} if is_custom else {"prebuiltVoiceConfig": {"voiceName": vname}}
     payload = {
         "contents": [{"role": "user", "parts": [{"text": clean}]}],
@@ -3326,65 +3445,84 @@ def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, time
             "speechConfig": {"voiceConfig": v_cfg},
         },
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "x-goog-api-key": gk,
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "DSM-Prime-Voice-Studio/128",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        cands = data.get("candidates") or []
-        if not cands:
-            return None, "जेमिनी आवाज़ सर्वर से खाली उत्तर मिला"
-        parts = ((cands[0].get("content") or {}).get("parts") or [])
-        audio_b64 = ""
-        mime_t = "audio/L16;rate=24000"
-        for pt in parts:
-            inl = pt.get("inlineData") or pt.get("inline_data") or {}
-            if inl.get("data"):
-                audio_b64 = str(inl.get("data"))
-                mime_t = str(inl.get("mimeType") or inl.get("mime_type") or mime_t)
-                break
-        if not audio_b64:
-            return None, "जेमिनी से ऑडियो अंश प्राप्त नहीं हुआ"
-        raw_bytes = base64.b64decode(audio_b64)
-        sr = 24000
-        m_sr = re.search(r"rate=(\d+)", mime_t)
-        if m_sr:
+    last_err = "जेमिनी आवाज़ अभी उपलब्ध नहीं है"
+    all_429 = True
+    for mid in tts_models:
+        url = f"{_DSM_GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-goog-api-key": gk,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "DSM-Prime-Voice-Studio/130",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            cands = data.get("candidates") or []
+            if not cands:
+                all_429 = False
+                last_err = f"{mid}: खाली उत्तर"
+                continue
+            parts = ((cands[0].get("content") or {}).get("parts") or [])
+            audio_b64 = ""
+            mime_t = "audio/L16;rate=24000"
+            for pt in parts:
+                inl = pt.get("inlineData") or pt.get("inline_data") or {}
+                if inl.get("data"):
+                    audio_b64 = str(inl.get("data"))
+                    mime_t = str(inl.get("mimeType") or inl.get("mime_type") or mime_t)
+                    break
+            if not audio_b64:
+                all_429 = False
+                last_err = f"{mid}: ऑडियो अंश नहीं मिला"
+                continue
+            raw_bytes = base64.b64decode(audio_b64)
+            sr = 24000
+            m_sr = re.search(r"rate=(\d+)", mime_t)
+            if m_sr:
+                try:
+                    sr = int(m_sr.group(1))
+                except Exception:
+                    sr = 24000
+            wav_bytes = _dsm_pcm16_to_wav(raw_bytes, sample_rate=sr) if ("wav" not in mime_t.lower() and raw_bytes[:4] != b"RIFF") else raw_bytes
+            if cpath and len(wav_bytes) > 1000:
+                try:
+                    with open(cpath, "wb") as f:
+                        f.write(wav_bytes)
+                except Exception:
+                    pass
+            _DSM_GEM_TTS_LAST_ERR = ""
+            return wav_bytes, f"gemini:{vname}:{mid}"
+        except urllib.error.HTTPError as he:
+            eb = ""
             try:
-                sr = int(m_sr.group(1))
-            except Exception:
-                sr = 24000
-        wav_bytes = _dsm_pcm16_to_wav(raw_bytes, sample_rate=sr) if ("wav" not in mime_t.lower() and raw_bytes[:4] != b"RIFF") else raw_bytes
-        if cpath and len(wav_bytes) > 1000:
-            try:
-                with open(cpath, "wb") as f:
-                    f.write(wav_bytes)
+                eb = he.read().decode("utf-8", errors="ignore")[:240]
             except Exception:
                 pass
-        return wav_bytes, f"gemini:{vname}:{mid}"
-    except urllib.error.HTTPError as he:
-        eb = ""
-        try:
-            eb = he.read().decode("utf-8", errors="ignore")[:240]
-        except Exception:
-            pass
-        if he.code == 429:
-            _DSM_GEM_TTS_COOLDOWN_UNTIL = time.time() + 60.0
-            _DSM_GEM_TTS_LAST_ERR = "जेमिनी मुफ़्त आवाज़ सीमा (429) भरी है"
-            return None, "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है — 60 सेकंड के लिए बैकअप आवाज़ चालू"
-        if he.code in (401, 403):
-            return None, "जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है"
-        return None, f"जेमिनी आवाज़ त्रुटि {he.code}: {eb[:80]}"
-    except Exception as e:
-        return None, f"जेमिनी आवाज़ नेटवर्क देरी: {str(e)[:60]}"
+            if he.code == 429:
+                last_err = "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है"
+                continue
+            all_429 = False
+            if he.code in (401, 403):
+                _DSM_GEM_TTS_LAST_ERR = "जेमिनी एपीआई कुंजी अमान्य है"
+                return None, "जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है"
+            last_err = f"जेमिनी आवाज़ त्रुटि {he.code}"
+            continue
+        except Exception as e:
+            all_429 = False
+            last_err = f"जेमिनी आवाज़ नेटवर्क देरी: {str(e)[:50]}"
+            continue
+    if all_429:
+        _DSM_GEM_TTS_COOLDOWN_UNTIL = time.time() + 45.0
+        _DSM_GEM_TTS_LAST_ERR = "जेमिनी मुफ़्त आवाज़ सीमा (429) भरी है"
+        return None, "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है — बैकअप हिंदी आवाज़ चालू"
+    _DSM_GEM_TTS_LAST_ERR = last_err
+    return None, last_err
 
 
 def _dsm_gemini_replicate_voice(payload):
@@ -5018,52 +5156,333 @@ def _dsm_vps_get_live_inr(ak, sk):
         return 0.0
 
 
-def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd, now_ts=None):
-    """Picks ETH/BTC Call or Put option; after 5:00 PM IST strictly selects NEXT DAY expiry."""
-    und = "ETH" if coin == "ETH" else "BTC"
-    csize = 0.01 if und == "ETH" else 0.001
-    usd_inr = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
-    lim_p = max(1.0, float(max_prem_usd or 100.0))
-    max_prem = min(lim_p - 0.1, budget_inr / (csize * usd_inr * 1.09)) if budget_inr > 0 else (lim_p - 0.1)
+def _dsm_extract_strike_from_ticker(t):
+    try:
+        sp = float(t.get("strike_price") or 0)
+        if sp > 0:
+            return sp
+    except Exception:
+        pass
+    sym = str(t.get("symbol") or "").upper()
+    parts = sym.split("-")
+    if len(parts) >= 3:
+        try:
+            return float(parts[2])
+        except Exception:
+            pass
+    return 0.0
+
+
+def _dsm_calc_position_roi_pct(sym, side, entry_px, mark_px, lev=25):
+    """Exact ROI% for both Options (spot premium move) and Futures (leveraged margin move)."""
+    e = float(entry_px or 0.0)
+    m = float(mark_px or 0.0)
+    if e <= 0 or m <= 0:
+        return 0.0
+    is_opt = str(sym or "").upper().startswith(("C-", "P-"))
+    if is_opt:
+        return ((m - e) / e) * 100.0
+    lv = max(1.0, float(lev or 25))
+    raw = ((m - e) / e) if str(side).lower() in ("long", "buy") else ((e - m) / e)
+    return raw * lv * 100.0
+
+
+def _dsm_close_position_smart_limit(ak, sk, csym, use_limit=True, wait_sec=2.5):
+    """Limit EX first (reduce_only at live mark/bid), then guaranteed instant Market close if unfilled."""
+    sym = str(csym or "").upper()
+    if not use_limit:
+        return delta_live_close_position(sym, verify_closed=True)
+    try:
+        _dsm_cancel_symbol_open_orders(ak, sk, sym)
+        pos_list = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+        pos_row = None
+        for p in pos_list:
+            if str(p.get("product_symbol") or "").upper() == sym and int(float(p.get("size") or 0)) != 0:
+                pos_row = p
+                break
+        if not pos_row:
+            return {"ok": True, "closed": []}
+        sz = int(float(pos_row.get("size") or 0))
+        pid = int(pos_row.get("product_id") or 0) or delta_get_product_id(sym)
+        close_side = "sell" if sz > 0 else "buy"
+        mark_px = _dsm_fetch_ticker_mark(sym)
+        if mark_px and mark_px > 0 and pid:
+            lim_p = _dsm_round_tick_px(sym, float(mark_px))
+            r_lim = delta_signed_request(ak, sk, "POST", "/v2/orders", {
+                "product_id": pid,
+                "size": abs(sz),
+                "side": close_side,
+                "order_type": "limit_order",
+                "limit_price": str(lim_p),
+                "reduce_only": True,
+            })
+            ord_o = (r_lim or {}).get("result") or {}
+            oid = int(ord_o.get("id") or 0)
+            if oid > 0:
+                deadline = time.time() + max(1.0, float(wait_sec))
+                while time.time() < deadline:
+                    time.sleep(0.45)
+                    st_o = delta_signed_get(ak, sk, f"/v2/orders/{oid}").get("result") or {}
+                    ost = str(st_o.get("state") or "").lower()
+                    unf = int(float(st_o.get("unfilled_size") or 0))
+                    if ost in ("closed", "filled") or unf == 0:
+                        st_o["_prev_side"] = "long" if sz > 0 else "short"
+                        st_o["_prev_size"] = abs(sz)
+                        st_o["_prev_entry"] = float(pos_row.get("entry_price") or 0)
+                        st_o["_prev_sym"] = sym
+                        return {"ok": True, "closed": [st_o], "used_limit_exit": True}
+                    if ost == "cancelled":
+                        break
+                try:
+                    delta_signed_request(ak, sk, "DELETE", "/v2/orders", {"id": oid, "product_id": pid})
+                    time.sleep(0.15)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return delta_live_close_position(sym, verify_closed=True)
+
+
+def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd, now_ts=None, spot_override=0.0):
+    """
+    v130 Exact Nearest-to-Spot Option Selector:
+    1. Strictly premium <= max_prem_usd (default $1.00 or below — any valid price 0.05..max_prem_usd)
+    2. Selects the strike with MINIMUM DISTANCE from Spot Price (nearest OTM/ATM strike!)
+    3. After 5:00 PM IST (when enabled), strictly selects NEXT DAY's expiry
+    4. Exact Delta Exchange India lot sizing: 1 ETH = 100 lots, 1 BTC = 1000 lots (configurable!)
+    """
+    und = "ETH" if str(coin).upper() == "ETH" else "BTC"
+    lim_p = max(0.05, float(max_prem_usd if max_prem_usd is not None else 1.0))
+    next_day_5pm = bool(DSMAUTOSP_VPS_STATE.get("opt_next_day_after_5pm", True))
+    lots_for_coin = int(DSMAUTOSP_VPS_STATE.get("opt_eth_lots") or 100) if und == "ETH" else int(DSMAUTOSP_VPS_STATE.get("opt_btc_lots") or 1000)
+
     url = f"{DELTA_BASE}/v2/tickers?" + urllib.parse.urlencode({
         "contract_types": "call_options" if want_call else "put_options",
         "underlying_asset_symbols": und,
     })
     rows = http_get_json(url, timeout=12).get("result", []) or []
-    best = None
-    best_sc = -1.0
+    if not rows:
+        return None
+
     now_t = float(now_ts if now_ts is not None else time.time())
     ist_now_dt = datetime.fromtimestamp(now_t + 19800, tz=timezone.utc)
     today_ist_ord = ist_now_dt.date().toordinal()
-    after_5pm_ist = (ist_now_dt.hour * 60 + ist_now_dt.minute) >= (17 * 60)
+    after_5pm_ist = next_day_5pm and ((ist_now_dt.hour * 60 + ist_now_dt.minute) >= (17 * 60))
 
+    spot_px = float(spot_override or 0.0)
+    if spot_px <= 0:
+        for t in rows:
+            sp_try = float(t.get("spot_price") or t.get("underlying_price") or 0)
+            if sp_try > 0:
+                spot_px = sp_try
+                break
+    if spot_px <= 0:
+        spot_px = _dsm_fetch_ticker_mark("ETHUSD" if und == "ETH" else "BTCUSD") or 0.0
+
+    cands = []
     for t in rows:
-        prem = float(t.get("mark_price") or t.get("close") or 0)
-        if prem <= 0.2 or prem >= lim_p:
+        q = t.get("quotes") if isinstance(t.get("quotes"), dict) else {}
+        best_ask = float(q.get("best_ask") or 0)
+        best_bid = float(q.get("best_bid") or 0)
+        mark_p = float(t.get("mark_price") or t.get("close") or 0)
+        prem = best_ask if (0.01 < best_ask <= lim_p) else mark_p
+        if prem < 0.05 or prem > lim_p:
             continue
-        if max_prem > 0.2 and prem > max_prem:
-            continue
+
         settle_s = str(t.get("settlement_time") or "")
         exp_ts = 0.0
+        exp_ist_ord = today_ist_ord
         if settle_s:
             try:
                 exp_ts = datetime.fromisoformat(settle_s.replace("Z", "+00:00")).timestamp()
                 if (exp_ts - now_t) < 1800:
                     continue
                 exp_ist_ord = datetime.fromtimestamp(exp_ts + 19800, tz=timezone.utc).date().toordinal()
-                # After 5:00 PM IST, strictly choose next day's expiry!
                 if after_5pm_ist and exp_ist_ord <= today_ist_ord:
                     continue
             except Exception:
                 pass
+
+        strike = _dsm_extract_strike_from_ticker(t)
+        if strike <= 0:
+            continue
+        sp_row = float(t.get("spot_price") or t.get("underlying_price") or spot_px or 0)
+        dist = abs(strike - sp_row) if sp_row > 0 else 999999.0
+        on_otm_side = (strike >= sp_row) if want_call else (strike <= sp_row)
         vol = float(t.get("volume") or 0)
-        # Prefer nearest valid expiry with strong liquidity
-        exp_bonus = max(0.0, 200.0 - max(0.0, (exp_ts - now_t) / 3600.0)) if exp_ts > now_t else 0.0
-        sc = exp_bonus + min(vol, 5000.0) * 0.004 + prem * 0.5
-        if sc > best_sc:
-            best_sc = sc
-            best = {"symbol": str(t.get("symbol") or ""), "mark": prem, "coin": und, "next_day": after_5pm_ist}
-    return best
+        cands.append({
+            "symbol": str(t.get("symbol") or ""),
+            "mark": mark_p if mark_p > 0 else prem,
+            "limit_en_px": best_ask if (0.05 <= best_ask <= lim_p) else (mark_p if mark_p > 0 else prem),
+            "best_bid": best_bid,
+            "strike": strike,
+            "spot": sp_row,
+            "dist": round(dist, 2),
+            "on_otm_side": on_otm_side,
+            "exp_ord": exp_ist_ord,
+            "exp_ts": exp_ts,
+            "vol": vol,
+            "coin": und,
+            "lots": lots_for_coin,
+            "next_day": (exp_ist_ord > today_ist_ord),
+        })
+
+    if not cands:
+        return None
+
+    cands.sort(key=lambda x: (
+        x["exp_ord"],
+        0 if x["on_otm_side"] else 1,
+        x["dist"],
+        -x["mark"],
+        -x["vol"],
+    ))
+    return cands[0]
+
+
+def _dsm_execute_futures_100pct_entry(ak, sk, fut_sym, side, bal_inr, ref_px=0.0):
+    """Executes Futures entry with 100% available fund (max possible lots) using Limit EN -> Market guarantee."""
+    lev = max(1, min(100, int(DSMAUTOSP_VPS_STATE.get("leverage") or 25)))
+    usd_inr = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
+    cval = 0.01 if "ETH" in str(fut_sym).upper() else 0.001
+    px = float(ref_px or 0.0) or _dsm_fetch_ticker_mark(fut_sym) or 0.0
+    if px <= 0:
+        return {"ok": False, "error": "भाव उपलब्ध नहीं"}
+    if DSMAUTOSP_VPS_STATE.get("lot_mode") == "fixed":
+        lots_f = max(1, int(DSMAUTOSP_VPS_STATE.get("fixed_lots") or 1))
+    else:
+        pct = max(1.0, min(100.0, float(DSMAUTOSP_VPS_STATE.get("auto_pct") or 100.0)))
+        usable_inr = max(0.0, float(bal_inr or 0.0)) * (pct / 100.0) * 0.985
+        margin_per_lot_inr = (px * cval * usd_inr) / float(lev)
+        lots_f = max(1, int(usable_inr // max(0.01, margin_per_lot_inr)))
+    use_lim = bool(DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True))
+    lim_p = _dsm_round_tick_px(fut_sym, px) if use_lim else None
+    res = _dsm_place_order_with_margin_retry(ak, sk, fut_sym, side, lots_f, lev, limit_px=lim_p, wait_limit_sec=2.5)
+    if res.get("ok"):
+        DSMAUTOSP_VPS_STATE["owned_syms"].add(fut_sym)
+        DSMAUTOSP_VPS_STATE["active_trade_meta"][fut_sym] = {
+            "side": side,
+            "size": int(res.get("filled_lots") or lots_f),
+            "entry": float(res.get("fill_price") or px),
+            "entry_ts": int(time.time()),
+            "entry_ist": _dsm_ist_hms_str(),
+            "coin": "ETH" if "ETH" in fut_sym else "BTC",
+            "lev": lev,
+        }
+    return res
+
+
+def _dsm_monitor_active_1to3_tp_sl_and_reentry(ak, sk, now_s, tf, tf_sec):
+    """
+    Continuous 1:3 TP (75%) & SL (25%) Monitor + Auto Re-Entry Engine for BOTH Options & Futures:
+    - Monitors all open bot-owned positions on every tick
+    - If ROI <= -rr_sl_pct (-25%): Limit EX -> Market close (stops loss cleanly)
+    - If ROI >= +(rr_sl_pct * rr_mult) (+75%): Limit EX -> Market book profit & schedule instant re-entry after 5s cooldown!
+    - After 5s cooldown, if SuperTrend is STILL in same direction, automatically takes fresh Option (<= $1) or Auto-Fallback Futures trade!
+    """
+    sl_pct = float(DSMAUTOSP_VPS_STATE.get("rr_sl_pct") or 25.0)
+    rr_mult = float(DSMAUTOSP_VPS_STATE.get("rr_mult") or 3.0)
+    tp_pct = sl_pct * rr_mult
+    reentry_on = bool(DSMAUTOSP_VPS_STATE.get("rr_reentry_enabled", True))
+    cd_sec = float(DSMAUTOSP_VPS_STATE.get("rr_reentry_cooldown_sec") or 5.0)
+
+    # 1. Monitor open positions for 25% SL or 75% (1:3) TP
+    if sl_pct > 0:
+        try:
+            pos_rows = delta_signed_get(ak, sk, "/v2/positions/margined").get("result", []) or []
+        except Exception:
+            pos_rows = []
+        for p in pos_rows:
+            psym = str(p.get("product_symbol") or "").upper()
+            sz = int(float(p.get("size") or 0))
+            if sz == 0:
+                continue
+            is_opt = psym.startswith(("C-", "P-"))
+            if psym not in DSMAUTOSP_VPS_STATE["owned_syms"] and psym not in DSMAUTOSP_VPS_STATE["active_trade_meta"]:
+                continue
+            meta = DSMAUTOSP_VPS_STATE["active_trade_meta"].get(psym) or {}
+            entry_px = float(p.get("entry_price") or meta.get("entry") or 0.0)
+            mark_px = float(p.get("mark_price") or 0.0) or (_dsm_fetch_ticker_mark(psym) or 0.0)
+            if entry_px <= 0 or mark_px <= 0:
+                continue
+            side_p = "long" if sz > 0 else "short"
+            lev_p = int(meta.get("lev") or DSMAUTOSP_VPS_STATE.get("leverage") or 25)
+            roi_pct = _dsm_calc_position_roi_pct(psym, side_p, entry_px, mark_px, lev=lev_p)
+            use_lim_ex = bool(DSMAUTOSP_VPS_STATE.get("opt_limit_en_ex", True)) if is_opt else bool(DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True))
+
+            if roi_pct <= -sl_pct:
+                _dsm_close_position_smart_limit(ak, sk, psym, use_limit=use_lim_ex, wait_sec=2.5)
+                DSMAUTOSP_VPS_STATE["owned_syms"].discard(psym)
+                DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(psym, None)
+                DSMAUTOSP_VPS_STATE["last_note"] = f"🛡️ {sl_pct:.0f}% स्टॉप-लॉस एग्ज़िट: {psym} ({roi_pct:.1f}%)"
+            elif roi_pct >= tp_pct:
+                _dsm_close_position_smart_limit(ak, sk, psym, use_limit=use_lim_ex, wait_sec=2.5)
+                DSMAUTOSP_VPS_STATE["owned_syms"].discard(psym)
+                DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(psym, None)
+                coin_p = str(meta.get("coin") or ("ETH" if "ETH" in psym else "BTC"))
+                st_dir_want = ("long" if psym.startswith("C-") else "short") if is_opt else side_p
+                DSMAUTOSP_VPS_STATE["last_note"] = f"🏆 1:{rr_mult:g} टारगेट ({tp_pct:.0f}%) बुक: {psym} (+{roi_pct:.1f}%)"
+                if reentry_on:
+                    DSMAUTOSP_VPS_STATE["pending_reentry"] = {
+                        "coin": coin_p,
+                        "side": st_dir_want,
+                        "ready_at": time.time() + max(2.0, cd_sec),
+                    }
+
+    # 2. Execute scheduled 1:3 Re-Entry after 5s cooldown if SuperTrend is STILL in same direction!
+    pend = DSMAUTOSP_VPS_STATE.get("pending_reentry")
+    if pend and time.time() >= float(pend.get("ready_at") or 0):
+        DSMAUTOSP_VPS_STATE["pending_reentry"] = None
+        if (time.time() - float(DSMAUTOSP_VPS_STATE.get("last_tp_reentry_ts") or 0)) < max(3.0, cd_sec):
+            return
+        try:
+            r_coin = str(pend.get("coin") or "ETH")
+            r_side = str(pend.get("side") or "long")
+            r_fut = "ETHUSD" if r_coin == "ETH" else "BTCUSD"
+            bars_r = _dsm_fetch_vps_candles(r_fut, tf, max(60, int(DSMAUTOSP_VPS_STATE["st_period"]) + 25), now_s)
+            closed_r = [b for b in (bars_r or []) if (int(b["time"]) + int(tf_sec)) <= int(now_s)]
+            st_r = _dsm_compute_st_arrays(
+                closed_r,
+                period=DSMAUTOSP_VPS_STATE["st_period"],
+                mult=DSMAUTOSP_VPS_STATE["st_mult"],
+                engine=DSMAUTOSP_VPS_STATE["st_signal_engine"],
+                source=DSMAUTOSP_VPS_STATE["st_source"],
+                atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
+            )
+            cur_dir = st_r["direction"][-1] if (st_r and st_r.get("direction")) else 0
+            still_same = (cur_dir == 1 and r_side == "long") or (cur_dir == -1 and r_side == "short")
+            if not still_same:
+                DSMAUTOSP_VPS_STATE["last_note"] = f"⏸ री-एंट्री रद्द: {r_fut} सुपरट्रेंड दिशा बदल गई"
+                return
+            bal_r = _dsm_wait_settled_bal_inr(ak, sk, 1.2)
+            if bal_r < 20.0:
+                return
+            entered = False
+            if DSMAUTOSP_VPS_STATE.get("options_enabled", True):
+                pick_r = _dsm_vps_pick_opt_under_limit(r_coin, r_side == "long", bal_r, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 1.0), now_ts=now_s)
+                if pick_r and pick_r.get("symbol"):
+                    lots_r = int(pick_r.get("lots") or (100 if r_coin == "ETH" else 1000))
+                    use_l = bool(DSMAUTOSP_VPS_STATE.get("opt_limit_en_ex", True))
+                    lpx = _dsm_round_tick_px(pick_r["symbol"], float(pick_r.get("limit_en_px") or pick_r["mark"])) if use_l else None
+                    ores = _dsm_place_order_with_margin_retry(ak, sk, pick_r["symbol"], "buy", lots_r, 1, limit_px=lpx, wait_limit_sec=2.5)
+                    if ores.get("ok"):
+                        DSMAUTOSP_VPS_STATE["owned_syms"].add(pick_r["symbol"])
+                        DSMAUTOSP_VPS_STATE["active_trade_meta"][pick_r["symbol"]] = {
+                            "side": "long", "size": int(ores.get("filled_lots") or lots_r),
+                            "entry": float(ores.get("fill_price") or pick_r["mark"]),
+                            "entry_ts": int(time.time()), "entry_ist": _dsm_ist_hms_str(), "coin": r_coin,
+                        }
+                        DSMAUTOSP_VPS_STATE["last_note"] = f"🔁 1:{rr_mult:g} री-एंट्री ऑप्शन: {pick_r['symbol']} ({ores.get('filled_lots', lots_r)}L)"
+                        entered = True
+            if (not entered) and (DSMAUTOSP_VPS_STATE.get("futures_enabled", False) or DSMAUTOSP_VPS_STATE.get("auto_fallback_futures", True)):
+                fres = _dsm_execute_futures_100pct_entry(ak, sk, r_fut, r_side, bal_r)
+                if fres.get("ok"):
+                    DSMAUTOSP_VPS_STATE["last_note"] = f"🔁 1:{rr_mult:g} री-एंट्री फ्यूचर्स: {r_fut} ({fres.get('filled_lots', 1)}L)"
+                    entered = True
+            if entered:
+                DSMAUTOSP_VPS_STATE["last_tp_reentry_ts"] = time.time()
+        except Exception:
+            pass
 
 
 def dsmautosp_vps_worker_loop():
@@ -5118,9 +5537,18 @@ def dsmautosp_vps_worker_loop():
             if not ak or not sk:
                 continue
             coin = DSMAUTOSP_VPS_STATE["coin"]
-            trade_mode = DSMAUTOSP_VPS_STATE["trade_mode"]
+            fut_on = bool(DSMAUTOSP_VPS_STATE.get("futures_enabled", False))
+            opt_on = bool(DSMAUTOSP_VPS_STATE.get("options_enabled", True))
+            auto_fb_fut = bool(DSMAUTOSP_VPS_STATE.get("auto_fallback_futures", True))
+            trade_mode = ("both" if (fut_on and opt_on) else ("options_only" if opt_on else ("futures_only" if fut_on else "off")))
+            DSMAUTOSP_VPS_STATE["trade_mode"] = trade_mode
+            if trade_mode == "off":
+                continue
+            opt_coin_mode = str(DSMAUTOSP_VPS_STATE.get("opt_coin_mode") or "both_first")
             fut_sym = "ETHUSD" if coin == "ETH" else "BTCUSD"
             now_s = int(time.time())
+            # Continuous 25% SL & 75% (1:3) TP + Auto Re-Entry check on every tick!
+            _dsm_monitor_active_1to3_tp_sl_and_reentry(ak, sk, now_s, tf, tf_sec)
 
             # Optional 5:22-5:32 PM IST Force-Exit for Options
             if DSMAUTOSP_VPS_STATE.get("opt_expiry_guard", True):
@@ -5170,6 +5598,25 @@ def dsmautosp_vps_worker_loop():
                     source=DSMAUTOSP_VPS_STATE["st_source"],
                     atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
                 )
+            sig_coin = coin
+            if (not sig) and opt_on and opt_coin_mode == "both_first":
+                alt_coin = "BTC" if coin == "ETH" else "ETH"
+                alt_sym = "BTCUSD" if alt_coin == "BTC" else "ETHUSD"
+                try:
+                    alt_bars = _dsm_fetch_vps_candles(alt_sym, tf, max(120, int(DSMAUTOSP_VPS_STATE["st_period"]) + 40), now_s)
+                    alt_sig = _dsm_calc_supertrend_flip(
+                        alt_bars, tf_sec=tf_sec, now_s=now_s,
+                        period=DSMAUTOSP_VPS_STATE["st_period"], mult=DSMAUTOSP_VPS_STATE["st_mult"],
+                        engine=DSMAUTOSP_VPS_STATE["st_signal_engine"], source=DSMAUTOSP_VPS_STATE["st_source"],
+                        atr_method=DSMAUTOSP_VPS_STATE["st_atr_method"],
+                    )
+                    if alt_sig:
+                        sig = alt_sig
+                        sig_coin = alt_coin
+                        fut_sym = alt_sym
+                except Exception:
+                    pass
+
             if not sig:
                 if _is_renko_mode and trade_mode in ("futures_only", "both"):
                     sig = _dsm_detect_exchange_tsl_fill_flip(ak, sk, fut_sym, now_s, cfg)
@@ -5252,7 +5699,8 @@ def dsmautosp_vps_worker_loop():
             # If opposite position STILL open after 2.0s (price gapped past Stop-Limit), force instant Market close!
             for csym in syms_to_close:
                 try:
-                    c_res = delta_live_close_position(csym, verify_closed=True)
+                    _use_lim_ex = bool(DSMAUTOSP_VPS_STATE.get("opt_limit_en_ex", True)) if (csym.startswith("C-") or csym.startswith("P-")) else bool(DSMAUTOSP_VPS_STATE.get("smart_tsl_limit_mode", True))
+                    c_res = _dsm_close_position_smart_limit(ak, sk, csym, use_limit=_use_lim_ex, wait_sec=2.5)
                     DSMAUTOSP_VPS_STATE["owned_syms"].discard(csym)
                     _prev_meta_x = DSMAUTOSP_VPS_STATE["active_trade_meta"].pop(csym, None) or {}
                     _ent_ts_x = int(_prev_meta_x.get("entry_ts") or 0)
@@ -5368,25 +5816,50 @@ def dsmautosp_vps_worker_loop():
             # STEP 2A: Options execution
             if trade_mode in ("options_only", "both"):
                 ist_mins = ((now_s + 19800) % 86400) // 60
-                # v129: After 5:00 PM IST switches to NEXT DAY expiry; watches ETH first, then BTC (strictly 1 trade per flip, 100 lot Limit EN!)
+                # v130: Options <= $1 Nearest-to-Spot (ETH=100L, BTC=1000L, 5PM Next-Day Expiry, Limit EN/EX)
+                #       + AUTOMATIC SHIFT to 100%-Fund Futures if no valid Option <= $1 is available!
+                _opt_placed_this_flip = False
                 if bal_inr >= 20.0:
                     budget_opt = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("opt_risk_pct") or 100.0) / 100.0)
                     want_c = (sig["side"] == "long")
-                    opt_coins = ["ETH", "BTC"] if coin == "ETH" else ["BTC", "ETH"]
+                    if opt_coin_mode == "ETH":
+                        opt_coins = ["ETH"]
+                    elif opt_coin_mode == "BTC":
+                        opt_coins = ["BTC"]
+                    else:
+                        opt_coins = [sig_coin, ("BTC" if sig_coin == "ETH" else "ETH")]
                     pick = None
                     for oc in opt_coins:
-                        pick = _dsm_vps_pick_opt_under_limit(oc, want_c, budget_opt, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 100.0), now_ts=now_s)
+                        sp_ov = float(sig.get("close") or 0.0) if oc == sig_coin else 0.0
+                        pick = _dsm_vps_pick_opt_under_limit(oc, want_c, budget_opt, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 1.0), now_ts=now_s, spot_override=sp_ov)
                         if pick and pick.get("symbol"):
                             break
                     if pick and pick.get("symbol"):
-                        opt_lots_cfg = int(DSMAUTOSP_VPS_STATE.get("fixed_lots") or 100)
-                        lots_o = 100 if opt_lots_cfg <= 1 else opt_lots_cfg
-                        lim_en = _dsm_round_tick_px(pick["symbol"], float(pick["mark"]))
-                        _o_res = _dsm_place_order_with_margin_retry(ak, sk, pick["symbol"], "buy", lots_o, 1, limit_px=lim_en, wait_limit_sec=3.0)
+                        lots_o = int(pick.get("lots") or (100 if pick.get("coin") == "ETH" else 1000))
+                        use_lim_en = bool(DSMAUTOSP_VPS_STATE.get("opt_limit_en_ex", True))
+                        lim_en = _dsm_round_tick_px(pick["symbol"], float(pick.get("limit_en_px") or pick["mark"])) if use_lim_en else None
+                        _o_res = _dsm_place_order_with_margin_retry(ak, sk, pick["symbol"], "buy", lots_o, 1, limit_px=lim_en, wait_limit_sec=2.5)
                         if _o_res.get("ok"):
+                            _opt_placed_this_flip = True
                             DSMAUTOSP_VPS_STATE["owned_syms"].add(pick["symbol"])
+                            DSMAUTOSP_VPS_STATE["active_trade_meta"][pick["symbol"]] = {
+                                "side": "long",
+                                "size": int(_o_res.get("filled_lots") or lots_o),
+                                "entry": float(_o_res.get("fill_price") or pick["mark"] or 0),
+                                "entry_ts": int(time.time()),
+                                "entry_ist": _dsm_ist_hms_str(),
+                                "coin": pick.get("coin", sig_coin),
+                            }
                             exp_tag = "अगले दिन की एक्सपायरी" if pick.get("next_day") else "आज की एक्सपायरी"
-                            notes.append(f"ऑप्शन लिमिट EN {pick['symbol']} ({_o_res.get('filled_lots', lots_o)}L @ {lim_en} · {exp_tag})")
+                            notes.append(
+                                f"ऑप्शन {'लिमिट EN' if use_lim_en else 'मार्केट'} {pick['symbol']} "
+                                f"({_o_res.get('filled_lots', lots_o)}L · ${pick['mark']:.2f} · स्पॉट दूरी {pick.get('dist', 0)} · {exp_tag})"
+                            )
+                    # Auto-Shift to Futures (100% Fund) if no option <= $1 was found and not already in futures_only/both!
+                    if (not _opt_placed_this_flip) and auto_fb_fut and trade_mode == "options_only" and (not already_same_fut):
+                        _fb_res = _dsm_execute_futures_100pct_entry(ak, sk, fut_sym, sig["side"], bal_inr, ref_px=float(sig.get("close") or 0))
+                        if _fb_res.get("ok"):
+                            notes.append(f"ऑटो-शिफ्ट फ्यूचर्स (100% फंड) {fut_sym} ({_fb_res.get('filled_lots', 1)}L)")
 
             # STEP 2B: Futures 100% Full-Fund Hybrid Limit Entry + Instant Fresh 20pt Exchange TSL!
             if trade_mode in ("futures_only", "both"):
@@ -5569,7 +6042,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/129", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/130", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5897,12 +6370,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v129",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v130",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 129),
+                "app_version": ver.get("version", 130),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5972,7 +6445,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v129",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v130",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6458,6 +6931,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 if gk_in:
                     sec["gemini_api_key"] = gk_in
                     sec_dirty = True
+                    _dsm_reset_gem_tts_cooldown()
                 if gv_in:
                     sec["gemini_voice"] = _dsm_norm_gemini_voice(gv_in)
                     sec_dirty = True
@@ -6627,6 +7101,7 @@ if __name__ == "__main__":
     _dsm_apply_v109_bot_tsl_only_once()
     _dsm_apply_v110_lock_layout_once()
     _dsm_apply_v112_candles_only_once()
+    _dsm_apply_v130_option_futures_control_once()
     apply_master_config_to_runtime(load_master_config())
     _dsm_load_worker_runtime_state()
     _dsm_threading.Thread(target=dsmautosp_vps_worker_loop, daemon=True).start()
@@ -6634,7 +7109,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v129 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v130 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     _dsm_cleanup_retired_ai_builder_files()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:

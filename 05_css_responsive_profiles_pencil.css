@@ -1105,7 +1105,6 @@
 
 
     /* ================= v68 LEFT PATTI OVERLAP FIX (BANK + CLEAR MATCH ALL OTHER PATTI ICONS 100%) ================= */
-    #leftPatti #pattiSlots #dsmBankPullHandle,
     #leftPatti #pattiSlots #dsmTopClearBtn {
       position: relative !important;
       top: auto !important;
@@ -1150,7 +1149,6 @@
       color: #FF6B81 !important;
     }
     @media (max-height: 440px), (orientation: landscape) and (max-height: 520px) {
-      #leftPatti #pattiSlots #dsmBankPullHandle,
       #leftPatti #pattiSlots #dsmTopClearBtn {
         width: 34px !important;
         min-width: 34px !important;

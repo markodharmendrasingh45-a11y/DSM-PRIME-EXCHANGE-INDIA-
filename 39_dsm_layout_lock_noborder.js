@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v128 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
+/* DSM PRIME EXCHANGE INDIA v130 — ISOLATED PLUGIN MODULE 39: 39_dsm_layout_lock_noborder.js */
 /* Rock-Solid Permanent Layout Lock + Complete Green Border Removal:
    - Eliminates ALL neon green borders/outlines/glows around #stage and split panes permanently
    - Locks html, body, #stage & #leftPatti to a steady fixed pixel height per orientation
@@ -15,7 +15,7 @@
       try { if (window.__dsmLS && window.__dsmLS.removeItem) window.__dsmLS.removeItem(deadLs[i]); } catch (e) {}
       try { localStorage.removeItem(deadLs[i]); } catch (e) {}
     }
-    var deadEls = ["v113AiBuilderPanel", "v113AiBuilderCss", "v114UndoPill", "v113AiBuilderBtn"];
+    var deadEls = ["v113AiBuilderPanel", "v113AiBuilderCss", "v114UndoPill", "v113AiBuilderBtn", "dsmBankPullHandle", "dsmReplayBankPullHandle"];
     for (var j = 0; j < deadEls.length; j++) {
       var elD = document.getElementById(deadEls[j]);
       if (elD && elD.parentNode) elD.parentNode.removeChild(elD);
@@ -81,7 +81,7 @@
       "#tvBrandBadge { bottom: 28px !important; transition: none !important; }",
       "#lwChart, #lwChart canvas { outline: none !important; border: none !important; }",
       "/* Permanently hide DSM Bank / DSM Auto SP Bank (clean zero-error removal) */",
-      "#dsmBankPullHandle, #dsmBankDrawer, #dsmBankBackdrop, #dsmReplayBankPullHandle, #dsmReplayBankDrawer, #dsmReplayBankBackdrop, #dsmautospBankNotif, #v114UndoPill, #v113AiBuilderBtn, #v113AiBuilderPanel { display: none !important; visibility: hidden !important; pointer-events: none !important; }"
+      "#leftPatti #pattiSlots #dsmBankPullHandle, #leftPatti #pattiSlots #dsmReplayBankPullHandle, #dsmBankPullHandle, #dsmBankDrawer, #dsmBankBackdrop, #dsmReplayBankPullHandle, #dsmReplayBankDrawer, #dsmReplayBankBackdrop, #dsmautospBankNotif, #v114UndoPill, #v113AiBuilderBtn, #v113AiBuilderPanel { display: none !important; width: 0 !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; visibility: hidden !important; pointer-events: none !important; }"
     ].join("\n");
     document.head.appendChild(st);
   }
