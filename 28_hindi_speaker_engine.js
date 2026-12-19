@@ -198,12 +198,11 @@
           clean,
           btnEl,
           function() { window.dsmStopSpeech(); },
-          function(remText) {
-            if (remText) v83SpeechQueue = v83ChunkText(remText, 220);
-            if ("speechSynthesis" in window) {
-              v83SpeechTimer = setTimeout(function() { v83SpeechTimer = null; v83SpeakNextChunk(); }, 70);
-            } else {
-              window.dsmStopSpeech();
+          function(errReason) {
+            /* v124: Madhur, Swara & Phone OS Voice disabled per user — NEVER switch silently to phone voice! */
+            window.dsmStopSpeech();
+            if (typeof window.showSmartToast === "function") {
+              window.showSmartToast("⚠ " + (errReason || "जेमिनी आवाज़ अभी व्यस्त है — कृपया कुछ सेकंड बाद दोबारा दबाएँ"));
             }
           }
         );

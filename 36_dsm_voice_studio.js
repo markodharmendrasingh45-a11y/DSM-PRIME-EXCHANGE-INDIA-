@@ -77,6 +77,14 @@
     slotFillBusy: "",
     bulkFillBusy: false,
     bulkFillNote: "",
+    cloneRecKind: "",
+    cloneBusy: false,
+    cloneNote: "",
+    cloneConsentWavB64: "",
+    cloneSourceWavB64: "",
+    cloneConsentSec: 0,
+    cloneSourceSec: 0,
+    lastTtsError: "",
     inflightTts: {},
     memAudioCache: {},
     memAudioOrder: [],
@@ -84,8 +92,13 @@
     activeSrc: null,
     speakSessionId: 0,
     cfg: {
-      engine: "ai_male",
+      engine: "gemini",
       geminiVoice: "Kore",
+      clonedVoiceId: "",
+      clonedVoiceName: "मेरी क्लोन आवाज़",
+      clonedVoiceMode: "",
+      clonedPitchHint: 1.0,
+      clonedBassHint: 3,
       useMyClipsOnAlert: true,
       preset: "boss",
       bassDb: 6,
@@ -106,6 +119,10 @@
     try {
       var raw = JSON.parse((window.__dsmLS && window.__dsmLS.getItem(V92_CFG_KEY)) || "null");
       if (raw && typeof raw === "object") Object.assign(v92State.cfg, raw);
+      if (v92State.cfg.engine !== "gemini" && v92State.cfg.engine !== "my_clone") {
+        v92State.cfg.engine = "gemini";
+      }
+      if (!v92State.cfg.geminiVoice) v92State.cfg.geminiVoice = "Kore";
     } catch (e) {}
   }
 
@@ -306,25 +323,28 @@
 
   function v92FetchTtsChunk(segText, overrideEng, overrideGemVoice, customTimeoutMs) {
     var c = v92State.cfg;
-    var eng = overrideEng || c.engine || "ai_male";
-    if (eng === "local") return Promise.resolve(null);
-    if (eng === "clone") eng = "gemini";
-    var gVoice = overrideGemVoice || c.geminiVoice || "Kore";
+    var eng = overrideEng || c.engine || "gemini";
+    if (eng !== "gemini" && eng !== "my_clone") eng = "gemini";
+    var gVoice = overrideGemVoice || (eng === "my_clone" && c.clonedVoiceId ? c.clonedVoiceId : (c.geminiVoice || "Kore"));
     var ratePct = Math.round((Number(c.speed || 1.0) - 1.0) * 100);
     var pitchHz = Math.round((Number(c.pitch || 1.0) - 1.0) * 60);
-    var cKey = eng + "|" + (eng === "gemini" ? gVoice : "") + "|" + ratePct + "|" + pitchHz + "|" + segText;
+    var cKey = eng + "|" + gVoice + "|" + ratePct + "|" + pitchHz + "|" + segText;
     if (v92State.memAudioCache[cKey]) {
+      v92State.lastTtsError = "";
       return Promise.resolve(v92State.memAudioCache[cKey]);
     }
     if (v92State.inflightTts[cKey]) {
       return v92State.inflightTts[cKey];
     }
     var creds = v92GetBridgeCreds();
-    if (!creds.base) return Promise.resolve(null);
+    if (!creds.base) {
+      v92State.lastTtsError = "पहले डेल्टा पैनल में मुंबई वीपीएस लिंक जोड़ें";
+      return Promise.resolve(null);
+    }
     var hdrs = { "Content-Type": "application/json" };
     if (creds.tok) hdrs["X-Bridge-Token"] = creds.tok;
     var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-    var tMs = customTimeoutMs || (eng === "gemini" ? 6500 : 4500);
+    var tMs = customTimeoutMs || 24000;
     var tid = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, tMs) : null;
     var opts = {
       method: "POST",
@@ -338,17 +358,28 @@
       if (tid) clearTimeout(tid);
       delete v92State.inflightTts[cKey];
       var ct = (resp.headers.get("Content-Type") || "").toLowerCase();
-      if (!resp.ok || ct.indexOf("audio/") === -1) return null;
+      if (!resp.ok || ct.indexOf("audio/") === -1) {
+        return resp.json().then(function(j) {
+          v92State.lastTtsError = (j && j.error) ? String(j.error) : "जेमिनी आवाज़ अभी व्यस्त है — 2 सेकंड बाद दबाएँ";
+          return null;
+        }).catch(function() {
+          v92State.lastTtsError = "जेमिनी आवाज़ सर्वर से ऑडियो नहीं मिला";
+          return null;
+        });
+      }
+      v92State.lastTtsError = "";
       return resp.arrayBuffer().then(function(ab) {
         if (ab && ab.byteLength > 256) {
           v92CachePut(cKey, ab);
           return ab;
         }
+        v92State.lastTtsError = "खाली ऑडियो प्राप्त हुआ";
         return null;
       });
     }).catch(function() {
       if (tid) clearTimeout(tid);
       delete v92State.inflightTts[cKey];
+      v92State.lastTtsError = "जेमिनी आवाज़ आने में समय लगा — दोबारा दबाएँ";
       return null;
     });
     v92State.inflightTts[cKey] = p;
@@ -465,12 +496,8 @@
   };
 
   window.v92SpeakWithStudio = function(cleanText, btnEl, onDone, onFallbackLocal) {
-    var eng = v92State.cfg.engine || "ai_male";
-    if (eng === "local") {
-      if (typeof onFallbackLocal === "function") onFallbackLocal();
-      return;
-    }
-    var chunks = v92ChunkFastFirst(cleanText, eng === "gemini" ? 72 : 120, eng === "gemini" ? 155 : 220);
+    var eng = (v92State.cfg.engine === "my_clone") ? "my_clone" : "gemini";
+    var chunks = v92ChunkFastFirst(cleanText, 95, 195);
     if (!chunks.length) {
       if (typeof onDone === "function") onDone();
       return;
@@ -490,7 +517,7 @@
       curP.then(function(buf) {
         if (sid !== v92State.speakSessionId) return;
         if (!buf) {
-          if (typeof onFallbackLocal === "function") onFallbackLocal(chunks.slice(i).join("। "));
+          if (typeof onFallbackLocal === "function") onFallbackLocal(v92State.lastTtsError || "जेमिनी आवाज़ अभी व्यस्त है");
           return;
         }
         v92PlayArrayBufferStudioFX(buf, sid, false).then(function(okPlay) {
@@ -935,6 +962,204 @@
     nextSlot();
   };
 
+
+  /* ================= v124 BROWSER 24kHz MONO PCM WAV ENCODER & 1-CLICK VOICE CLONER ================= */
+  function v124EncodePcm16Wav(float32Samples, sampleRate) {
+    var len = float32Samples.length;
+    var buf = new ArrayBuffer(44 + len * 2);
+    var dv = new DataView(buf);
+    function wr(off, str) { for (var i = 0; i < str.length; i++) dv.setUint8(off + i, str.charCodeAt(i)); }
+    wr(0, "RIFF");
+    dv.setUint32(4, 36 + len * 2, true);
+    wr(8, "WAVE");
+    wr(12, "fmt ");
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, sampleRate, true);
+    dv.setUint32(28, sampleRate * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    wr(36, "data");
+    dv.setUint32(40, len * 2, true);
+    var pos = 44;
+    for (var s = 0; s < len; s++) {
+      var v = Math.max(-1, Math.min(1, float32Samples[s]));
+      dv.setInt16(pos, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+      pos += 2;
+    }
+    return buf;
+  }
+
+  function v124BlobTo24kWavB64(blob) {
+    return blob.arrayBuffer().then(function(rawAb) {
+      var ctx = v92GetAudioCtx();
+      if (!ctx) return { b64: v123ArrayBufferToBase64(rawAb), mime: blob.type || "audio/webm", sec: 0, pitchEst: 1.0 };
+      return ctx.decodeAudioData(rawAb.slice(0)).then(function(audioBuf) {
+        var dur = audioBuf.duration || 0;
+        var targetSr = 24000;
+        var mono = audioBuf.getChannelData(0);
+        var zc = 0;
+        var limN = Math.min(mono.length, audioBuf.sampleRate * 4);
+        for (var k = 1; k < limN; k++) { if ((mono[k - 1] >= 0) !== (mono[k] >= 0)) zc++; }
+        var avgFreq = limN > 100 ? (zc * audioBuf.sampleRate / (2 * limN)) : 180;
+        var pitchEst = avgFreq < 155 ? 0.94 : (avgFreq > 240 ? 1.06 : 1.0);
+
+        if (typeof OfflineAudioContext !== "undefined") {
+          var frames = Math.max(1, Math.ceil(dur * targetSr));
+          var off = new OfflineAudioContext(1, frames, targetSr);
+          var src = off.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(off.destination);
+          src.start(0);
+          return off.startRendering().then(function(renBuf) {
+            var wavAb = v124EncodePcm16Wav(renBuf.getChannelData(0), targetSr);
+            return { b64: v123ArrayBufferToBase64(wavAb), mime: "audio/wav", sec: Math.round(dur), pitchEst: pitchEst };
+          });
+        }
+        var wavAb2 = v124EncodePcm16Wav(mono, audioBuf.sampleRate || 24000);
+        return { b64: v123ArrayBufferToBase64(wavAb2), mime: "audio/wav", sec: Math.round(dur), pitchEst: pitchEst };
+      });
+    });
+  }
+
+  window.v124PickTopVoice = function(voiceId, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    v92State.cfg.engine = "gemini";
+    v92State.cfg.geminiVoice = voiceId;
+    v92SaveCfg();
+    v92ApiJson("/api/ai-builder/config", "POST", { gemini_voice: voiceId }).catch(function() {});
+    v92RenderPanel();
+    if (typeof showSmartToast === "function") showSmartToast("✨ चुनी गई जेमिनी आवाज़: " + voiceId + " — पूरे ऐप के हर स्पीकर पर लागू!");
+    window.v92PreviewGeminiVoice(voiceId, "नमस्ते धर्मेंद्र जी, अब पूरे ऐप के हर स्पीकर पर यही जेमिनी आवाज़ सुनाई देगी।");
+  };
+
+  window.v124Activate5thCloneSection = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (v92State.cfg.clonedVoiceId || v92State.cfg.clonedVoiceMode === "acoustic_profile") {
+      v92State.cfg.engine = "my_clone";
+      if (v92State.cfg.clonedVoiceMode === "acoustic_profile") {
+        v92State.cfg.pitch = v92State.cfg.clonedPitchHint || 1.0;
+        v92State.cfg.bassDb = v92State.cfg.clonedBassHint || 4;
+      }
+      v92SaveCfg();
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") showSmartToast("🧬 5वाँ सेक्शन (मेरी क्लोन आवाज़) पूरे ऐप के हर स्पीकर पर चालू हो गया!");
+      window.v92TestVoiceNow();
+      return;
+    }
+    var cardEl = document.getElementById("v124CloneBoxCard");
+    if (cardEl && cardEl.scrollIntoView) cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof showSmartToast === "function") showSmartToast("नीचे पहले 1. सहमति वाक्य और 2. आवाज़ नमूना रिकॉर्ड करके 1-क्लिक क्लोन दबाएँ");
+  };
+
+  window.v124ToggleCloneRec = function(kind, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (v92State.cloneRecKind === kind && v92State.mediaRec && v92State.mediaRec.state === "recording") {
+      try { v92State.mediaRec.stop(); } catch (e) {}
+      return;
+    }
+    if (v92State.mediaRec && v92State.mediaRec.state === "recording") {
+      try { v92State.mediaRec.stop(); } catch (e) {}
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (typeof showSmartToast === "function") showSmartToast("इस ब्राउज़र में माइक रिकॉर्डिंग उपलब्ध नहीं है");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function(stream) {
+      v92State.mediaStream = stream;
+      v92State.recChunks = [];
+      v92State.cloneRecKind = kind;
+      v92State.recStartTs = Date.now();
+      var mr = new MediaRecorder(stream);
+      v92State.mediaRec = mr;
+      mr.ondataavailable = function(e) { if (e.data && e.data.size > 0) v92State.recChunks.push(e.data); };
+      mr.onstop = function() {
+        var finishedKind = v92State.cloneRecKind;
+        v92State.cloneRecKind = "";
+        v92StopMicStream();
+        var blob = new Blob(v92State.recChunks, { type: mr.mimeType || "audio/webm" });
+        v92State.cloneNote = "⏳ रिकॉर्डिंग को शुद्ध 24 kHz WAV में बदला जा रहा है...";
+        v92RenderPanel();
+        v124BlobTo24kWavB64(blob).then(function(out) {
+          if (finishedKind === "consent") {
+            v92State.cloneConsentWavB64 = out.b64;
+            v92State.cloneConsentSec = out.sec || 5;
+            v92State.cloneNote = "✅ 1. सहमति वाक्य सुरक्षित रिकॉर्ड हो गया (" + v92State.cloneConsentSec + " सेकंड)";
+          } else {
+            v92State.cloneSourceWavB64 = out.b64;
+            v92State.cloneSourceSec = out.sec || 15;
+            v92State.cfg.clonedPitchHint = out.pitchEst || 1.0;
+            v92State.cloneNote = "✅ 2. आपकी आवाज़ का नमूना रिकॉर्ड हो गया (" + v92State.cloneSourceSec + " सेकंड) — अब नीचे 1-क्लिक क्लोन दबाएँ!";
+          }
+          v92RenderPanel();
+        }).catch(function() {
+          v92State.cloneNote = "⚠ ऑडियो रूपांतरण में त्रुटि आई — कृपया दोबारा रिकॉर्ड करें";
+          v92RenderPanel();
+        });
+      };
+      mr.start();
+      v92RenderPanel();
+      if (typeof showSmartToast === "function") {
+        showSmartToast(kind === "consent" ? "🎙️ लिखा हुआ सहमति वाक्य साफ़ हिंदी में बोलें..." : "🎙️ 15 से 30 सेकंड तक सामान्य हिंदी में बोलें...");
+      }
+    }).catch(function() {
+      if (typeof showSmartToast === "function") showSmartToast("कृपया माइक की अनुमति (Allow) दें");
+    });
+  };
+
+  window.v124Run1ClickVoiceClone = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (!v92State.cloneConsentWavB64) {
+      if (typeof showSmartToast === "function") showSmartToast("पहले कदम 1: सहमति वाक्य रिकॉर्ड करें");
+      return;
+    }
+    if (!v92State.cloneSourceWavB64) {
+      if (typeof showSmartToast === "function") showSmartToast("पहले कदम 2: अपनी आवाज़ का नमूना (15 सेकंड) रिकॉर्ड करें");
+      return;
+    }
+    v92State.cloneBusy = true;
+    v92State.cloneNote = "🧬 आपकी आवाज़ का 1-क्लिक जेमिनी क्लोन बनाया जा रहा है...";
+    v92RenderPanel();
+
+    v92ApiJson("/api/ai-builder/voice-clone", "POST", {
+      display_name: "मेरी क्लोन आवाज़",
+      source_audio_b64: v92State.cloneSourceWavB64,
+      consent_audio_b64: v92State.cloneConsentWavB64,
+      source_mime: "audio/wav",
+      consent_mime: "audio/wav"
+    }).then(function(res) {
+      v92State.cloneBusy = false;
+      if (res && res.ok && res.voice_id) {
+        v92State.cfg.clonedVoiceId = res.voice_id;
+        v92State.cfg.clonedVoiceName = res.display_name || "मेरी क्लोन आवाज़";
+        v92State.cfg.clonedVoiceMode = "gemini_replicated";
+        v92State.cfg.engine = "my_clone";
+        v92State.cfg.geminiVoice = res.voice_id;
+        v92SaveCfg();
+        v92State.cloneNote = res.message || "✅ आपकी असली आवाज़ का जेमिनी क्लोन 5वें सेक्शन में जुड़कर चालू हो गया!";
+        if (typeof showSmartToast === "function") showSmartToast("🎉 5वाँ सेक्शन (मेरी क्लोन आवाज़) तैयार व पूरे ऐप पर चालू!");
+        v92RenderPanel();
+        window.v92TestVoiceNow();
+      } else {
+        v92State.cfg.clonedVoiceId = "";
+        v92State.cfg.clonedVoiceMode = "acoustic_profile";
+        v92State.cfg.clonedVoiceName = "मेरी आवाज़ प्रोफ़ाइल";
+        v92State.cfg.geminiVoice = (v92State.cfg.clonedPitchHint && v92State.cfg.clonedPitchHint < 0.98) ? "Charon" : "Puck";
+        v92State.cfg.engine = "my_clone";
+        v92State.cfg.pitch = v92State.cfg.clonedPitchHint || 1.0;
+        v92State.cfg.bassDb = 4;
+        v92SaveCfg();
+        v92State.cloneNote = "⚠ " + ((res && res.error) || "मुफ़्त एपीआई कुंजी पर गूगल क्लोनिंग सीमित है") + " — इसलिए आपकी आवाज़ के सुर से मिलती निजी प्रोफ़ाइल 5वें सेक्शन में चालू कर दी गई है।";
+        v92RenderPanel();
+      }
+    }).catch(function() {
+      v92State.cloneBusy = false;
+      v92State.cloneNote = "⚠ मुंबई वीपीएस से संपर्क नहीं हो सका — दोबारा प्रयास करें";
+      v92RenderPanel();
+    });
+  };
+
   window.v92RefreshStatus = function(notify, ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     v92ApiJson("/api/voice/status", "GET").then(function(st) {
@@ -987,7 +1212,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 123</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 124</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -1011,29 +1236,39 @@
 
     var html = "";
 
-    html += '<div class="v92-card" style="border-color:#00E5FF;">'
-      + '<div class="v92-row"><strong>🎧 मुख्य आवाज़ चुनें (पूरे ऐप के लिए)</strong><span style="font-size:8.4px;color:#7CE8FF;">' + aiReadyTxt + '</span></div>'
+    var isCloneActive = (c.engine === "my_clone");
+    var cloneSubTxt = c.clonedVoiceId
+      ? "🟢 असली जेमिनी क्लोन सक्रिय · पूरे ऐप पर लागू"
+      : (c.clonedVoiceMode === "acoustic_profile" ? "🟡 निजी आवाज़ प्रोफ़ाइल सक्रिय" : "नीचे से 1-क्लिक में क्लोन बनाएँ");
+
+    html += '<div class="v92-card" style="border-color:#FFE047;">'
+      + '<div class="v92-row"><strong>🎧 मुख्य जेमिनी एआई आवाज़ चुनें (पूरे ऐप के हर स्पीकर हेतु)</strong><span style="font-size:8.4px;color:#00FFAA;">● 100% जेमिनी</span></div>'
+      + '<span class="v92-sub">मधुर, स्वरा और फोन की आवाज़ हटा दी गई है। अब पूरे ऐप के हर स्पीकर बटन पर केवल आपकी चुनी हुई जेमिनी आवाज़ या 5वें सेक्शन की क्लोन आवाज़ बजेगी:</span>'
       + '<div class="v92-grid2">'
-      + '  <button type="button" class="v92-eng ' + (c.engine === "gemini" ? "on" : "") + '" style="border-color:rgba(255,224,71,0.55);" onclick="v92SetEngine(\'gemini\',event)">✨ असली जेमिनी आवाज़<span class="v92-sub">' + v92Esc(c.geminiVoice || "Kore") + ' · 30 आवाज़ें</span></button>'
-      + '  <button type="button" class="v92-eng ' + (c.engine === "local" ? "on" : "") + '" style="border-color:rgba(0,255,170,0.45);" onclick="v92SetEngine(\'local\',event)">⚡ 1ms तुरंत फोन आवाज़<span class="v92-sub">0 प्रतीक्षा · हमेशा ₹0 मुफ़्त</span></button>'
-      + '  <button type="button" class="v92-eng ' + (c.engine === "ai_male" ? "on" : "") + '" onclick="v92SetEngine(\'ai_male\',event)">👨 प्रीमियम एआई पुरुष<span class="v92-sub">मधुर · तेज़ व 100% मुफ़्त</span></button>'
-      + '  <button type="button" class="v92-eng ' + (c.engine === "ai_female" ? "on" : "") + '" onclick="v92SetEngine(\'ai_female\',event)">👩 प्रीमियम एआई महिला<span class="v92-sub">स्वरा · तेज़ व 100% मुफ़्त</span></button>'
+      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Kore" ? "on" : "") + '" onclick="v124PickTopVoice(\'Kore\',event)">👩 महिला 1 · कोर<span class="v92-sub">दमदार व स्पष्ट हिंदी</span></button>'
+      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Zephyr" ? "on" : "") + '" onclick="v124PickTopVoice(\'Zephyr\',event)">👩 महिला 2 · ज़ेफ़िर<span class="v92-sub">मधुर व ताज़ा आवाज़</span></button>'
+      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Puck" ? "on" : "") + '" onclick="v124PickTopVoice(\'Puck\',event)">👨 पुरुष 1 · पक<span class="v92-sub">उत्साही व जीवंत स्वर</span></button>'
+      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Fenrir" ? "on" : "") + '" onclick="v124PickTopVoice(\'Fenrir\',event)">👨 पुरुष 2 · फेनरिर<span class="v92-sub">भारी व जोशीली आवाज़</span></button>'
+      + '  <button type="button" class="v92-eng ' + (isCloneActive ? "on" : "") + '" style="grid-column:1 / -1;border-color:rgba(0,255,170,0.65);background:' + (isCloneActive ? 'rgba(0,255,170,0.18)' : 'rgba(255,224,71,0.08)') + ';" onclick="v124Activate5thCloneSection(event)">🧬 5वाँ सेक्शन · ' + v92Esc(c.clonedVoiceName || "मेरी क्लोन आवाज़") + '<span class="v92-sub">' + cloneSubTxt + '</span></button>'
       + '</div>'
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-btn grn" onclick="v92TestVoiceNow(event)">🔊 सुनकर परखें</button>'
       + '  <button type="button" class="v92-btn red" onclick="dsmStopSpeech(event)">⏹ आवाज़ रोकें</button>'
       + '</div>'
-      + '<div class="v92-row"><div><span>🎙️ लाइव अलर्ट पर मेरी रिकॉर्ड आवाज़ पहले बजे</span><span class="v92-sub">बाय/सेल/एंट्री/एग्ज़िट पर पहले आपकी आवाज़, फिर आंकड़े</span></div>'
-      + '<button type="button" class="v89-tog ' + (c.useMyClipsOnAlert ? "on" : "") + '" onclick="v92ToggleFlag(\'useMyClipsOnAlert\',event)">' + (c.useMyClipsOnAlert ? "ON" : "OFF") + '</button></div>';
+      + '<div class="v92-row"><div><span>🎙️ लाइव अलर्ट पर मेरी रिकॉर्ड आवाज़ पहले बजे</span><span class="v92-sub">बाय/सेल/एंट्री/एग्ज़िट पर पहले आपकी क्लिप, फिर आंकड़े</span></div>'
+      + '<button type="button" class="v89-tog ' + (c.useMyClipsOnAlert ? "on" : "") + '" onclick="v92ToggleFlag(\'useMyClipsOnAlert\',event)">' + (c.useMyClipsOnAlert ? "ON" : "OFF") + '</button></div>'
+      + '</div>';
 
-    if (!vs.edge_tts_ready) {
-      html += '<div style="font-size:8.3px;color:#FFE047;line-height:1.4;margin-top:2px;">'
-        + 'आपकी रिकॉर्ड आवाज़ और स्टूडियो सुधार अभी तुरंत चलेंगे। <strong>100% मुफ़्त प्रीमियम एआई हिंदी आवाज़</strong> हेतु टर्मियस में केवल 1 बार यह 5-सेकंड कमांड चलाएँ:'
-        + '</div>'
-        + '<div class="v92-cmd">' + edgeCmd + '</div>'
-        + '<button type="button" class="v92-btn gld" style="height:26px;font-size:8.8px;" onclick="v92CopyEdgeCmd(event)">📋 एआई आवाज़ कमांड कॉपी करें</button>';
-    }
-    html += '</div>';
+    html += '<div id="v124CloneBoxCard" class="v92-card" style="border-color:#00FFAA;">'
+      + '<div class="v92-row"><strong>🧬 1-क्लिक मेरी आवाज़ क्लोन करें (5वें सेक्शन हेतु)</strong><span style="font-size:8.2px;color:#FFE047;">जेमिनी वॉइस एपीआई</span></div>'
+      + '<span class="v92-sub">कदम 1 में यह सहमति वाक्य साफ़ बोलकर रिकॉर्ड करें: <strong style="color:#FFE047;">"मैं इस आवाज का स्वामी हूं और मैंने Google क्लाउड के उपयोग के माध्यम से अपनी आवाज का कृत्रिम मॉडल बनाने की सहमति दी है।"</strong></span>'
+      + '<div class="v92-grid2">'
+      + '  <button type="button" class="v92-btn ' + (v92State.cloneRecKind === "consent" ? "red" : (v92State.cloneConsentWavB64 ? "grn" : "cyn")) + '" onclick="v124ToggleCloneRec(\'consent\',event)">' + (v92State.cloneRecKind === "consent" ? "⏹ सहमति रोकें" : (v92State.cloneConsentWavB64 ? "✅ 1. सहमति (" + v92State.cloneConsentSec + "s)" : "🎙️ 1. सहमति वाक्य बोलें")) + '</button>'
+      + '  <button type="button" class="v92-btn ' + (v92State.cloneRecKind === "source" ? "red" : (v92State.cloneSourceWavB64 ? "grn" : "cyn")) + '" onclick="v124ToggleCloneRec(\'source\',event)">' + (v92State.cloneRecKind === "source" ? "⏹ नमूना रोकें" : (v92State.cloneSourceWavB64 ? "✅ 2. नमूना (" + v92State.cloneSourceSec + "s)" : "🎙️ 2. आवाज़ नमूना (15s)")) + '</button>'
+      + '</div>'
+      + '<button type="button" class="v92-btn gld" style="width:100%;height:32px;" ' + (v92State.cloneBusy ? 'disabled' : '') + ' onclick="v124Run1ClickVoiceClone(event)">' + (v92State.cloneBusy ? '⏳ क्लोन बन रहा है...' : '🧬 1-क्लिक में मेरी आवाज़ क्लोन करें व 5वें सेक्शन में जोड़ें') + '</button>'
+      + (v92State.cloneNote ? ('<div style="font-size:8.6px;color:#7CE8FF;background:#02050C;border:1px solid #1E293B;border-radius:7px;padding:6px 7px;line-height:1.4;">' + v92Esc(v92State.cloneNote) + '</div>') : '')
+      + '</div>';
 
     html += '<div class="v92-card">'
       + '<div class="v92-row"><strong>🎛️ स्टूडियो आवाज़ मॉडिफिकेशन इंजन</strong><span style="font-size:8.2px;color:#FFE047;">रीयल-टाइम</span></div>'

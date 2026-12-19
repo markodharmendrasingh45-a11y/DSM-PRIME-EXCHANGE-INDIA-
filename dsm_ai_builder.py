@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v123)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v124)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -16,6 +16,7 @@ import base64
 import secrets
 import hashlib
 import struct
+import threading
 import urllib.request
 import urllib.parse
 import urllib.error
@@ -229,30 +230,40 @@ def _pcm16_to_wav(pcm_bytes, sample_rate=24000, channels=1, bits_per_sample=16):
 
 def get_voices_catalog(load_secrets_fn):
     sec = load_secrets_fn()
+    raw_sel = str(sec.get("gemini_voice") or "Kore").strip()
     return {
         "ok": True,
-        "selected_voice": _norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
+        "selected_voice": raw_sel if _is_custom_voice_id(raw_sel) else _norm_gemini_voice(raw_sel),
+        "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
+        "cloned_voice_name": str(sec.get("gemini_cloned_voice_name") or "").strip(),
         "gemini_key_saved": bool(str(sec.get("gemini_api_key") or "").strip()),
         "voices": list(GEMINI_VOICES),
     }
 
 
-def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5.5):
+def _is_custom_voice_id(vname):
+    s = str(vname or "").strip()
+    return s.startswith("voice_") or s.startswith("voicekey_") or s.startswith("voices/")
+
+
+def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=22):
     clean = str(text or "").strip()
     if not clean:
-        return None, "empty"
+        return None, "बोलने के लिए पाठ खाली है"
     if len(clean) > 480:
         clean = clean[:480]
-    vname = _norm_gemini_voice(voice_name)
+    raw_v = str(voice_name or "Kore").strip()
+    is_custom = _is_custom_voice_id(raw_v)
+    vname = raw_v if is_custom else _norm_gemini_voice(raw_v)
     gk = str(api_key or "").strip()
     if not gk:
-        return None, "no_gemini_key"
+        return None, "पहले एआई बिल्डर के कुंजी वॉल्ट में जेमिनी एपीआई कुंजी सेव करें"
 
     cpath = ""
     if cache_dir:
         try:
             os.makedirs(cache_dir, exist_ok=True)
-            ckey = hashlib.sha256(f"gemtts|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
+            ckey = hashlib.sha256(f"gemtts124|{vname}|{clean}".encode("utf-8")).hexdigest()[:28]
             cpath = os.path.join(cache_dir, f"g_{ckey}.wav")
             if os.path.isfile(cpath) and os.path.getsize(cpath) > 1000:
                 with open(cpath, "rb") as f:
@@ -260,20 +271,26 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5
         except Exception:
             cpath = ""
 
-    tts_models = ["gemini-3.1-flash-tts-preview"]
-    last_reason = "tts_failed"
+    tts_models = (
+        ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-tts"]
+        if is_custom
+        else ["gemini-3.1-flash-tts-preview", "gemini-3.8-flash-tts", "gemini-2.5-flash-tts"]
+    )
+    last_reason = "जेमिनी आवाज़ सर्वर से ऑडियो प्राप्त नहीं हुआ"
+
     for mid in tts_models:
         url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+        if is_custom or ("3.8" in mid):
+            v_cfg = {"voice": vname}
+        else:
+            v_cfg = {"prebuiltVoiceConfig": {"voiceName": vname}}
+
         payload = {
-            "contents": [{"parts": [{"text": clean}]}],
+            "contents": [{"role": "user", "parts": [{"text": clean}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
                 "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {
-                            "voiceName": vname,
-                        }
-                    }
+                    "voiceConfig": v_cfg,
                 },
             },
         }
@@ -284,7 +301,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5
                 "x-goog-api-key": gk,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/123",
+                "User-Agent": "DSM-Prime-AI-Builder/124",
             },
             method="POST",
         )
@@ -293,7 +310,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5
                 data = json.loads(resp.read().decode("utf-8"))
             cands = data.get("candidates") or []
             if not cands:
-                last_reason = f"{mid}:no_cands"
+                last_reason = f"{mid}: खाली उत्तर"
                 continue
             parts = ((cands[0].get("content") or {}).get("parts") or [])
             audio_b64 = ""
@@ -305,7 +322,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5
                     mime_t = str(inl.get("mimeType") or inl.get("mime_type") or mime_t)
                     break
             if not audio_b64:
-                last_reason = f"{mid}:no_audio_part"
+                last_reason = f"{mid}: ऑडियो डेटा नहीं मिला"
                 continue
             raw_bytes = base64.b64decode(audio_b64)
             sr = 24000
@@ -324,18 +341,168 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5
                     pass
             return wav_bytes, f"gemini:{vname}:{mid}"
         except urllib.error.HTTPError as he:
-            last_reason = f"{mid}:http_{he.code}"
-            if he.code in (404, 429, 500, 502, 503, 504):
-                continue
-            break
+            eb = ""
+            try:
+                eb = he.read().decode("utf-8", errors="ignore")[:240]
+            except Exception:
+                pass
+            if he.code == 429:
+                last_reason = "जेमिनी आवाज़ सीमा (429) अभी भरी है — कुछ सेकंड बाद पुनः प्रयास करें"
+            elif he.code in (401, 403):
+                last_reason = "जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है"
+                break
+            elif he.code == 404:
+                last_reason = f"{mid} उपलब्ध नहीं (404)"
+            else:
+                last_reason = f"जेमिनी आवाज़ त्रुटि {he.code}: {eb[:90]}"
+            continue
         except Exception as e:
-            last_reason = f"{mid}:{str(e)[:45]}"
+            last_reason = f"जेमिनी आवाज़ समय समाप्त या नेटवर्क त्रुटि: {str(e)[:60]}"
             continue
     return None, last_reason
 
-_TREE_CACHE = {"key": "", "ts": 0.0, "files": []}
-_MODELS_CACHE = {"ts": 0.0, "models": []}
-_PENDING_DRAFTS = {}
+
+def replicate_user_voice(payload, base_dir, load_secrets_fn, save_secrets_fn):
+    """Official Gemini Voices API 1-Click Voice Cloning (POST /v1beta/voices, type='replicated')."""
+    sec = load_secrets_fn()
+    gk = str(sec.get("gemini_api_key") or "").strip()
+    if not gk:
+        return {"ok": False, "error": "पहले एआई बिल्डर के कुंजी वॉल्ट में जेमिनी एपीआई कुंजी सेव करें"}
+
+    src_b64 = str((payload or {}).get("source_audio_b64") or "").strip()
+    con_b64 = str((payload or {}).get("consent_audio_b64") or "").strip()
+    src_mime = str((payload or {}).get("source_mime") or "audio/wav").strip()
+    con_mime = str((payload or {}).get("consent_mime") or "audio/wav").strip()
+    disp_name = str((payload or {}).get("display_name") or "मेरी क्लोन आवाज़").strip()[:48]
+
+    if "," in src_b64 and src_b64.startswith("data:"):
+        src_b64 = src_b64.split(",", 1)[1]
+    if "," in con_b64 and con_b64.startswith("data:"):
+        con_b64 = con_b64.split(",", 1)[1]
+
+    if len(src_b64) < 1000:
+        return {"ok": False, "error": "पहले आवाज़ नमूना (कम से कम 15 सेकंड साफ़ हिंदी) रिकॉर्ड करें"}
+    if len(con_b64) < 500:
+        return {"ok": False, "error": "पहले सहमति वाक्य (5 से 8 सेकंड) स्पष्ट हिंदी में रिकॉर्ड करें"}
+
+    url = f"{GEMINI_API_BASE}/voices"
+    req_body = {
+        "store": True,
+        "display_name": disp_name,
+        "type": "replicated",
+        "replicated": {
+            "source_audio": {"mime_type": src_mime, "data": src_b64},
+            "consent_audio": {"mime_type": con_mime, "data": con_b64},
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(req_body).encode("utf-8"),
+        headers={
+            "x-goog-api-key": gk,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "DSM-Prime-AI-Builder/124",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        vid = str(res.get("id") or res.get("key") or res.get("name") or "").strip()
+        if not vid:
+            return {"ok": False, "error": "गूगल से क्लोन वॉइस आईडी प्राप्त नहीं हुई"}
+        sec["gemini_cloned_voice_id"] = vid
+        sec["gemini_cloned_voice_name"] = disp_name
+        sec["gemini_voice"] = vid
+        save_secrets_fn(sec)
+        return {
+            "ok": True,
+            "mode": "gemini_replicated",
+            "voice_id": vid,
+            "display_name": disp_name,
+            "message": f"✅ आपकी असली आवाज़ का जेमिनी क्लोन बन गया ({disp_name}) और 5वें सेक्शन में चालू हो गया!",
+        }
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:380]
+        except Exception:
+            pass
+        detail = _extract_google_err_detail(eb)
+        if he.code in (400, 403, 404, 429):
+            return {
+                "ok": False,
+                "api_restricted": True,
+                "http_code": he.code,
+                "error": f"गूगल जेमिनी की वॉइस क्लोनिंग सेवा (HTTP {he.code}) अभी आपकी मुफ़्त कुंजी पर सीमित है। आपकी रिकॉर्ड आवाज़ से स्थानीय निजी प्रोफ़ाइल तैयार की जा रही है। ({detail})",
+            }
+        return {"ok": False, "error": f"क्लोनिंग त्रुटि (HTTP {he.code}): {detail}"}
+    except Exception as e:
+        return {"ok": False, "error": f"क्लोनिंग संपर्क त्रुटि: {str(e)[:120]}"}
+
+
+_GEN_JOBS = {}
+_GEN_JOBS_LOCK = threading.Lock()
+
+
+def start_generate_job(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
+    """Starts generate_ai_plan in a background thread and returns job_id in <20ms (immune to proxy/4G drops!)."""
+    jid = "JOB_" + time.strftime("%H%M%S") + "_" + secrets.token_hex(3).upper()
+    job_rec = {
+        "ok": True,
+        "job_id": jid,
+        "status": "running",
+        "stage_hi": "जेमिनी को आदेश भेजा जा रहा है...",
+        "started_at": time.time(),
+        "result": None,
+        "error": "",
+    }
+    with _GEN_JOBS_LOCK:
+        now_t = time.time()
+        for old_k in [k for k, v in _GEN_JOBS.items() if now_t - v.get("started_at", 0) > 600]:
+            _GEN_JOBS.pop(old_k, None)
+        _GEN_JOBS[jid] = job_rec
+
+    def _stage_cb(msg_hi):
+        with _GEN_JOBS_LOCK:
+            if jid in _GEN_JOBS:
+                _GEN_JOBS[jid]["stage_hi"] = str(msg_hi)
+
+    def _worker():
+        try:
+            res = generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn, stage_cb=_stage_cb)
+            with _GEN_JOBS_LOCK:
+                if jid in _GEN_JOBS:
+                    if isinstance(res, dict) and res.get("ok"):
+                        _GEN_JOBS[jid]["status"] = "done"
+                        _GEN_JOBS[jid]["result"] = res
+                    else:
+                        _GEN_JOBS[jid]["status"] = "error"
+                        _GEN_JOBS[jid]["error"] = str((res or {}).get("error") or "जेमिनी से उत्तर नहीं मिला")
+        except Exception as exc:
+            with _GEN_JOBS_LOCK:
+                if jid in _GEN_JOBS:
+                    _GEN_JOBS[jid]["status"] = "error"
+                    _GEN_JOBS[jid]["error"] = str(exc)
+
+    th = threading.Thread(target=_worker, daemon=True)
+    th.start()
+    return {"ok": True, "async": True, "job_id": jid, "status": "running", "stage_hi": job_rec["stage_hi"]}
+
+
+def get_generate_job(job_id):
+    jid = str(job_id or "").strip()
+    with _GEN_JOBS_LOCK:
+        rec = _GEN_JOBS.get(jid)
+        if not rec:
+            return {"ok": False, "status": "missing", "error": "यह कार्य सर्वर पर समाप्त या रीस्टार्ट हो गया — कृपया दोबारा भेजें"}
+        elapsed = round(time.time() - rec.get("started_at", time.time()), 1)
+        if rec["status"] == "done":
+            return {"ok": True, "status": "done", "elapsed_sec": elapsed, "result": rec["result"]}
+        if rec["status"] == "error":
+            return {"ok": True, "status": "error", "elapsed_sec": elapsed, "error": rec["error"]}
+        return {"ok": True, "status": "running", "elapsed_sec": elapsed, "stage_hi": rec.get("stage_hi", "सोच रहा है...")}
 
 
 def _ist_str(epoch_s=None):
@@ -620,7 +787,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/123",
+        "User-Agent": "DSM-Prime-AI-Builder/124",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -714,7 +881,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/123",
+        "User-Agent": "DSM-Prime-AI-Builder/124",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -784,7 +951,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/123",
+            "User-Agent": "DSM-Prime-AI-Builder/124",
         },
         method="POST",
     )
@@ -921,7 +1088,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/123",
+                "User-Agent": "DSM-Prime-AI-Builder/124",
             },
             method="POST",
         )
@@ -1046,7 +1213,9 @@ def get_status(base_dir, load_secrets_fn, load_master_cfg_fn):
         "default_preset": _preset_for_model(sec.get("gemini_preset") or sec.get("gemini_model") or "auto"),
         "reasoning_level": _norm_reasoning_level(sec.get("gemini_reasoning_level") or "high"),
         "model_locked": True,
-        "gemini_voice": _norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
+        "gemini_voice": (str(sec.get("gemini_voice") or "Kore").strip() if _is_custom_voice_id(sec.get("gemini_voice") or "") else _norm_gemini_voice(sec.get("gemini_voice") or "Kore")),
+        "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
+        "cloned_voice_name": str(sec.get("gemini_cloned_voice_name") or "").strip(),
         "voices": list(GEMINI_VOICES),
         "probe_results": dict(_PROBE_CACHE["results"]),
         "working_models": list(_PROBE_CACHE["working"]),
@@ -1076,7 +1245,7 @@ def save_vault_config(payload, base_dir, load_secrets_fn, save_secrets_fn, load_
         sec["gemini_reasoning_level"] = _norm_reasoning_level(gr)
     gv = str(payload.get("gemini_voice") or "").strip()
     if gv:
-        sec["gemini_voice"] = _norm_gemini_voice(gv)
+        sec["gemini_voice"] = gv if _is_custom_voice_id(gv) else _norm_gemini_voice(gv)
     if payload.get("clear_gemini_key"):
         sec.pop("gemini_api_key", None)
     save_secrets_fn(sec)
@@ -1126,7 +1295,7 @@ def test_connections(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
     return out
 
 
-def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
+def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn, stage_cb=None):
     sec = load_secrets_fn()
     cfg = load_master_cfg_fn()
     gk = str(sec.get("gemini_api_key") or "").strip()
@@ -1266,6 +1435,8 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         prompt_blob = "\n\n".join(user_parts)
 
         for idx_c, cand_m in enumerate(cands_try[:5]):
+            if callable(stage_cb):
+                stage_cb(f"मॉडल {idx_c + 1} ({cand_m}) गहराई से कोड तैयार कर रहा है...")
             rem_sec = max_wall_sec - (time.time() - t_start_plan)
             if rem_sec < 12.0:
                 break

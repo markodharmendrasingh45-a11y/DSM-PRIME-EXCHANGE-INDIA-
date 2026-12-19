@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v123 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
+/* DSM PRIME EXCHANGE INDIA v124 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
 /* Exact Gemini Mobile App UI Replica inside DSM PRIME:
    - Exact Top Bar: [☰] [Model+Reasoning Pill ▾] ... [✏️ New Chat] [⏪ 1-Click Undo] [✕]
    - Exact Floating Dark Mode+Reasoning Popover (ONLY the 4 clean options + कम/सामान्य/ज़्यादा — zero 18-item clutter!)
@@ -260,8 +260,13 @@
     if (v119WaitTicker) { clearInterval(v119WaitTicker); v119WaitTicker = null; }
   }
 
+  var v124PollTimer = null;
+  var v124PollToken = 0;
+
   window.v119CancelActiveGen = function(ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
+    v124PollToken++;
+    if (v124PollTimer) { clearTimeout(v124PollTimer); v124PollTimer = null; }
     if (v119ActiveGenCtrl) {
       try { if (typeof v119ActiveGenCtrl.__v119MarkCancel === "function") v119ActiveGenCtrl.__v119MarkCancel(); } catch (e) {}
       try { v119ActiveGenCtrl.abort(); } catch (e) {}
@@ -269,6 +274,12 @@
     }
     v119StopWaitTimer();
     v113State.busy = false;
+    for (var i = 0; i < v113State.messages.length; i++) {
+      if (v113State.messages[i].loading) {
+        v113State.messages[i].loading = false;
+        v113State.messages[i].error = "आपने यह अनुरोध रोक दिया है।";
+      }
+    }
     toast("अनुरोध रोक दिया गया");
     render();
   };
@@ -390,11 +401,17 @@
 
     if (typeof window.v92SpeakWithStudio === "function") {
       try {
-        window.v92SpeakWithStudio(clean, null, function() { if (v113State.speakingKey === keyId) window.v116StopAiSpeech(); }, function(remTxt) { runLocal(remTxt); });
+        window.v92SpeakWithStudio(clean, null, function() {
+          if (v113State.speakingKey === keyId) window.v116StopAiSpeech();
+        }, function(errReason) {
+          if (v113State.speakingKey === keyId) window.v116StopAiSpeech();
+          toast("⚠ " + (errReason || "जेमिनी आवाज़ अभी व्यस्त है — कृपया दोबारा दबाएँ"));
+        });
         return;
       } catch (e) {}
     }
-    runLocal(clean);
+    window.v116StopAiSpeech();
+    toast("⚠ पहले वॉइस स्टूडियो लोड होने दें");
   }
 
   /* ================= 0-SECOND HOT-INJECT & 0.01-SECOND INSTANT UNDO ENGINE ================= */
@@ -803,7 +820,7 @@
     var bothOk = !!(st.gemini_key_saved && st.github_token_saved);
     return '<div class="v118-drw-bg' + (v113State.drawerOpen ? ' open' : '') + '" onclick="v118CloseMenus(event)">' +
       '<div class="v118-drw" onclick="event.stopPropagation()">' +
-        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 123</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
+        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 124</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'chat' ? ' active' : '') + '" onclick="v118SetView(\'chat\',event)">💬 एआई चैट</button>' +
         '<button type="button" class="v118-drw-btn" onclick="v118NewChat(event)">✏️ नई चैट शुरू करें</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'files' ? ' active' : '') + '" onclick="v118SetView(\'files\',event)">📂 गिटहब फाइलें</button>' +
@@ -848,7 +865,7 @@
       if (m.loading) {
         bodyPart =
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0D121D;border:1px solid #243047;border-radius:12px;padding:9px 11px;">' +
-            '<div style="font-size:12.5px;color:#A8C7FA;line-height:1.4;">⏳ जेमिनी गहराई से सोच रहा है व जाँच रहा है... (<span id="v119WaitSecSpan">' + Math.max(1, v119WaitSec) + '</span> सेकंड)</div>' +
+            '<div style="font-size:12.5px;color:#A8C7FA;line-height:1.4;">⏳ <span id="v124StageSpan">' + esc(m.stageHi || 'जेमिनी गहराई से सोच रहा है व जाँच रहा है...') + '</span> (<span id="v119WaitSecSpan">' + Math.max(1, v119WaitSec) + '</span> सेकंड)</div>' +
             '<button type="button" class="v118-btn red" style="height:28px;font-size:10.5px;flex-shrink:0;" onclick="v119CancelActiveGen(event)">रोकें</button>' +
           '</div>';
       } else if (m.error) {
@@ -1094,7 +1111,7 @@
           '<button type="button" class="v118-pill-sel" onclick="v118ToggleModelMenu(event)">' +
             '<span>' + esc(pObj.shortHi) + '</span>' +
             '<span class="v118-pill-sub">' + esc(rTit) + '</span>' +
-            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">123</span>' +
+            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">124</span>' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>' +
           '</button>' +
         '</div>' +
@@ -1394,15 +1411,12 @@
     v113State.confirmServerEdit = false;
     render();
 
+    var myPollTok = ++v124PollToken;
+    if (v124PollTimer) { clearTimeout(v124PollTimer); v124PollTimer = null; }
     v119StartWaitTimer();
-    vpsCall("/api/ai-builder/generate", "POST", {
-      prompt: txt,
-      preset: v113State.selectedPreset,
-      reasoning_level: v113State.reasoningLevel,
-      mode: v113State.mode,
-      target_files: v113State.mode === "edit_existing" && v113State.selectedTargetFile ? [v113State.selectedTargetFile] : [],
-      images: imgs.map(function(im) { return { mime: im.mime, data: im.data }; })
-    }, 115000, true).then(function(j) {
+
+    function finishAiMsg(j) {
+      if (myPollTok !== v124PollToken) return;
       v119StopWaitTimer();
       v113State.busy = false;
       var msg = findMsg(aiId);
@@ -1423,6 +1437,53 @@
         msg.error = (j && j.error) || "जेमिनी से उत्तर नहीं मिला";
       }
       render();
+    }
+
+    function pollJob(jobId, netFailCnt) {
+      if (myPollTok !== v124PollToken) return;
+      vpsCall("/api/ai-builder/job?id=" + encodeURIComponent(jobId), "GET", null, 12000, false).then(function(st) {
+        if (myPollTok !== v124PollToken) return;
+        if (st && st.ok && st.status === "done" && st.result) {
+          finishAiMsg(st.result);
+          return;
+        }
+        if (st && st.ok && st.status === "error") {
+          finishAiMsg({ ok: false, error: st.error || "जेमिनी से उत्तर नहीं मिला" });
+          return;
+        }
+        if (st && st.ok && st.status === "running") {
+          var mCur = findMsg(aiId);
+          if (mCur && st.stage_hi) mCur.stageHi = st.stage_hi;
+          var spEl = document.getElementById("v124StageSpan");
+          if (spEl && st.stage_hi) spEl.textContent = st.stage_hi;
+          v124PollTimer = setTimeout(function() { pollJob(jobId, 0); }, 2000);
+          return;
+        }
+        if (netFailCnt < 8 && !(st && st.status === "missing")) {
+          v124PollTimer = setTimeout(function() { pollJob(jobId, netFailCnt + 1); }, 2200);
+          return;
+        }
+        finishAiMsg({ ok: false, error: (st && st.error) || "मुंबई वीपीएस अभी ताज़ा हुआ — कृपया दोबारा भेजें" });
+      });
+    }
+
+    vpsCall("/api/ai-builder/generate", "POST", {
+      async: true,
+      prompt: txt,
+      preset: v113State.selectedPreset,
+      reasoning_level: v113State.reasoningLevel,
+      mode: v113State.mode,
+      target_files: v113State.mode === "edit_existing" && v113State.selectedTargetFile ? [v113State.selectedTargetFile] : [],
+      images: imgs.map(function(im) { return { mime: im.mime, data: im.data }; })
+    }, 30000, true).then(function(j) {
+      if (myPollTok !== v124PollToken) return;
+      if (j && j.ok && j.async && j.job_id) {
+        var mCur = findMsg(aiId);
+        if (mCur && j.stage_hi) mCur.stageHi = j.stage_hi;
+        v124PollTimer = setTimeout(function() { pollJob(j.job_id, 0); }, 1500);
+        return;
+      }
+      finishAiMsg(j);
     });
   };
 
