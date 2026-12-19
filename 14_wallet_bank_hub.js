@@ -505,7 +505,7 @@
       var totalUpnlInr = 0;
       var totalBlockedInr = 0;
 
-      var curProf = (typeof window.__DSM_APP_MODE === 'string' && window.__DSM_APP_MODE) ? window.__DSM_APP_MODE : 'manual';
+      var curProf = 'real';
       var allSymKeys = Object.keys(drawingsBySym);
       for (var si = 0; si < allSymKeys.length; si++) {
         var rawScopeKey = allSymKeys[si];

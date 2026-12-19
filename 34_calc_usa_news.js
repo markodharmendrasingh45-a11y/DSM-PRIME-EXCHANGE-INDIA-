@@ -568,7 +568,8 @@
     /* ================= VOICE / SPEAKER ENGINE (HINDI DEVANAGARI TTS) ================= */
     function stopNewsSpeech() {
       try {
-        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        if (typeof window.dsmStopSpeech === 'function') window.dsmStopSpeech();
+        else if (window.speechSynthesis) window.speechSynthesis.cancel();
       } catch (e) {}
       newsSpeaking = false;
       if (elNwGlobalSpkBtn) {
@@ -581,6 +582,11 @@
       if (!text) return;
       if (typeof window.v98IsVoiceMuted === "function" && window.v98IsVoiceMuted()) {
         if (typeof showSmartToast === "function") showSmartToast("🔇 मास्टर आवाज़ शांत है — बाईं पट्टी से 🔇 चालू करें");
+        return;
+      }
+      if (typeof window.dsmSpeakText === 'function') {
+        newsSpeaking = true;
+        window.dsmSpeakText(text, elNwGlobalSpkBtn || null);
         return;
       }
       if (!('speechSynthesis' in window)) {

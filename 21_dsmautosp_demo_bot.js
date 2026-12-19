@@ -629,8 +629,9 @@
       }
     };
 
-    /* Initial fetch + 8-second live watchdog since DSMAUTOSP is ACTIVE by default! */
+    /* v111 Real-Only Mode: Browser Demo Auto-Bot stays OFF so only Real Delta Exchange India (Mumbai VPS) runs! */
     setTimeout(function() {
+      if (window.__DSM_APP_MODE === 'real') return;
       if (dsmautosp.enabled) {
         autoTrade.enabled = true;
         syncAutoTradeChrome();
@@ -639,7 +640,7 @@
     }, 1500);
 
     setInterval(function() {
-      if (!dsmautosp.enabled) return;
+      if (window.__DSM_APP_MODE === 'real' || !dsmautosp.enabled) return;
       var futSym = (dsmautosp.coin === 'ETH') ? 'ETHUSD' : 'BTCUSD';
       dsmautospFetch5mFutures(futSym).then(function(bars) {
         if (bars && bars.length) window.dsmautospOnLiveTick(bars[bars.length - 1].close, false);

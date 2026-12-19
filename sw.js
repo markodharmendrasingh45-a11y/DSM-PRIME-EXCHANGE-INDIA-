@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v135";
+const CACHE_NAME = "dsm-prime-pwa-v136";
 const STATIC_ASSETS = [
   "./",
   "./index.html",

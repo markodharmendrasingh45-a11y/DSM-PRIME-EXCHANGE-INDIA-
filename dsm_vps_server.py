@@ -44,7 +44,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 135
+DSM_VPS_VERSION = 136
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2092,12 +2092,58 @@ def _dsm_push_zip_to_github(payload):
             "sha": new_commit_sha,
             "force": False,
         }, timeout=20)
+        # v136 Instant Dual-Apply: Also write all validated frontend files straight into BASE_DIR (/opt/dsm-prime)
+        local_applied = []
+        srv_updated_local = False
+        for rel_p, data_raw in extracted:
+            try:
+                if rel_p == "dsm_vps_server.py":
+                    _ctmp = os.path.join(BASE_DIR, ".dsm_vps_zip_cand.py")
+                    with open(_ctmp, "wb") as _cf:
+                        _cf.write(data_raw)
+                    _dry_s = (
+                        "import sys; "
+                        "src = open(sys.argv[1], 'r', encoding='utf-8').read(); "
+                        "marker = 'if __name__ == ' + chr(34) + '__main__' + chr(34) + ':'; "
+                        "idx = src.find(marker); "
+                        "ns = {'__name__': '__dsm_dryrun__', '__file__': sys.argv[1]}; "
+                        "exec(compile(src[:idx] if idx != -1 else src, sys.argv[1], 'exec'), ns)"
+                    )
+                    _chk = subprocess.run([sys.executable, "-c", _dry_s, _ctmp], capture_output=True, text=True, timeout=15)
+                    if _chk.returncode == 0:
+                        os.replace(_ctmp, os.path.join(BASE_DIR, "dsm_vps_server.py"))
+                        srv_updated_local = True
+                        local_applied.append(rel_p)
+                    else:
+                        try:
+                            os.remove(_ctmp)
+                        except Exception:
+                            pass
+                elif rel_p != "dsm_master_config.json":
+                    dst_p = os.path.realpath(os.path.join(BASE_DIR, rel_p))
+                    if dst_p.startswith(os.path.realpath(BASE_DIR) + os.sep):
+                        os.makedirs(os.path.dirname(dst_p), exist_ok=True)
+                        tmp_f = dst_p + ".tmp"
+                        with open(tmp_f, "wb") as _wf:
+                            _wf.write(data_raw)
+                        os.replace(tmp_f, dst_p)
+                        local_applied.append(rel_p)
+            except Exception:
+                pass
+        if srv_updated_local:
+            try:
+                _dsm_save_worker_runtime_state()
+                _dsm_schedule_safe_service_restart()
+            except Exception:
+                pass
         return {
             "ok": True,
             "count": len(uploaded_names),
+            "local_applied_count": len(local_applied),
+            "vps_restarting": srv_updated_local,
             "files": uploaded_names,
             "commit_sha": new_commit_sha[:8],
-            "message": f"✅ सभी {len(uploaded_names)} फाइलें 1 क्लिक में गिटहब पर कमिट हो गईं (कमिट {new_commit_sha[:8]}) — 30 सेकंड में वीपीएस अपने-आप अपडेट हो जाएगा!",
+            "message": f"✅ सभी {len(uploaded_names)} फाइलें गिटहब पर कमिट (कमिट {new_commit_sha[:8]}) व मुंबई वीपीएस पर तुरंत लागू हो गईं! नीचे 'कैश साफ़ व ताज़ा करें' बटन दबाएँ।",
         }
     except urllib.error.HTTPError as he:
         eb = ""
@@ -2491,7 +2537,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v135 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v136 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -3551,14 +3597,18 @@ VOICE_CLIPS_DIR = os.path.join(BASE_DIR, "voice_clips")
 VOICE_CACHE_MAX_BYTES = 30 * 1024 * 1024  # Strict 30 MB cap for 1 GB RAM VPS safety!
 _DSM_VOICE_LOCK = _dsm_threading.Lock()
 
-_DSM_EDGE_TTS_READY = False
-try:
-    import edge_tts as _dsm_edge_tts
-    import asyncio as _dsm_asyncio
-    _DSM_EDGE_TTS_READY = True
-except Exception:
-    _dsm_edge_tts = None
-    _dsm_asyncio = None
+def _dsm_purge_old_mp3_voice_cache():
+    """Permanently removes retired legacy .mp3 audio cache files on VPS."""
+    try:
+        if os.path.isdir(VOICE_CACHE_DIR):
+            for fn in os.listdir(VOICE_CACHE_DIR):
+                if fn.lower().endswith(".mp3"):
+                    try:
+                        os.remove(os.path.join(VOICE_CACHE_DIR, fn))
+                    except Exception:
+                        pass
+    except Exception:
+        pass
 
 _DSM_VALID_VOICE_SLOTS = {
     "signal_buy", "signal_sell", "trade_entry", "exit_profit", "exit_loss",
@@ -3665,11 +3715,6 @@ def _dsm_norm_gemini_voice(name):
         if vid.lower() == low:
             return vid
     return "Kore"
-
-
-def _dsm_voice_fallback_gender(vname):
-    info = _DSM_GEMINI_VOICE_MAP.get(_dsm_norm_gemini_voice(vname))
-    return "ai_female" if (info and info.get("gender") == "female") else "ai_male"
 
 
 def _dsm_pcm16_to_wav(pcm_bytes, sample_rate=24000, channels=1, bits_per_sample=16):
@@ -3925,211 +3970,17 @@ def _dsm_voice_status():
             }
     return {
         "ok": True,
-        "edge_tts_ready": bool(_DSM_EDGE_TTS_READY),
-        "clone_key_saved": bool(str(sec.get("elevenlabs_api_key") or "").strip()),
         "gemini_key_saved": bool(str(sec.get("gemini_api_key") or "").strip()),
         "gemini_key_mask": (str(sec.get("gemini_api_key") or "")[:6] + "..." + str(sec.get("gemini_api_key") or "")[-4:]) if len(str(sec.get("gemini_api_key") or "").strip()) >= 12 else ("सेव है" if str(sec.get("gemini_api_key") or "").strip() else ""),
         "gemini_voice": _dsm_norm_gemini_voice(sec.get("gemini_voice") or "Kore"),
         "cloned_voice_id": str(sec.get("gemini_cloned_voice_id") or "").strip(),
-        "clone_voice_id": vcfg.get("clone_voice_id", ""),
-        "clone_voice_name": vcfg.get("clone_voice_name", ""),
+        "gemini_cooldown_rem": max(0, int(_DSM_GEM_TTS_COOLDOWN_UNTIL - time.time())),
+        "gemini_last_err": str(_DSM_GEM_TTS_LAST_ERR or ""),
         "saved_clips": saved_clips,
         "cache_files": cache_files,
         "cache_mb": round(cache_bytes / (1024.0 * 1024.0), 2),
-        "voices": [
-            {"id": "hi-IN-MadhurNeural", "label": "मधुर (प्रीमियम एआई पुरुष · हिंदी)"},
-            {"id": "hi-IN-SwaraNeural", "label": "स्वरा (प्रीमियम एआई महिला · हिंदी)"},
-        ],
+        "voices": list(_DSM_GEMINI_VOICES),
     }
-
-
-def _dsm_tts_generate_mp3(text, engine="ai_male", rate_pct=0, pitch_hz=0):
-    clean_txt = str(text or "").strip()
-    if not clean_txt:
-        raise ValueError("बोलने के लिए पाठ खाली है")
-    if len(clean_txt) > 650:
-        clean_txt = clean_txt[:650]
-    eng = str(engine or "ai_male").strip().lower()
-    r_pct = max(-30, min(40, int(round(float(rate_pct or 0)))))
-    p_hz = max(-25, min(25, int(round(float(pitch_hz or 0)))))
-
-    sec = load_secrets()
-    vcfg = _dsm_voice_get_cfg()
-    el_key = str(sec.get("elevenlabs_api_key") or "").strip()
-    el_vid = str(vcfg.get("clone_voice_id") or "").strip()
-
-    use_clone = (eng == "clone" and bool(el_key) and bool(el_vid))
-    voice_id = el_vid if use_clone else ("hi-IN-SwaraNeural" if eng == "ai_female" else "hi-IN-MadhurNeural")
-    mode_tag = "clone" if use_clone else "edge"
-
-    os.makedirs(VOICE_CACHE_DIR, exist_ok=True)
-    ckey = hashlib.sha256(f"{mode_tag}|{voice_id}|{r_pct}|{p_hz}|{clean_txt}".encode("utf-8")).hexdigest()[:28]
-    cpath = os.path.join(VOICE_CACHE_DIR, f"{ckey}.mp3")
-    if os.path.isfile(cpath) and os.path.getsize(cpath) > 256:
-        try:
-            os.utime(cpath, None)
-        except Exception:
-            pass
-        with open(cpath, "rb") as f:
-            return f.read(), mode_tag
-
-    if use_clone:
-        try:
-            el_url = f"https://api.elevenlabs.io/v1/text-to-speech/{urllib.parse.quote(el_vid)}"
-            el_body = json.dumps({
-                "text": clean_txt,
-                "model_id": "eleven_multilingual_v2",
-                "voice_settings": {"stability": 0.55, "similarity_boost": 0.82},
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                el_url,
-                data=el_body,
-                headers={
-                    "xi-api-key": el_key,
-                    "Accept": "audio/mpeg",
-                    "Content-Type": "application/json",
-                    "User-Agent": "DSM-Prime-Voice/92",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=18) as resp:
-                mp3_bytes = resp.read()
-            if mp3_bytes and len(mp3_bytes) > 256:
-                with open(cpath, "wb") as f:
-                    f.write(mp3_bytes)
-                _dsm_voice_prune_cache()
-                return mp3_bytes, "clone"
-        except Exception:
-            voice_id = "hi-IN-MadhurNeural"
-
-    if not _DSM_EDGE_TTS_READY or _dsm_edge_tts is None:
-        return None, "unavailable"
-
-    edge_ckey = hashlib.sha256(f"edge|{voice_id}|{r_pct}|{p_hz}|{clean_txt}".encode("utf-8")).hexdigest()[:28]
-    edge_path = os.path.join(VOICE_CACHE_DIR, f"{edge_ckey}.mp3")
-    if os.path.isfile(edge_path) and os.path.getsize(edge_path) > 256:
-        with open(edge_path, "rb") as f:
-            return f.read(), "edge"
-
-    rate_str = f"{'+' if r_pct >= 0 else ''}{r_pct}%"
-    pitch_str = f"{'+' if p_hz >= 0 else ''}{p_hz}Hz"
-
-    async def _run_edge(out_fp):
-        comm = _dsm_edge_tts.Communicate(clean_txt, voice=voice_id, rate=rate_str, pitch=pitch_str)
-        await comm.save(out_fp)
-
-    tmp_mp3 = edge_path + f".{secrets.token_hex(3)}.tmp"
-    try:
-        loop = _dsm_asyncio.new_event_loop()
-        try:
-            loop.run_until_complete(_run_edge(tmp_mp3))
-        finally:
-            loop.close()
-        if os.path.isfile(tmp_mp3) and os.path.getsize(tmp_mp3) > 256:
-            os.replace(tmp_mp3, edge_path)
-            _dsm_voice_prune_cache()
-            with open(edge_path, "rb") as f:
-                return f.read(), "edge"
-    finally:
-        if os.path.exists(tmp_mp3):
-            try:
-                os.remove(tmp_mp3)
-            except Exception:
-                pass
-    return None, "failed"
-
-
-def _dsm_voice_clone_sample_to_elevenlabs(voice_name="DSM Founder Voice"):
-    sec = load_secrets()
-    el_key = str(sec.get("elevenlabs_api_key") or "").strip()
-    if not el_key:
-        raise ValueError("पहले एआई क्लोनिंग एपीआई कुंजी सेव करें")
-    sample_fp = os.path.join(VOICE_CLIPS_DIR, "sample_clone.bin")
-    if not os.path.isfile(sample_fp):
-        raise ValueError("पहले 30 से 60 सेकंड का अपनी आवाज़ का नमूना रिकॉर्ड करके सेव करें")
-    with open(sample_fp, "rb") as f:
-        raw_audio = f.read()
-    vcfg = _dsm_voice_get_cfg()
-    mime = str(((vcfg.get("clips_meta") or {}).get("sample_clone") or {}).get("mime") or "audio/webm")
-    ext = "mp4" if "mp4" in mime else ("ogg" if "ogg" in mime else "webm")
-    boundary = "----DSMVoiceBoundary" + secrets.token_hex(8)
-    parts = []
-    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{voice_name}\r\n".encode("utf-8"))
-    parts.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\nDSM Prime Founder Hindi Voice\r\n".encode("utf-8"))
-    parts.append(
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"founder_sample.{ext}\"\r\nContent-Type: {mime}\r\n\r\n".encode("utf-8")
-        + raw_audio
-        + b"\r\n"
-    )
-    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-    body_bytes = b"".join(parts)
-    req = urllib.request.Request(
-        "https://api.elevenlabs.io/v1/voices/add",
-        data=body_bytes,
-        headers={
-            "xi-api-key": el_key,
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "Accept": "application/json",
-            "User-Agent": "DSM-Prime-Voice/92",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-    vid = str(res.get("voice_id") or "").strip()
-    if not vid:
-        raise ValueError("क्लोनिंग सेवा से वॉइस आईडी प्राप्त नहीं हुई")
-    vcfg["clone_voice_id"] = vid
-    vcfg["clone_voice_name"] = voice_name
-    _dsm_voice_save_cfg(vcfg)
-    return vid
-
-
-
-def _dsm_fetch_elevenlabs_voices():
-    sec = load_secrets()
-    el_key = str(sec.get("elevenlabs_api_key") or "").strip()
-    if not el_key:
-        return {"ok": False, "error": "पहले नीचे इलेवनलैब्स की एपीआई कुंजी डालकर सेव करें", "voices": []}
-    try:
-        req = urllib.request.Request(
-            "https://api.elevenlabs.io/v1/voices",
-            headers={
-                "xi-api-key": el_key,
-                "Accept": "application/json",
-                "User-Agent": "DSM-Prime-Voice/93",
-            },
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        raw_v = data.get("voices") or []
-        out = []
-        for v in raw_v[:60]:
-            lbls = v.get("labels") or {}
-            out.append({
-                "voice_id": str(v.get("voice_id") or ""),
-                "name": str(v.get("name") or ""),
-                "category": str(v.get("category") or "premade"),
-                "accent": str(lbls.get("accent") or ""),
-                "gender": str(lbls.get("gender") or ""),
-            })
-        return {"ok": True, "count": len(out), "voices": out}
-    except urllib.error.HTTPError as he:
-        btxt = ""
-        try:
-            btxt = he.read().decode("utf-8", errors="ignore")[:120]
-        except Exception:
-            pass
-        if he.code == 401:
-            msg = "इलेवनलैब्स एपीआई कुंजी अमान्य है या मुफ़्त खाते पर क्लाउड आईपी रोक है"
-        elif he.code == 429:
-            msg = "इलेवनलैब्स मासिक मुफ़्त सीमा पूरी — मुफ़्त मधुर/स्वरा आवाज़ चालू है"
-        else:
-            msg = f"इलेवनलैब्स त्रुटि {he.code}: {btxt}"
-        return {"ok": False, "error": msg, "voices": []}
-    except Exception as e:
-        return {"ok": False, "error": str(e)[:120], "voices": []}
 
 
 class DSMDeltaWebSocket:
@@ -6341,7 +6192,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/135", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/136", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -6513,6 +6364,18 @@ def perform_vps_github_self_update(force=False, from_background=False):
         new_v_num = int(m_nv.group(1)) if m_nv else remote_ver
         DSM_VPS_UPDATER_STATE["remote_version"] = new_v_num
         DSM_VPS_UPDATER_STATE["last_status"] = f"✅ संस्करण {new_v_num} सफलतापूर्वक लागू — सर्वर 2 सेकंड में ताज़ा हो रहा है"
+        # v136: Also sync updated frontend files from GitHub to BASE_DIR so VPS-served PWA stays 100% in sync!
+        for _fe_fn in ("index.html", "sw.js", "manifest.json", "17_multichart_split_engine.js", "31_project_map_backtest_ui.js", "34_calc_usa_news.js", "36_dsm_voice_studio.js", "39_dsm_layout_lock_noborder.js", "40_dsm_fut_opt_control_center.js", "41_dsm_pro_hybrid_notepad.js", "42_dsm_right_chrome_browser.js", "dsm_memory_passport.json"):
+            try:
+                _fe_txt, _ = _dsm_http_get_text(f"{raw_base}/{_fe_fn}?t={int(time.time())}", timeout=12)
+                if _fe_txt and len(_fe_txt) > 50:
+                    _dst_fe = os.path.join(BASE_DIR, _fe_fn)
+                    _tmp_fe = _dst_fe + ".tmp"
+                    with open(_tmp_fe, "w", encoding="utf-8") as _ff:
+                        _ff.write(_fe_txt)
+                    os.replace(_tmp_fe, _dst_fe)
+            except Exception:
+                pass
         _dsm_save_worker_runtime_state()
         _dsm_schedule_safe_service_restart()
         return {
@@ -6669,12 +6532,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v135",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v136",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 135),
+                "app_version": ver.get("version", 136),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -6764,7 +6627,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v135",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v136",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6842,10 +6705,6 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/voice/status":
             self.send_json(_dsm_voice_status())
-            return
-
-        if parsed.path == "/api/voice/elevenlabs-voices":
-            self.send_json(_dsm_fetch_elevenlabs_voices())
             return
 
         if parsed.path == "/api/voice/clip/get":
@@ -7261,13 +7120,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 if gv_in:
                     sec["gemini_voice"] = _dsm_norm_gemini_voice(gv_in)
                     sec_dirty = True
-                el_key = str(payload.get("clone_api_key") or "").strip()
-                if el_key:
-                    sec["elevenlabs_api_key"] = el_key
-                    sec_dirty = True
-                if payload.get("clear_clone_key"):
-                    sec.pop("elevenlabs_api_key", None)
-                    sec_dirty = True
+
                 if sec_dirty:
                     save_secrets(sec)
                 vcfg = _dsm_voice_get_cfg()
@@ -7287,57 +7140,29 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             try:
                 req_eng = str(payload.get("engine", "gemini") or "gemini").strip().lower()
                 req_txt = str(payload.get("text", "") or "").strip()
-                allow_fb = payload.get("allow_fallback", True) is not False
                 sec_v = load_secrets()
                 gk_v = str(sec_v.get("gemini_api_key") or "").strip()
                 v_nm = str(payload.get("voice_name") or sec_v.get("gemini_voice") or "Kore").strip()
                 if req_eng == "my_clone" and sec_v.get("gemini_cloned_voice_id"):
                     v_nm = str(sec_v.get("gemini_cloned_voice_id")).strip()
-                gem_err = ""
-
-                if req_eng in ("gemini", "my_clone"):
-                    if gk_v:
-                        tts_to = 42 if len(req_txt) > 350 else 18
-                        wav_bytes, used_g = _dsm_gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=tts_to)
-                        if wav_bytes:
-                            self.send_response(200)
-                            self.send_header("Content-Type", "audio/wav")
-                            self.send_header("X-DSM-Voice-Mode", used_g)
-                            self.send_header("Access-Control-Allow-Origin", "*")
-                            self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
-                            self.send_header("Cache-Control", "no-store")
-                            self.send_header("Content-Length", str(len(wav_bytes)))
-                            self.end_headers()
-                            self.wfile.write(wav_bytes)
-                            return
-                        gem_err = str(used_g or "जेमिनी आवाज़ अभी व्यस्त है")
-                    else:
-                        gem_err = "वॉइस स्टूडियो में जेमिनी एपीआई कुंजी सेव नहीं है"
-
-                    if not allow_fb:
-                        self.send_json({"ok": False, "error": gem_err}, 200)
-                        return
-                    # Seamless Continuous Backup: NEVER let speaker buttons go dead on 429!
-                    req_eng = _dsm_voice_fallback_gender(v_nm)
-
-                mp3_bytes, used_mode = _dsm_tts_generate_mp3(
-                    text=req_txt,
-                    engine=req_eng,
-                    rate_pct=payload.get("rate_pct", 0),
-                    pitch_hz=payload.get("pitch_hz", 0),
-                )
-                if not mp3_bytes:
-                    self.send_json({"ok": False, "fallback": "local", "error": gem_err or str(used_mode)}, 200)
+                if not gk_v:
+                    self.send_json({"ok": False, "fallback": "local", "error": "वॉइस स्टूडियो में जेमिनी एपीआई कुंजी सेव नहीं है"}, 200)
                     return
-                self.send_response(200)
-                self.send_header("Content-Type", "audio/mpeg")
-                self.send_header("X-DSM-Voice-Mode", f"backup:{used_mode}" if gem_err else used_mode)
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(mp3_bytes)))
-                self.end_headers()
-                self.wfile.write(mp3_bytes)
+                tts_to = 38 if len(req_txt) > 350 else 16
+                wav_bytes, used_g = _dsm_gemini_tts_generate_wav(req_txt, v_nm, gk_v, cache_dir=VOICE_CACHE_DIR, timeout=tts_to)
+                if wav_bytes:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("X-DSM-Voice-Mode", used_g)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Expose-Headers", "X-DSM-Voice-Mode")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(wav_bytes)))
+                    self.end_headers()
+                    self.wfile.write(wav_bytes)
+                    return
+                # v136: Legacy voices permanently deleted! Cleanly signal instant local Hindi fallback on 429!
+                self.send_json({"ok": False, "fallback": "local", "error": str(used_g or "जेमिनी आवाज़ अभी व्यस्त है")}, 200)
             except Exception as e:
                 self.send_json({"ok": False, "fallback": "local", "error": str(e)}, 200)
             return
@@ -7397,18 +7222,6 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
-        if parsed.path == "/api/voice/clone-now":
-            try:
-                vname = str(payload.get("name") or "DSM Founder Voice").strip()[:60]
-                vid = _dsm_voice_clone_sample_to_elevenlabs(vname)
-                st = _dsm_voice_status()
-                st["voice_id"] = vid
-                st["message"] = "आपकी असली आवाज़ का एआई क्लोन सफलतापूर्वक तैयार हो गया"
-                self.send_json(st)
-            except Exception as e:
-                self.send_json({"ok": False, "error": str(e)}, 500)
-            return
-
         if parsed.path == "/api/vps/github-save-token":
             try:
                 tok_v = str(payload.get("github_token") or "").strip()
@@ -7458,8 +7271,9 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v135 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v136 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     _dsm_cleanup_retired_ai_builder_files()
+    _dsm_purge_old_mp3_voice_cache()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()

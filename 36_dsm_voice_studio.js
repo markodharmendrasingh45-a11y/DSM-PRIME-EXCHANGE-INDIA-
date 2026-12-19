@@ -1,6 +1,6 @@
-/* DSM PRIME EXCHANGE INDIA v92 — PLUGIN MODULE 36: 36_dsm_voice_studio.js */
+/* DSM PRIME EXCHANGE INDIA v136 — PLUGIN MODULE 36: 36_dsm_voice_studio.js */
 /* 100% Isolated DSM Voice Studio:
-   - Free Premium Neural Hindi AI Voice (Madhur Male / Swara Female via Mumbai VPS)
+   - 30 Official Gemini AI Voices + 5th 1-Click Cloned Voice + 9 Editable Notification Slots
    - Built-In Mic Recorder for User's Own Voice (6 Dedicated Slots, IndexedDB + VPS Vault)
    - Real-Time Web Audio Studio Voice Modifier (Noise Clean, Bass/Depth, Clarity, Speed, Pitch, Presets)
    - Optional Private AI Voice Cloning Slot (1-Tap Clone from Recorded Sample)
@@ -66,10 +66,8 @@
     mediaRec: null,
     mediaStream: null,
     recChunks: [],
-    vpsStatus: { edge_tts_ready: false, clone_key_saved: false, clone_voice_id: "", clone_voice_name: "", saved_clips: {}, cache_files: 0, cache_mb: 0 },
+    vpsStatus: { gemini_key_saved: false, gemini_key_mask: "", gemini_voice: "Kore", cloned_voice_id: "", gemini_cooldown_rem: 0, saved_clips: {}, cache_files: 0, cache_mb: 0 },
     localClips: {},
-    elVoices: [],
-    elLoadErr: "",
     gemVoices: V123_GEMINI_VOICES_DEF.slice(),
     gemVoicesLoaded: false,
     gemFilter: "all",
@@ -483,7 +481,7 @@
   };
 
   window.v92GetVoiceConfig = function() {
-    return { engine: v92State.cfg.engine || "ai_male", geminiVoice: v92State.cfg.geminiVoice || "Kore" };
+    return { engine: v92State.cfg.engine || "gemini", geminiVoice: v92State.cfg.geminiVoice || "Kore" };
   };
 
   window.v92SetGeminiVoice = function(voiceName, activateNow) {
@@ -495,7 +493,7 @@
 
   window.v92PrewarmText = function(cleanText) {
     try {
-      var eng = v92State.cfg.engine || "ai_male";
+      var eng = v92State.cfg.engine || "gemini";
       if (eng === "local") return;
       var chunks = v92ChunkFastFirst(String(cleanText || ""), 105, 1750);
       if (chunks.length) v92FetchTtsChunk(chunks[0]);
@@ -826,116 +824,6 @@
     if (typeof window.dsmSpeakText === "function") {
       window.dsmSpeakText(sampleTxt, null);
     }
-  };
-
-  window.v92CopyEdgeCmd = function(ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    var cmd = "pip3 install --break-system-packages edge-tts && systemctl restart dsm-prime.service";
-    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cmd); } catch (e) {}
-    if (typeof showSmartToast === "function") showSmartToast("📋 कमांड कॉपी हो गया — टर्मियस में पेस्ट करके एंटर दबाएँ");
-  };
-
-  window.v92SaveCloneConfig = function(ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    var kEl = document.getElementById("v92CloneKeyInp");
-    var vEl = document.getElementById("v92CloneVidInp");
-    var body = { clone_voice_id: vEl ? vEl.value.trim() : "" };
-    if (kEl && kEl.value.trim()) body.clone_api_key = kEl.value.trim();
-    v92ApiJson("/api/voice/config", "POST", body).then(function(st) {
-      if (st && st.ok) {
-        v92State.vpsStatus = st;
-        if (kEl) kEl.value = "";
-        v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("✅ क्लोनिंग कुंजी वीपीएस वॉल्ट में सुरक्षित सेव हो गई");
-      } else {
-        if (typeof showSmartToast === "function") showSmartToast("⚠ " + ((st && st.error) || "सेव विफल"));
-      }
-    }).catch(function() {
-      if (typeof showSmartToast === "function") showSmartToast("⚠ पहले मुंबई वीपीएस जोड़ें");
-    });
-  };
-
-  window.v99ClearCloneConfig = function(ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    var kEl = document.getElementById("v92CloneKeyInp");
-    var vEl = document.getElementById("v92CloneVidInp");
-    if (kEl) kEl.value = "";
-    if (vEl) vEl.value = "";
-    v92State.elVoices = [];
-    v92State.elLoadErr = "";
-    if (v92State.cfg.engine === "clone") {
-      v92State.cfg.engine = "ai_male";
-      v92SaveCfg();
-    }
-    v92ApiJson("/api/voice/config", "POST", {
-      clear_clone_key: true,
-      clone_voice_id: "",
-      clone_voice_name: ""
-    }).then(function(st) {
-      if (st && st.ok) v92State.vpsStatus = st;
-      v92RenderPanel();
-      if (typeof showSmartToast === "function") showSmartToast("🗑 क्लोनिंग कुंजी व वॉइस आईडी सुरक्षित हटा दी गई — मुफ़्त मधुर एआई चालू");
-    }).catch(function() {
-      v92RenderPanel();
-      if (typeof showSmartToast === "function") showSmartToast("🗑 स्थानीय डिब्बे साफ़ हो गए (वीपीएस से हटाने हेतु वीपीएस जोड़ें)");
-    });
-  };
-
-  window.v92RunInstantClone = function(ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    if (typeof showSmartToast === "function") showSmartToast("🧬 आपकी आवाज़ का एआई क्लोन तैयार हो रहा है...");
-    v92ApiJson("/api/voice/clone-now", "POST", { name: "DSM Founder Voice" }).then(function(st) {
-      if (st && st.ok) {
-        v92State.vpsStatus = st;
-        v92State.cfg.engine = "clone";
-        v92SaveCfg();
-        v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("✅ आपकी असली आवाज़ का एआई क्लोन तैयार — अब सुनकर परखें!");
-      } else {
-        if (typeof showSmartToast === "function") showSmartToast("⚠ " + ((st && st.error) || "क्लोनिंग विफल"));
-      }
-    }).catch(function() {
-      if (typeof showSmartToast === "function") showSmartToast("⚠ मुंबई वीपीएस से संपर्क नहीं हुआ");
-    });
-  };
-
-  window.v93LoadElevenVoices = function(ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    if (typeof showSmartToast === "function") showSmartToast("🔄 इलेवनलैब्स से आवाज़ों की सूची लोड हो रही है...");
-    v92ApiJson("/api/voice/elevenlabs-voices", "GET").then(function(res) {
-      if (res && res.ok && Array.isArray(res.voices)) {
-        v92State.elVoices = res.voices;
-        v92State.elLoadErr = "";
-        v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("✅ इलेवनलैब्स की " + res.voices.length + " आवाज़ें लोड हो गईं — 1 टैप में चुनें!");
-      } else {
-        v92State.elLoadErr = (res && res.error) || "सूची लोड नहीं हुई";
-        v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("⚠ " + v92State.elLoadErr);
-      }
-    }).catch(function() {
-      v92State.elLoadErr = "मुंबई वीपीएस से संपर्क नहीं हुआ";
-      v92RenderPanel();
-      if (typeof showSmartToast === "function") showSmartToast("⚠ मुंबई वीपीएस से संपर्क नहीं हुआ");
-    });
-  };
-
-  window.v93PickElevenVoice = function(vid, vname, ev) {
-    if (ev && ev.stopPropagation) ev.stopPropagation();
-    v92ApiJson("/api/voice/config", "POST", { clone_voice_id: vid, clone_voice_name: vname }).then(function(st) {
-      if (st && st.ok) v92State.vpsStatus = st;
-      v92State.cfg.engine = "clone";
-      v92SaveCfg();
-      v92RenderPanel();
-      if (typeof showSmartToast === "function") showSmartToast("✅ चुनी गई आवाज़: " + vname + " — ऊपर 'सुनकर परखें' दबाएँ");
-    }).catch(function() {
-      if (typeof showSmartToast === "function") showSmartToast("⚠ आवाज़ सेव नहीं हो सकी");
-    });
-  };
-
-  window.v93PickElevenVoiceEl = function(btn, ev) {
-    if (!btn) return;
-    window.v93PickElevenVoice(btn.getAttribute("data-vid") || "", btn.getAttribute("data-vname") || "", ev);
   };
 
   function v123ArrayBufferToBase64(buf) {
@@ -1412,7 +1300,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 131</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 136</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -1430,9 +1318,6 @@
     if (!body) return;
     var c = v92State.cfg;
     var vs = v92State.vpsStatus || {};
-    var aiReadyTxt = vs.edge_tts_ready ? "🟢 प्रीमियम एआई सक्रिय" : "🟠 1 कमांड से एआई चालू करें";
-    var clReadyTxt = (vs.clone_key_saved && vs.clone_voice_id) ? "🟢 क्लोन तैयार" : (vs.clone_key_saved ? "🟡 नमूना क्लोन करें" : "⚪ वैकल्पिक");
-    var edgeCmd = "pip3 install --break-system-packages edge-tts && systemctl restart dsm-prime.service";
 
     var html = "";
 

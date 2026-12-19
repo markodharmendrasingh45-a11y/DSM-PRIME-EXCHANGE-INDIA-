@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v134 — ISOLATED PLUGIN MODULE 41: 41_dsm_pro_hybrid_notepad.js */
+/* DSM PRIME EXCHANGE INDIA v136 — ISOLATED PLUGIN MODULE 41: 41_dsm_pro_hybrid_notepad.js */
 /* Professional Hybrid Bug-Report & Chart Notepad + 1-Click Zip-to-GitHub Auto-Uploader:
    - Opens via Left Patti icon (1-tap) OR Top-Right Subtle Double-Tap Zone (double-tap only!)
    - Voice Dictation (hi-IN) + Typing + Quick Issue Tags
@@ -108,7 +108,7 @@
   function buildFormattedCopyReport() {
     var ctx = collectLiveContext();
     var lines = [];
-    lines.push("📋 डीएसएम प्राइम रिपोर्ट (संस्करण 134)");
+    lines.push("📋 डीएसएम प्राइम रिपोर्ट (संस्करण 136)");
     lines.push("समय: " + ctx.istNow + " | चार्ट: " + ctx.sym + " (" + ctx.tf + ") | भाव: " + ctx.px);
     if (ctx.stTxt) lines.push("सुपरट्रेंड: " + ctx.stTxt + " | स्क्रीन: " + ctx.orient);
     if (ctx.errs.length) {
@@ -191,7 +191,7 @@
       c2.strokeRect(8, 8, Math.min(w - 16, 460), 42);
       c2.fillStyle = "#FFE047";
       c2.font = "bold 12px system-ui, sans-serif";
-      c2.fillText("DSM PRIME v134" + (isSplit ? " (स्प्लिट)" : "") + " · " + ctx.sym + " (" + ctx.tf + ") · भाव: " + ctx.px, 16, 25);
+      c2.fillText("DSM PRIME v136" + (isSplit ? " (स्प्लिट)" : "") + " · " + ctx.sym + " (" + ctx.tf + ") · भाव: " + ctx.px, 16, 25);
       c2.fillStyle = "#00FFAA";
       c2.font = "bold 10.5px system-ui, sans-serif";
       c2.fillText(ctx.istNow + (ctx.stTxt ? (" · " + ctx.stTxt) : ""), 16, 42);
@@ -334,7 +334,7 @@
       bd.innerHTML =
         '<div id="v132NpPanel" role="dialog" aria-label="डीएसएम हाइब्रिड नोटपैड">' +
           '<div class="v132-hd">' +
-            '<div class="v132-hd-t"><span>📝 हाइब्रिड नोटपैड व अपलोडर</span><span class="v132-bdg">संस्करण 134</span></div>' +
+            '<div class="v132-hd-t"><span>📝 हाइब्रिड नोटपैड व अपलोडर</span><span class="v132-bdg">संस्करण 136</span></div>' +
             '<button type="button" class="v132-x" onclick="closeV132Notepad(event)" title="बंद करें">✕</button>' +
           '</div>' +
           '<div class="v132-tabs">' +
@@ -419,6 +419,7 @@
         + '<button type="button" class="v132-btn gld" style="width:100%;height:34px;" onclick="v132PickZipFile(event)">📦 डाउनलोड की हुई ज़िप फाइल चुनें' + (npState.selectedZipName ? (' (' + esc(npState.selectedZipName) + ')') : '') + '</button>'
         + '<button type="button" class="v132-btn solid" style="width:100%;" ' + ((npState.uploadingZip || !npState.selectedZipB64) ? 'disabled' : '') + ' onclick="v132UploadZipToGithubNow(event)">' + (npState.uploadingZip ? '⏳ गिटहब पर अपलोड व जाँच हो रही...' : '🚀 1-क्लिक में सीधा गिटहब पर अपलोड करें') + '</button>'
         + (npState.uploadMsg ? '<div style="font-size:9.8px;color:#00FFAA;background:#02050C;border:1px solid #1E293B;border-radius:8px;padding:7px;line-height:1.45;">' + esc(npState.uploadMsg) + '</div>' : '')
+        + '<button type="button" class="v132-btn grn" style="width:100%;height:34px;margin-top:2px;" onclick="v136ForceHardRefresh(event)">🔄 अभी कैश साफ़ करें व नया संस्करण लोड करें</button>'
         + '</div>';
 
       html += '<div class="v132-card">'
@@ -815,6 +816,30 @@
       }
     }
   });
+
+  window.v136ForceHardRefresh = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    toast("🔄 पुराना कैश साफ़ करके ताज़ा संस्करण लोड हो रहा है...");
+    var jobs = [];
+    try {
+      if ("caches" in window && caches.keys) {
+        jobs.push(caches.keys().then(function(ks) {
+          return Promise.all(ks.map(function(k) { return caches.delete(k); }));
+        }).catch(function() {}));
+      }
+      if ("serviceWorker" in navigator && navigator.serviceWorker.getRegistrations) {
+        jobs.push(navigator.serviceWorker.getRegistrations().then(function(regs) {
+          return Promise.all(regs.map(function(r) { return r.unregister(); }));
+        }).catch(function() {}));
+      }
+    } catch (e) {}
+    Promise.all(jobs).then(function() {
+      var u = window.location.origin + window.location.pathname + "?v=" + Date.now();
+      window.location.replace(u);
+    }).catch(function() {
+      window.location.reload();
+    });
+  };
 
   loadLocalData();
   setTimeout(ensureRightDblTapButton, 450);
