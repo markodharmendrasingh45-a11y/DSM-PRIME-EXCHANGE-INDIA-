@@ -16,6 +16,8 @@ import gzip
 import time
 import hmac
 import shutil
+import threading
+import subprocess
 import secrets
 import hashlib
 import re
@@ -37,7 +39,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 125
+DSM_VPS_VERSION = 126
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2107,7 +2109,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v125 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v126 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -5274,7 +5276,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/125", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/126", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5398,8 +5400,29 @@ def perform_vps_github_self_update(force=False, from_background=False):
             DSM_VPS_UPDATER_STATE["last_status"] = f"सर्वर संस्करण {DSM_VPS_VERSION} पहले से 100% ताज़ा है"
             return {"ok": True, "updated": False, "message": DSM_VPS_UPDATER_STATE["last_status"], "state": dict(DSM_VPS_UPDATER_STATE)}
 
-        # Layer 2: Strict Python syntax compile check BEFORE touching live server!
+        # Layer 2: Strict Python syntax + REAL isolated dry-run import check BEFORE touching live server!
         compile(new_code, "dsm_vps_server_candidate.py", "exec")
+        _cand_tmp = os.path.join(BASE_DIR, ".dsm_vps_candidate_check.py")
+        try:
+            with open(_cand_tmp, "w", encoding="utf-8") as _cf:
+                _cf.write(new_code)
+            _dry_script = (
+                "import sys; "
+                "src = open(sys.argv[1], 'r', encoding='utf-8').read(); "
+                "marker = 'if __name__ == ' + chr(34) + '__main__' + chr(34) + ':'; "
+                "idx = src.find(marker); "
+                "ns = {'__name__': '__dsm_dryrun__', '__file__': sys.argv[1]}; "
+                "exec(compile(src[:idx] if idx != -1 else src, sys.argv[1], 'exec'), ns)"
+            )
+            _chk = subprocess.run([sys.executable, "-c", _dry_script, _cand_tmp], capture_output=True, text=True, timeout=15)
+            if _chk.returncode != 0:
+                raise RuntimeError("ड्राई-रन जाँच विफल (लाइव सर्वर सुरक्षित रखा गया): " + (_chk.stderr or _chk.stdout or "त्रुटि")[-220:])
+        finally:
+            try:
+                if os.path.exists(_cand_tmp):
+                    os.remove(_cand_tmp)
+            except Exception:
+                pass
 
         # Layer 3: Automatic backup of current running server
         os.makedirs(VPS_BACKUP_DIR, exist_ok=True)
@@ -5626,12 +5649,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v125",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v126",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 125),
+                "app_version": ver.get("version", 126),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5701,7 +5724,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v125",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v126",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6434,7 +6457,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v125 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v126 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
