@@ -29,6 +29,8 @@ import sqlite3
 import urllib.request
 import urllib.parse
 import urllib.error
+import socket
+import ipaddress
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -42,7 +44,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 132
+DSM_VPS_VERSION = 135
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -1817,6 +1819,133 @@ def _dsm_load_worker_runtime_state():
 
 
 
+
+
+def _dsm_is_public_safe_host(hostname):
+    """Strict SSRF guard: allows only public internet hosts, blocks loopback/LAN/metadata IPs."""
+    host = str(hostname or "").strip().lower().strip("[]")
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith(".local") or host.endswith(".internal"):
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        return not (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified)
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False
+        for inf in infos[:6]:
+            addr = inf[4][0]
+            ip_obj = ipaddress.ip_address(addr)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _dsm_verify_proxy_query_token(qs, headers):
+    sec = load_secrets()
+    saved_bridge = str(sec.get("bridge_token") or os.environ.get("DSM_BRIDGE_TOKEN") or "DSM2026").strip()
+    qtok = str((qs.get("t") or [""])[0] or "").strip()
+    htok = str(headers.get("X-Bridge-Token") or "").strip()
+    if saved_bridge and (qtok == saved_bridge or htok == saved_bridge):
+        return True
+    if not sec.get("pin_hash"):
+        return True
+    return verify_session(headers)
+
+
+def _dsm_browser_proxy_fetch(target_url, proxy_prefix):
+    """
+    v135 Mobile Chrome 30% Right-Pane Smart Proxy:
+    - Fetches public HTTP/HTTPS pages safely with mobile Chrome User-Agent
+    - Strips X-Frame-Options / CSP frame-ancestors so sites open cleanly inside the 30% right browser pane
+    - Injects <base href> + lightweight link/form rewriter for smooth in-pane browsing
+    """
+    u = str(target_url or "").strip()
+    if not u:
+        return 400, "text/html; charset=utf-8", b"<html><body style='background:#050810;color:#fff;font-family:sans-serif;padding:16px;'><h3>URL empty</h3></body></html>"
+    if not u.lower().startswith(("http://", "https://")):
+        u = "https://" + u
+    p = urllib.parse.urlparse(u)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        return 400, "text/html; charset=utf-8", b"<html><body style='background:#050810;color:#FF7A90;font-family:sans-serif;padding:16px;'><h3>Invalid URL</h3></body></html>"
+    if not _dsm_is_public_safe_host(p.hostname):
+        return 403, "text/html; charset=utf-8", b"<html><body style='background:#050810;color:#FF7A90;font-family:sans-serif;padding:16px;'><h3>Private address blocked</h3></body></html>"
+
+    req = urllib.request.Request(
+        u,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/*,*/*;q=0.8",
+            "Accept-Language": "hi-IN,hi;q=0.9,en-IN;q=0.8,en;q=0.7",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            final_url = resp.geturl() or u
+            fp = urllib.parse.urlparse(final_url)
+            if fp.hostname and not _dsm_is_public_safe_host(fp.hostname):
+                return 403, "text/html; charset=utf-8", b"<html><body style='background:#050810;color:#FF7A90;padding:16px;'><h3>Blocked redirect</h3></body></html>"
+            ctype = str(resp.headers.get("Content-Type") or "text/html; charset=utf-8")
+            raw = resp.read(3 * 1024 * 1024 + 1)
+            if len(raw) > 3 * 1024 * 1024:
+                raw = raw[:3 * 1024 * 1024]
+    except urllib.error.HTTPError as he:
+        err_h = (
+            f"<html><body style='background:#050810;color:#F8FAFC;font-family:sans-serif;padding:18px;line-height:1.5;'>"
+            f"<h3 style='color:#FFE047;margin:0 0 8px;'>पेज लोड नहीं हो सका (कोड {he.code})</h3>"
+            f"<p style='color:#CBD5E1;font-size:13px;'>इस वेबसाइट ने बाहरी प्रॉक्सी अनुरोध को सीमित किया है। कृपया ऊपर दाएँ <strong>बाहर खोलें</strong> बटन या <strong>सीधा मोड</strong> आज़माएँ।</p>"
+            f"</body></html>"
+        ).encode("utf-8")
+        return 200, "text/html; charset=utf-8", err_h
+    except Exception as e:
+        err_h = (
+            f"<html><body style='background:#050810;color:#F8FAFC;font-family:sans-serif;padding:18px;line-height:1.5;'>"
+            f"<h3 style='color:#FFE047;margin:0 0 8px;'>संपर्क नहीं हो सका</h3>"
+            f"<p style='color:#CBD5E1;font-size:13px;'>{str(e)[:120]}</p>"
+            f"</body></html>"
+        ).encode("utf-8")
+        return 200, "text/html; charset=utf-8", err_h
+
+    if "text/html" not in ctype.lower() and "application/xhtml" not in ctype.lower():
+        return 200, ctype, raw
+
+    try:
+        html_txt = raw.decode("utf-8", errors="replace")
+    except Exception:
+        html_txt = raw.decode("latin-1", errors="replace")
+
+    html_txt = re.sub(r"<meta[^>]+http-equiv=[^>]*?(?:content-security-policy|x-frame-options)[^>]*>", "", html_txt, flags=re.I)
+
+    safe_base = final_url.replace('"', "&quot;")
+    safe_pref = json.dumps(proxy_prefix)
+    inject_head = (
+        f'<base href="{safe_base}" target="_self">'
+        '<style>html,body{max-width:100vw !important;overflow-x:hidden !important;}</style>'
+        f'<script>(function(){{var P={safe_pref};'
+        'document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;'
+        'var h=a.getAttribute("href")||"";if(!h||h.indexOf("#")===0||h.indexOf("javascript:")===0||h.indexOf("mailto:")===0)return;'
+        'try{var abs=new URL(h,document.baseURI).href;if(abs.indexOf("http://")===0||abs.indexOf("https://")===0){'
+        'e.preventDefault();try{window.parent.postMessage({type:"dsm_browser_nav",url:abs},"*");}catch(_){}'
+        'window.location.href=P+encodeURIComponent(abs);}}catch(_e){}},true);'
+        'document.addEventListener("submit",function(e){var f=e.target;if(!f||!f.action)return;var m=(f.method||"get").toLowerCase();if(m!=="get")return;'
+        'try{var fd=new FormData(f);var qs=new URLSearchParams(fd).toString();var baseAct=new URL(f.getAttribute("action")||window.location.href,document.baseURI).href;'
+        'var sep=baseAct.indexOf("?")===-1?"?":"&";var abs=qs?(baseAct+sep+qs):baseAct;'
+        'e.preventDefault();try{window.parent.postMessage({type:"dsm_browser_nav",url:abs},"*");}catch(_){}'
+        'window.location.href=P+encodeURIComponent(abs);}catch(_e){}},true);'
+        '})();</script>'
+    )
+    if re.search(r"<head[^>]*>", html_txt, flags=re.I):
+        html_txt = re.sub(r"(<head[^>]*>)", lambda m: m.group(1) + inject_head, html_txt, count=1, flags=re.I)
+    else:
+        html_txt = inject_head + html_txt
+    return 200, "text/html; charset=utf-8", html_txt.encode("utf-8")
+
+
 def _dsm_gh_api_req(token, method, url, body_obj=None, timeout=25):
     headers = {
         "Authorization": f"Bearer {token}",
@@ -2362,7 +2491,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v132 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v135 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -6212,7 +6341,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/132", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/135", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -6540,12 +6669,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v132",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v135",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 132),
+                "app_version": ver.get("version", 135),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -6570,6 +6699,26 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver["ok"] = True
             ver["backups"] = list_app_backups()
             self.send_json(ver)
+            return
+
+        if parsed.path == "/api/browser/proxy":
+            if not _dsm_verify_proxy_query_token(qs, self.headers):
+                self.send_response(401)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write("<html><body style='background:#000;color:#FF7A90;padding:16px;'>अमान्य ब्रिज टोकन</body></html>".encode("utf-8"))
+                return
+            t_url = (qs.get("url") or [""])[0]
+            q_tok = (qs.get("t") or [""])[0]
+            pref = f"/api/browser/proxy?t={urllib.parse.quote(q_tok)}&url="
+            st_c, ct_v, out_b = _dsm_browser_proxy_fetch(t_url, pref)
+            self.send_response(st_c)
+            self.send_header("Content-Type", ct_v)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(out_b)))
+            self.end_headers()
+            self.wfile.write(out_b)
             return
 
         if not verify_session(self.headers):
@@ -6615,7 +6764,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v132",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v135",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -7309,7 +7458,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v132 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v135 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     _dsm_cleanup_retired_ai_builder_files()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:

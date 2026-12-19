@@ -141,7 +141,9 @@
         lockH = parseInt(cssH, 10) || 0;
       } catch (e) {}
       var h = lockH > 200 ? lockH : (window.innerHeight || document.documentElement.clientHeight || 760);
-      var w = window.innerWidth || document.documentElement.clientWidth || 360;
+      var fullW = window.innerWidth || document.documentElement.clientWidth || 360;
+      var dockW = Number(window.__v135ChromeDockPx || 0) || 0;
+      var w = Math.max(120, fullW - dockW);
       return { w: Math.round(w), h: Math.round(h) };
     }
 
