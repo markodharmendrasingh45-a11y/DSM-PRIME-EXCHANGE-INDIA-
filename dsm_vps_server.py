@@ -40,7 +40,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 128
+DSM_VPS_VERSION = 129
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2110,7 +2110,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v128 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v129 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -3230,6 +3230,8 @@ _DSM_GEMINI_VOICES = [
     {"id": "Sulafat",       "name_hi": "सुलाफत",        "gender": "female", "style_hi": "गर्मजोशी भरी व मधुर आवाज़"},
 ]
 _DSM_GEMINI_VOICE_MAP = {v["id"]: v for v in _DSM_GEMINI_VOICES}
+_DSM_GEM_TTS_COOLDOWN_UNTIL = 0.0
+_DSM_GEM_TTS_LAST_ERR = ""
 
 
 def _dsm_is_custom_voice_id(vname):
@@ -3283,8 +3285,9 @@ def _dsm_gemini_voices_catalog():
     }
 
 
-def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=22):
-    """Calls ONLY real active Gemini TTS model (gemini-3.1-flash-tts-preview) — zero fake 404 model calls!"""
+def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=14):
+    """Calls real active Gemini TTS model with 429 cooldown circuit breaker so speakers never stall."""
+    global _DSM_GEM_TTS_COOLDOWN_UNTIL, _DSM_GEM_TTS_LAST_ERR
     clean = str(text or "").strip()
     if not clean:
         return None, "बोलने के लिए पाठ खाली है"
@@ -3307,6 +3310,11 @@ def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, time
                     return f.read(), f"gemini:{vname}:cache"
         except Exception:
             cpath = ""
+
+    now_cd = time.time()
+    if now_cd < _DSM_GEM_TTS_COOLDOWN_UNTIL:
+        rem_cd = max(1, int(_DSM_GEM_TTS_COOLDOWN_UNTIL - now_cd))
+        return None, f"जेमिनी मुफ़्त आवाज़ सीमा कूलडाउन ({rem_cd} सेकंड) — बैकअप हिंदी आवाज़ चालू"
 
     mid = "gemini-3.1-flash-tts-preview"
     url = f"{_DSM_GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
@@ -3369,7 +3377,9 @@ def _dsm_gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, time
         except Exception:
             pass
         if he.code == 429:
-            return None, "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है"
+            _DSM_GEM_TTS_COOLDOWN_UNTIL = time.time() + 60.0
+            _DSM_GEM_TTS_LAST_ERR = "जेमिनी मुफ़्त आवाज़ सीमा (429) भरी है"
+            return None, "जेमिनी मुफ़्त आवाज़ सीमा (429) अभी भरी है — 60 सेकंड के लिए बैकअप आवाज़ चालू"
         if he.code in (401, 403):
             return None, "जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है"
         return None, f"जेमिनी आवाज़ त्रुटि {he.code}: {eb[:80]}"
@@ -5008,7 +5018,8 @@ def _dsm_vps_get_live_inr(ak, sk):
         return 0.0
 
 
-def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd):
+def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd, now_ts=None):
+    """Picks ETH/BTC Call or Put option; after 5:00 PM IST strictly selects NEXT DAY expiry."""
     und = "ETH" if coin == "ETH" else "BTC"
     csize = 0.01 if und == "ETH" else 0.001
     usd_inr = float(DSMAUTOSP_VPS_STATE.get("usd_inr") or 85.0)
@@ -5021,24 +5032,37 @@ def _dsm_vps_pick_opt_under_limit(coin, want_call, budget_inr, max_prem_usd):
     rows = http_get_json(url, timeout=12).get("result", []) or []
     best = None
     best_sc = -1.0
-    now_ts = time.time()
+    now_t = float(now_ts if now_ts is not None else time.time())
+    ist_now_dt = datetime.fromtimestamp(now_t + 19800, tz=timezone.utc)
+    today_ist_ord = ist_now_dt.date().toordinal()
+    after_5pm_ist = (ist_now_dt.hour * 60 + ist_now_dt.minute) >= (17 * 60)
+
     for t in rows:
         prem = float(t.get("mark_price") or t.get("close") or 0)
-        if prem <= 0.2 or prem >= lim_p or prem > max_prem:
+        if prem <= 0.2 or prem >= lim_p:
+            continue
+        if max_prem > 0.2 and prem > max_prem:
             continue
         settle_s = str(t.get("settlement_time") or "")
+        exp_ts = 0.0
         if settle_s:
             try:
                 exp_ts = datetime.fromisoformat(settle_s.replace("Z", "+00:00")).timestamp()
-                if (exp_ts - now_ts) < 1800:
+                if (exp_ts - now_t) < 1800:
+                    continue
+                exp_ist_ord = datetime.fromtimestamp(exp_ts + 19800, tz=timezone.utc).date().toordinal()
+                # After 5:00 PM IST, strictly choose next day's expiry!
+                if after_5pm_ist and exp_ist_ord <= today_ist_ord:
                     continue
             except Exception:
                 pass
         vol = float(t.get("volume") or 0)
-        sc = prem * 1.5 + min(vol, 5000.0) * 0.002
+        # Prefer nearest valid expiry with strong liquidity
+        exp_bonus = max(0.0, 200.0 - max(0.0, (exp_ts - now_t) / 3600.0)) if exp_ts > now_t else 0.0
+        sc = exp_bonus + min(vol, 5000.0) * 0.004 + prem * 0.5
         if sc > best_sc:
             best_sc = sc
-            best = {"symbol": str(t.get("symbol") or ""), "mark": prem}
+            best = {"symbol": str(t.get("symbol") or ""), "mark": prem, "coin": und, "next_day": after_5pm_ist}
     return best
 
 
@@ -5344,17 +5368,25 @@ def dsmautosp_vps_worker_loop():
             # STEP 2A: Options execution
             if trade_mode in ("options_only", "both"):
                 ist_mins = ((now_s + 19800) % 86400) // 60
-                in_exp = DSMAUTOSP_VPS_STATE.get("opt_expiry_guard", True) and ((17 * 60 + 15) <= ist_mins <= (17 * 60 + 35))
-                if (not in_exp) and bal_inr >= 20.0:
-                    budget_opt = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("opt_risk_pct") or 2.0) / 100.0)
-                    pick = _dsm_vps_pick_opt_under_limit(coin, sig["side"] == "long", budget_opt, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 100.0))
-                    if pick and pick["symbol"]:
-                        csize = 0.01 if coin == "ETH" else 0.001
-                        lot_cost = pick["mark"] * csize * float(DSMAUTOSP_VPS_STATE["usd_inr"]) * 1.09
-                        lots_o = DSMAUTOSP_VPS_STATE["fixed_lots"] if DSMAUTOSP_VPS_STATE["lot_mode"] == "fixed" else max(1, int(budget_opt // max(0.01, lot_cost)))
-                        delta_live_place_order({"symbol": pick["symbol"], "side": "buy", "size": lots_o, "leverage": 1})
-                        DSMAUTOSP_VPS_STATE["owned_syms"].add(pick["symbol"])
-                        notes.append(f"ऑप्शन {pick['symbol']} ({lots_o}L)")
+                # v129: After 5:00 PM IST switches to NEXT DAY expiry; watches ETH first, then BTC (strictly 1 trade per flip, 100 lot Limit EN!)
+                if bal_inr >= 20.0:
+                    budget_opt = bal_inr * (float(DSMAUTOSP_VPS_STATE.get("opt_risk_pct") or 100.0) / 100.0)
+                    want_c = (sig["side"] == "long")
+                    opt_coins = ["ETH", "BTC"] if coin == "ETH" else ["BTC", "ETH"]
+                    pick = None
+                    for oc in opt_coins:
+                        pick = _dsm_vps_pick_opt_under_limit(oc, want_c, budget_opt, DSMAUTOSP_VPS_STATE.get("opt_max_prem_usd", 100.0), now_ts=now_s)
+                        if pick and pick.get("symbol"):
+                            break
+                    if pick and pick.get("symbol"):
+                        opt_lots_cfg = int(DSMAUTOSP_VPS_STATE.get("fixed_lots") or 100)
+                        lots_o = 100 if opt_lots_cfg <= 1 else opt_lots_cfg
+                        lim_en = _dsm_round_tick_px(pick["symbol"], float(pick["mark"]))
+                        _o_res = _dsm_place_order_with_margin_retry(ak, sk, pick["symbol"], "buy", lots_o, 1, limit_px=lim_en, wait_limit_sec=3.0)
+                        if _o_res.get("ok"):
+                            DSMAUTOSP_VPS_STATE["owned_syms"].add(pick["symbol"])
+                            exp_tag = "अगले दिन की एक्सपायरी" if pick.get("next_day") else "आज की एक्सपायरी"
+                            notes.append(f"ऑप्शन लिमिट EN {pick['symbol']} ({_o_res.get('filled_lots', lots_o)}L @ {lim_en} · {exp_tag})")
 
             # STEP 2B: Futures 100% Full-Fund Hybrid Limit Entry + Instant Fresh 20pt Exchange TSL!
             if trade_mode in ("futures_only", "both"):
@@ -5537,7 +5569,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/128", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/129", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5865,12 +5897,12 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v128",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v129",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 128),
+                "app_version": ver.get("version", 129),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5940,7 +5972,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v128",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v129",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -6602,7 +6634,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v128 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v129 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     _dsm_cleanup_retired_ai_builder_files()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:

@@ -495,10 +495,20 @@
     window.v92StopAudio();
     var sid = v92State.speakSessionId;
     var txt = sampleTxt || "नमस्ते धर्मेंद्र जी, यह आपकी चुनी हुई जेमिनी आवाज़ है। अब आपके पूरे ऐप के हर स्पीकर पर यही आवाज़ सुनाई देगी।";
-    return v92FetchTtsChunk(txt, "gemini", voiceName).then(function(buf) {
+    return v92FetchTtsChunk(txt, "gemini", voiceName, 14000).then(function(buf) {
       if (sid !== v92State.speakSessionId) return false;
-      if (!buf) return false;
-      return v92PlayArrayBufferStudioFX(buf, sid, false);
+      if (buf) return v92PlayArrayBufferStudioFX(buf, sid, false);
+      if (v92State.cfg.allowAutoBackup !== false && "speechSynthesis" in window) {
+        try {
+          var u = new SpeechSynthesisUtterance(txt);
+          u.lang = "hi-IN";
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          if (typeof showSmartToast === "function") showSmartToast("⚠ " + (v92State.lastTtsError || "बैकअप हिंदी आवाज़ चालू"));
+          return true;
+        } catch (e) {}
+      }
+      return false;
     });
   };
 
@@ -909,7 +919,7 @@
     v92RenderPanel();
     window.v92PreviewGeminiVoice(vid).then(function(ok) {
       v92State.gemPreviewing = "";
-      if (!ok && typeof showSmartToast === "function") showSmartToast("⚠ जेमिनी आवाज़ अभी व्यस्त है — 2 सेकंड बाद दोबारा दबाएँ");
+      if (!ok && typeof showSmartToast === "function") showSmartToast("⚠ " + (v92State.lastTtsError || "जेमिनी आवाज़ अभी उपलब्ध नहीं है — बैकअप आवाज़ चालू है"));
       v92RenderPanel();
     });
   };
@@ -1252,7 +1262,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 128</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 129</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
