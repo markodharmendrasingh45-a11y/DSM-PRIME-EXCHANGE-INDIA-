@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v125 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
+/* DSM PRIME EXCHANGE INDIA v127 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
 /* Exact Gemini Mobile App UI Replica inside DSM PRIME:
    - Exact Top Bar: [☰] [Model+Reasoning Pill ▾] ... [✏️ New Chat] [⏪ 1-Click Undo] [✕]
    - Exact Floating Dark Mode+Reasoning Popover (ONLY the 4 clean options + कम/सामान्य/ज़्यादा — zero 18-item clutter!)
@@ -722,6 +722,9 @@
         if (!curFocus || (curFocus.id !== "v118ChatInp" && curFocus.id !== "v113GemInp" && curFocus.id !== "v113GhInp")) {
           render();
         }
+      } else if (j && j.error) {
+        v113State.testMsg = "⚠ " + j.error;
+        render();
       }
       return j;
     });
@@ -820,7 +823,7 @@
     var bothOk = !!(st.gemini_key_saved && st.github_token_saved);
     return '<div class="v118-drw-bg' + (v113State.drawerOpen ? ' open' : '') + '" onclick="v118CloseMenus(event)">' +
       '<div class="v118-drw" onclick="event.stopPropagation()">' +
-        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 125</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
+        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 127</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'chat' ? ' active' : '') + '" onclick="v118SetView(\'chat\',event)">💬 एआई चैट</button>' +
         '<button type="button" class="v118-drw-btn" onclick="v118NewChat(event)">✏️ नई चैट शुरू करें</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'files' ? ' active' : '') + '" onclick="v118SetView(\'files\',event)">📂 गिटहब फाइलें</button>' +
@@ -1111,7 +1114,7 @@
           '<button type="button" class="v118-pill-sel" onclick="v118ToggleModelMenu(event)">' +
             '<span>' + esc(pObj.shortHi) + '</span>' +
             '<span class="v118-pill-sub">' + esc(rTit) + '</span>' +
-            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">125</span>' +
+            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">127</span>' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>' +
           '</button>' +
         '</div>' +

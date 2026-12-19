@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v125)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v127)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -60,14 +60,13 @@ GEMINI_PRESETS = {
         "sub_hi": "आपकी कुंजी पर सबसे शक्तिशाली चालू मॉडल चुनता है",
         "candidates": [
             "gemini-4-hydrogen",
+            "gemini-3-flash-preview",
+            "gemini-3.5-flash-lite",
             "gemini-3.8-flash",
             "gemini-4-helium",
-            "gemini-4-argon",
+            "gemini-3.5-flash",
             "gemini-3.7-flash",
             "gemini-3.6-flash",
-            "gemini-3.5-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-3-flash-preview",
         ],
     },
     "helium": {
@@ -75,7 +74,7 @@ GEMINI_PRESETS = {
         "short_hi": "हीलियम",
         "title_hi": "रोज़मर्रा के कामों में मदद",
         "sub_hi": "हीलियम / हाइड्रोजन · तेज़ व मुफ़्त एपीआई",
-        "candidates": ["gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"],
+        "candidates": ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash"],
     },
     "neon": {
         "id": "neon",
@@ -95,6 +94,9 @@ GEMINI_PRESETS = {
 
 _PROBE_CACHE = {"ts": 0.0, "results": {}, "working": [], "best": ""}
 _LAST_FAST_MODEL = {"id": "", "ts": 0.0}
+_TREE_CACHE = {"key": "", "ts": 0.0, "files": []}
+_MODELS_CACHE = {"ts": 0.0, "models": []}
+_PENDING_DRAFTS = {}
 
 
 def _preset_for_model(model_or_preset):
@@ -301,7 +303,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=2
                 "x-goog-api-key": gk,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/125",
+                "User-Agent": "DSM-Prime-AI-Builder/127",
             },
             method="POST",
         )
@@ -402,7 +404,7 @@ def replicate_user_voice(payload, base_dir, load_secrets_fn, save_secrets_fn):
             "x-goog-api-key": gk,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/125",
+            "User-Agent": "DSM-Prime-AI-Builder/127",
         },
         method="POST",
     )
@@ -787,7 +789,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/125",
+        "User-Agent": "DSM-Prime-AI-Builder/127",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -881,7 +883,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/125",
+        "User-Agent": "DSM-Prime-AI-Builder/127",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -937,12 +939,18 @@ def _build_thinking_cfg(model_id, r_level):
     return None, "none"
 
 
-def _ping_single_model(api_key, model_id, timeout=8):
+def _ping_single_model(api_key, model_id, timeout=9.5):
     mid = str(model_id or "").strip().replace("models/", "")
     url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+    g_cfg = {"maxOutputTokens": 4, "temperature": 0.0}
+    low_m = mid.lower()
+    if any(k in low_m for k in ("gemini-3", "gemini-4", "hydrogen", "helium", "neon", "carbon")):
+        g_cfg["thinkingConfig"] = {"thinkingLevel": "LOW"}
+    elif "2.5" in low_m:
+        g_cfg["thinkingConfig"] = {"thinkingBudget": 0}
     payload = {
-        "contents": [{"role": "user", "parts": [{"text": "ok"}]}],
-        "generationConfig": {"maxOutputTokens": 2, "temperature": 0.0},
+        "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+        "generationConfig": g_cfg,
     }
     req = urllib.request.Request(
         url,
@@ -951,7 +959,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/125",
+            "User-Agent": "DSM-Prime-AI-Builder/127",
         },
         method="POST",
     )
@@ -998,7 +1006,6 @@ def probe_working_models(payload, base_dir, load_secrets_fn, load_master_cfg_fn)
         "gemini-4-carbon",
         "gemini-4-hydrogen",
         "gemini-4-helium",
-        "gemini-4-argon",
         "gemini-3.8-flash",
         "gemini-3.5-flash",
         "gemini-3.5-flash-lite",
@@ -1020,7 +1027,7 @@ def probe_working_models(payload, base_dir, load_secrets_fn, load_master_cfg_fn)
     results = {}
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=min(10, max(1, len(check_list)))) as pool:
-        fut_map = {pool.submit(_ping_single_model, gk, mid, 5.5): mid for mid in check_list}
+        fut_map = {pool.submit(_ping_single_model, gk, mid, 9.5): mid for mid in check_list}
         for fut in as_completed(fut_map):
             mid = fut_map[fut]
             try:
@@ -1088,7 +1095,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/125",
+                "User-Agent": "DSM-Prime-AI-Builder/127",
             },
             method="POST",
         )
@@ -1434,7 +1441,7 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn, sta
         max_wall_sec = 78.0
         prompt_blob = "\n\n".join(user_parts)
 
-        for idx_c, cand_m in enumerate(cands_try[:5]):
+        for idx_c, cand_m in enumerate(cands_try[:6]):
             if callable(stage_cb):
                 stage_cb(f"मॉडल {idx_c + 1} ({cand_m}) गहराई से कोड तैयार कर रहा है...")
             rem_sec = max_wall_sec - (time.time() - t_start_plan)
