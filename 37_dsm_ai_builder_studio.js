@@ -1,4 +1,4 @@
-/* DSM PRIME EXCHANGE INDIA v118 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
+/* DSM PRIME EXCHANGE INDIA v120 — ISOLATED PLUGIN MODULE 37: 37_dsm_ai_builder_studio.js */
 /* Exact Gemini Mobile App UI Replica inside DSM PRIME:
    - Exact Top Bar: [☰] [Model+Reasoning Pill ▾] ... [✏️ New Chat] [⏪ 1-Click Undo] [✕]
    - Exact Floating Dark Mode+Reasoning Popover (ONLY the 4 clean options + कम/सामान्य/ज़्यादा — zero 18-item clutter!)
@@ -118,17 +118,123 @@
     return "ज़्यादा";
   }
 
-  function vpsCall(path, method, bodyObj) {
-    if (typeof window.brokerFetch === "function") {
-      return window.brokerFetch(path, method || "GET", bodyObj);
-    }
-    var base = (typeof brokerState !== "undefined" && brokerState && brokerState.url) ? String(brokerState.url).replace(/\/+$/, "") : "";
-    if (!base) return Promise.resolve({ ok: false, error: "पहले डेल्टा पैनल में मुंबई वीपीएस लिंक जोड़ें" });
-    var hdrs = { "Content-Type": "application/json", "X-Bridge-Token": (brokerState && brokerState.token) ? brokerState.token : "DSM2026" };
-    var opts = { method: method || "GET", headers: hdrs, cache: "no-store" };
-    if (bodyObj && (method || "GET").toUpperCase() === "POST") opts.body = JSON.stringify(bodyObj);
-    return fetch(base + path, opts).then(function(r) { return r.json(); }).catch(function(e) { return { ok: false, error: String(e) }; });
+  var v119ActiveGenCtrl = null;
+  var v119WaitTicker = null;
+  var v119WaitSec = 0;
+
+  function v119ResolveTimeout(path, customMs) {
+    if (typeof customMs === "number" && customMs > 0) return customMs;
+    var p = String(path || "");
+    if (p.indexOf("/generate") !== -1) return 115000;
+    if (p.indexOf("/apply") !== -1 || p.indexOf("/rollback") !== -1) return 50000;
+    if (p.indexOf("/probe") !== -1) return 30000;
+    if (p.indexOf("/test") !== -1 || p.indexOf("/files") !== -1 || p.indexOf("/file") !== -1) return 22000;
+    return 14000;
   }
+
+  function v119GetBridgeBase() {
+    var raw = (typeof brokerState !== "undefined" && brokerState && brokerState.url) ? String(brokerState.url) : "";
+    if (!raw && typeof window.cleanBridgeBase === "function" && typeof brokerState !== "undefined") {
+      try { raw = window.cleanBridgeBase(brokerState.url); } catch (e) {}
+    }
+    return String(raw || "").trim().replace(/\/+$/, "");
+  }
+
+  /* Bullet-proof NEVER-REJECTING vpsCall (independent of 7.5s brokerFetch so Error Doctor NEVER triggers!) */
+  function vpsCall(path, method, bodyObj, customTimeoutMs, trackAsGen) {
+    try {
+      var base = v119GetBridgeBase();
+      if (!base) {
+        return Promise.resolve({ ok: false, error: "पहले डेल्टा पैनल में मुंबई वीपीएस लिंक जोड़ें" });
+      }
+      var mth = String(method || "GET").toUpperCase();
+      var hdrs = {
+        "Content-Type": "application/json",
+        "X-Bridge-Token": (typeof brokerState !== "undefined" && brokerState && brokerState.token) ? String(brokerState.token) : "DSM2026"
+      };
+      var timeoutMs = v119ResolveTimeout(path, customTimeoutMs);
+      var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+      var timedOut = false;
+      var userCancelled = false;
+      if (trackAsGen && ctrl) {
+        if (v119ActiveGenCtrl) { try { v119ActiveGenCtrl.abort(); } catch (e) {} }
+        v119ActiveGenCtrl = ctrl;
+        ctrl.__v119MarkCancel = function() { userCancelled = true; };
+      }
+      var tid = ctrl ? setTimeout(function() {
+        timedOut = true;
+        try { ctrl.abort(); } catch (e) {}
+      }, timeoutMs) : null;
+
+      var opts = { method: mth, headers: hdrs, cache: "no-store" };
+      if (ctrl) opts.signal = ctrl.signal;
+      if (bodyObj !== undefined && bodyObj !== null && mth !== "GET") {
+        opts.body = JSON.stringify(bodyObj);
+      }
+
+      return fetch(base + path, opts).then(function(r) {
+        if (tid) clearTimeout(tid);
+        if (trackAsGen && v119ActiveGenCtrl === ctrl) v119ActiveGenCtrl = null;
+        return r.text().then(function(txt) {
+          var j = null;
+          try { j = txt ? JSON.parse(txt) : {}; } catch (pe) {
+            if (r.status === 502 || r.status === 503 || r.status === 504) {
+              return { ok: false, error: "मुंबई वीपीएस अभी ताज़ा हो रहा है (HTTP " + r.status + ") — 10 सेकंड बाद दोबारा दबाएँ" };
+            }
+            return { ok: false, error: "सर्वर से अमान्य उत्तर मिला (HTTP " + r.status + ")" };
+          }
+          if (!r.ok) {
+            j.ok = false;
+            if (!j.error) j.error = "सर्वर त्रुटि (HTTP " + r.status + ")";
+          }
+          return j;
+        });
+      }).catch(function(err) {
+        if (tid) clearTimeout(tid);
+        if (trackAsGen && v119ActiveGenCtrl === ctrl) v119ActiveGenCtrl = null;
+        if (userCancelled) {
+          return { ok: false, cancelled: true, error: "आपने यह अनुरोध रोक दिया है।" };
+        }
+        if (timedOut) {
+          return { ok: false, timeout: true, error: "सर्वर से उत्तर आने में तय समय (" + Math.round(timeoutMs / 1000) + " सेकंड) से ज़्यादा लग गया — कृपया दोबारा प्रयास करें या हल्का मॉडल चुनें" };
+        }
+        var em = String((err && err.message) || err || "");
+        if (em.toLowerCase().indexOf("abort") !== -1) {
+          return { ok: false, error: "नेटवर्क अनुरोध बीच में रुक गया — कृपया दोबारा प्रयास करें" };
+        }
+        return { ok: false, error: "मुंबई वीपीएस से संपर्क नहीं हो सका — इंटरनेट व डेल्टा सर्वर लिंक जाँचें" };
+      });
+    } catch (eOuter) {
+      return Promise.resolve({ ok: false, error: "तकनीकी त्रुटि: " + String((eOuter && eOuter.message) || eOuter) });
+    }
+  }
+
+  function v119StartWaitTimer() {
+    v119StopWaitTimer();
+    v119WaitSec = 1;
+    v119WaitTicker = setInterval(function() {
+      v119WaitSec++;
+      var el = document.getElementById("v119WaitSecSpan");
+      if (el) el.textContent = String(v119WaitSec);
+    }, 1000);
+  }
+
+  function v119StopWaitTimer() {
+    if (v119WaitTicker) { clearInterval(v119WaitTicker); v119WaitTicker = null; }
+  }
+
+  window.v119CancelActiveGen = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (v119ActiveGenCtrl) {
+      try { if (typeof v119ActiveGenCtrl.__v119MarkCancel === "function") v119ActiveGenCtrl.__v119MarkCancel(); } catch (e) {}
+      try { v119ActiveGenCtrl.abort(); } catch (e) {}
+      v119ActiveGenCtrl = null;
+    }
+    v119StopWaitTimer();
+    v113State.busy = false;
+    toast("अनुरोध रोक दिया गया");
+    render();
+  };
 
   /* ================= HINDI SPEAKER ENGINE (RIGHT-CORNER SPEAKER BUTTON) ================= */
   function v116CleanTextForSpeech(raw) {
@@ -551,7 +657,10 @@
         if ((!j.gemini_key_saved || !j.github_token_saved) && v113State.view === "chat" && !v113State.messages.length) {
           v113State.view = "vault";
         }
-        render();
+        var curFocus = document.activeElement;
+        if (!curFocus || (curFocus.id !== "v118ChatInp" && curFocus.id !== "v113GemInp" && curFocus.id !== "v113GhInp")) {
+          render();
+        }
       }
       return j;
     });
@@ -650,7 +759,7 @@
     var bothOk = !!(st.gemini_key_saved && st.github_token_saved);
     return '<div class="v118-drw-bg' + (v113State.drawerOpen ? ' open' : '') + '" onclick="v118CloseMenus(event)">' +
       '<div class="v118-drw" onclick="event.stopPropagation()">' +
-        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 118</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
+        '<div class="v118-drw-hd"><strong style="color:#FFE047;font-size:13.5px;">🤖 एआई बिल्डर · 120</strong><button type="button" class="v118-ico-btn" onclick="v118CloseMenus(event)">✕</button></div>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'chat' ? ' active' : '') + '" onclick="v118SetView(\'chat\',event)">💬 एआई चैट</button>' +
         '<button type="button" class="v118-drw-btn" onclick="v118NewChat(event)">✏️ नई चैट शुरू करें</button>' +
         '<button type="button" class="v118-drw-btn' + (v113State.view === 'files' ? ' active' : '') + '" onclick="v118SetView(\'files\',event)">📂 गिटहब फाइलें</button>' +
@@ -692,7 +801,11 @@
       var dr = m.draft;
       var bodyPart = "";
       if (m.loading) {
-        bodyPart = '<div class="v118-ai-txt" style="color:#A8C7FA;">⏳ जेमिनी गहराई से सोच रहा है और 4-स्तरीय सुरक्षा जाँच कर रहा है...</div>';
+        bodyPart =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0D121D;border:1px solid #243047;border-radius:12px;padding:9px 11px;">' +
+            '<div style="font-size:12.5px;color:#A8C7FA;line-height:1.4;">⏳ जेमिनी गहराई से सोच रहा है व जाँच रहा है... (<span id="v119WaitSecSpan">' + Math.max(1, v119WaitSec) + '</span> सेकंड)</div>' +
+            '<button type="button" class="v118-btn red" style="height:28px;font-size:10.5px;flex-shrink:0;" onclick="v119CancelActiveGen(event)">रोकें</button>' +
+          '</div>';
       } else if (m.error) {
         bodyPart = '<div class="v118-ai-err">✕ ' + esc(m.error) + '</div>';
       } else {
@@ -899,6 +1012,7 @@
           '<button type="button" class="v118-pill-sel" onclick="v118ToggleModelMenu(event)">' +
             '<span>' + esc(pObj.shortHi) + '</span>' +
             '<span class="v118-pill-sub">' + esc(rTit) + '</span>' +
+            '<span style="font-size:9px;font-weight:800;padding:1px 5px;border-radius:99px;background:rgba(0,255,170,0.14);color:#00FFAA;border:1px solid rgba(0,255,170,0.35);">120</span>' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>' +
           '</button>' +
         '</div>' +
@@ -941,6 +1055,7 @@
     v113State.modelMenuOpen = false;
     v113State.drawerOpen = false;
     v113State.plusMenuOpen = false;
+    if (v113State.listening && v118SpeechRec) { try { v118SpeechRec.stop(); } catch (e) {} v113State.listening = false; }
     var el = document.getElementById("v113AiBuilderPanel");
     if (el) el.classList.remove("open");
   };
@@ -1029,7 +1144,7 @@
     v113State.probing = true;
     v113State.probeMsg = "⏳ सभी मॉडलों की लाइव जाँच चल रही है...";
     render();
-    vpsCall("/api/ai-builder/probe", "POST", { force: true }).then(function(j) {
+    vpsCall("/api/ai-builder/probe", "POST", { force: true }, 30000).then(function(j) {
       v113State.probing = false;
       if (j && j.ok) {
         v113State.status.probe_results = j.results || {};
@@ -1094,6 +1209,7 @@
             v113State.attachments.push({ mime: "image/jpeg", data: dataUrl.split(",")[1], previewUrl: dataUrl });
             render();
           };
+          img.onerror = function() { toast("यह तस्वीर प्रारूप समर्थित नहीं है — कृपया सामान्य स्क्रीनशॉट चुनें"); };
           img.src = e.target.result;
         };
         reader.readAsDataURL(file);
@@ -1193,6 +1309,7 @@
     v113State.confirmServerEdit = false;
     render();
 
+    v119StartWaitTimer();
     vpsCall("/api/ai-builder/generate", "POST", {
       prompt: txt,
       preset: v113State.selectedPreset,
@@ -1200,7 +1317,8 @@
       mode: v113State.mode,
       target_files: v113State.mode === "edit_existing" && v113State.selectedTargetFile ? [v113State.selectedTargetFile] : [],
       images: imgs.map(function(im) { return { mime: im.mime, data: im.data }; })
-    }).then(function(j) {
+    }, 115000, true).then(function(j) {
+      v119StopWaitTimer();
       v113State.busy = false;
       var msg = findMsg(aiId);
       if (!msg) return;

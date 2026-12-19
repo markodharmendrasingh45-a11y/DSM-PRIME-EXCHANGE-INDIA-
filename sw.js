@@ -1,4 +1,4 @@
-const CACHE_NAME = "dsm-prime-pwa-v118";
+const CACHE_NAME = "dsm-prime-pwa-v120";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
@@ -47,6 +47,7 @@ const STATIC_ASSETS = [
   "./36_dsm_voice_studio.js",
   "./37_dsm_ai_builder_studio.js",
   "./38_dsm_pro_select_sheet.js",
+  "./39_dsm_layout_lock_noborder.js",
   "./tax_14tf_vps.js"
 ];
 
@@ -123,7 +124,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       Promise.race([
         netPromise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout-1800")), 1800))
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout-4500")), 4500))
       ]).catch(() => {
         netPromise.catch(() => {});
         return caches.match(cleanAssetUrl).then((cached) => {
@@ -167,7 +168,7 @@ self.addEventListener("fetch", (event) => {
 
   if (isNavOrManifest) {
     event.respondWith(
-      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 850)
+      fetchWithTimeout(new Request(cleanUrl, { cache: "no-store" }), 4500)
         .then((resp) => {
           if (resp && resp.status === 200) {
             const clone = resp.clone();

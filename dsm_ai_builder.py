@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v118)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v120)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -18,6 +18,7 @@ import hashlib
 import urllib.request
 import urllib.parse
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
@@ -65,6 +66,7 @@ GEMINI_PRESETS = {
             "gemini-3.6-flash",
             "gemini-3.5-flash",
             "gemini-3-flash-preview",
+            "gemini-3.5-flash-lite",
         ],
     },
     "helium": {
@@ -72,7 +74,7 @@ GEMINI_PRESETS = {
         "short_hi": "हीलियम",
         "title_hi": "रोज़मर्रा के कामों में मदद",
         "sub_hi": "हीलियम / हाइड्रोजन · तेज़ व मुफ़्त एपीआई",
-        "candidates": ["gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash"],
+        "candidates": ["gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"],
     },
     "neon": {
         "id": "neon",
@@ -392,7 +394,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/118",
+        "User-Agent": "DSM-Prime-AI-Builder/120",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -486,7 +488,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/118",
+        "User-Agent": "DSM-Prime-AI-Builder/120",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -556,7 +558,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/118",
+            "User-Agent": "DSM-Prime-AI-Builder/120",
         },
         method="POST",
     )
@@ -594,8 +596,11 @@ def probe_working_models(payload, base_dir, load_secrets_fn, load_master_cfg_fn)
             "results": dict(_PROBE_CACHE["results"]),
             "working": list(_PROBE_CACHE["working"]),
             "best": _PROBE_CACHE["best"],
+            "message": f"पिछली जाँच से {len(_PROBE_CACHE['working'])} चालू मॉडल मिले",
         }
-    check_list = [
+
+    # Combine preferred models + live models from user's own key (text/coding only)
+    base_list = [
         "gemini-4-neon",
         "gemini-4-carbon",
         "gemini-4-hydrogen",
@@ -603,22 +608,45 @@ def probe_working_models(payload, base_dir, load_secrets_fn, load_master_cfg_fn)
         "gemini-4-argon",
         "gemini-3.8-flash",
         "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
         "gemini-3-flash-preview",
     ]
+    check_list = list(base_list)
+    try:
+        dyn = gemini_list_models(gk, force=False)
+        for m in dyn:
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and mid not in check_list and not any(k in low for k in ("image", "tts", "transcribe", "banana", "audio", "embedding", "customtools")):
+                check_list.append(mid)
+            if len(check_list) >= 11:
+                break
+    except Exception:
+        pass
+
     results = {}
-    working = []
-    for mid in check_list:
-        r = _ping_single_model(gk, mid, timeout=7)
-        results[mid] = r
-        if r.get("ok"):
-            working.append(mid)
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=min(10, max(1, len(check_list)))) as pool:
+        fut_map = {pool.submit(_ping_single_model, gk, mid, 5.5): mid for mid in check_list}
+        for fut in as_completed(fut_map):
+            mid = fut_map[fut]
+            try:
+                results[mid] = fut.result()
+            except Exception as e:
+                results[mid] = {"model": mid, "ok": False, "code": 0, "reason_hi": str(e)[:70]}
+
+    # Preserve clean priority order
+    ordered_results = {mid: results[mid] for mid in check_list if mid in results}
+    working = [mid for mid in check_list if ordered_results.get(mid, {}).get("ok")]
     best = working[0] if working else ""
-    _PROBE_CACHE.update({"ts": time.time(), "results": results, "working": working, "best": best})
+    elapsed = round(time.time() - t0, 1)
+    _PROBE_CACHE.update({"ts": time.time(), "results": ordered_results, "working": working, "best": best})
+
     if working:
-        msg = f"✅ आपकी कुंजी पर {len(working)} मॉडल तुरंत चालू मिले — सबसे शक्तिशाली: {best}"
+        msg = f"✅ {elapsed} सेकंड में जाँच पूरी: {len(working)} मॉडल तुरंत चालू मिले — सबसे शक्तिशाली: {best}"
     else:
-        msg = "⚠ अभी सभी जाँचे गए मॉडलों पर गूगल एपीआई सीमा (429) आ रही है — गूगल एआई स्टूडियो में अपनी दैनिक सीमा या बिलिंग स्थिति जाँचें"
-    return {"ok": True, "results": results, "working": working, "best": best, "message": msg}
+        msg = f"⚠ {elapsed} सेकंड में जाँच पूरी: अभी सभी {len(check_list)} मॉडलों पर गूगल सीमा (429) आ रही है — कृपया गूगल एआई स्टूडियो में अपनी दैनिक सीमा या बिलिंग स्थिति देखें"
+    return {"ok": True, "results": ordered_results, "working": working, "best": best, "elapsed_sec": elapsed, "message": msg}
 
 
 def _extract_google_err_detail(eb):
@@ -667,7 +695,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/118",
+                "User-Agent": "DSM-Prime-AI-Builder/120",
             },
             method="POST",
         )
@@ -917,7 +945,7 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "आप DSM PRIME EXCHANGE INDIA वेब ऐप के वरिष्ठ मॉड्यूलर डेवलपर हैं।\n"
         "कठोर नियम:\n"
         "1. सभी विवरण व सारांश शुद्ध हिंदी देवनागरी लिपि में लिखें और अंक गणितीय रूप (1, 2, 3...) में दें।\n"
-        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई स्व-निर्भर फाइल (जैसे 38_custom_feature.js) बनाएँ जो अपना स्टाइल व एचटीएमएल खुद जोड़े, 'window.__dsmModLoaded = window.__dsmModLoaded || {}; if (window.__dsmModLoaded[\"38_custom_feature.js\"]) return; window.__dsmModLoaded[\"38_custom_feature.js\"] = true;' लिखे, और 1-क्लिक तुरंत हटाने के लिए 'window.__dsmAiCleanups = window.__dsmAiCleanups || {}; window.__dsmAiCleanups[\"38_custom_feature.js\"] = function(){ /* बनाए गए सभी डोम, स्टाइल व टाइमर हटाएँ और window.__dsmModLoaded[\"38_custom_feature.js\"]=false करें */ };' अवश्य दर्ज करे। साथ ही स्थायी सेव के लिए index.html में केवल 1 <script defer src=\"./38_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
+        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई स्व-निर्भर फाइल (जैसे 39_custom_feature.js (नंबर 37 व 38 पहले से मौजूद हैं)) बनाएँ जो अपना स्टाइल व एचटीएमएल खुद जोड़े, 'window.__dsmModLoaded = window.__dsmModLoaded || {}; if (window.__dsmModLoaded[\"38_custom_feature.js\"]) return; window.__dsmModLoaded[\"38_custom_feature.js\"] = true;' लिखे, और 1-क्लिक तुरंत हटाने के लिए 'window.__dsmAiCleanups = window.__dsmAiCleanups || {}; window.__dsmAiCleanups[\"38_custom_feature.js\"] = function(){ /* बनाए गए सभी डोम, स्टाइल व टाइमर हटाएँ और window.__dsmModLoaded[\"38_custom_feature.js\"]=false करें */ };' अवश्य दर्ज करे। साथ ही स्थायी सेव के लिए index.html में केवल 1 <script defer src=\"./38_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
         "3. मौजूदा बड़ी फाइल बदलते समय 'action':'edit' के साथ सटीक 'edits': [{'find':'...','replace':'...'}] दें; नई या छोटी फाइल (<400 पंक्तियाँ) के लिए 'action':'create' या 'replace_full' के साथ पूरा 'content' दें।\n"
         "4. केवल शुद्ध JSON लौटाएँ इस सटीक ढाँचे में:\n"
         "{\n"
@@ -947,11 +975,12 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
 
     if preset_id in ("auto", "helium"):
         cands_try = list(GEMINI_PRESETS[preset_id]["candidates"])
-        if _PROBE_CACHE["working"]:
+        if _PROBE_CACHE["results"]:
             working_set = set(_PROBE_CACHE["working"])
+            zero_set = {k for k, v in _PROBE_CACHE["results"].items() if isinstance(v, dict) and v.get("limit_zero")}
             prioritized = [m for m in cands_try if m in working_set]
-            rest = [m for m in cands_try if m not in working_set]
-            cands_try = prioritized + rest
+            unknown_m = [m for m in cands_try if m not in working_set and m not in zero_set]
+            cands_try = prioritized + unknown_m or cands_try
         raw_ai = None
         applied_reasoning = reasoning_level
         last_err = None
