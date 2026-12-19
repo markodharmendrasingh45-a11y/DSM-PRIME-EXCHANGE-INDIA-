@@ -159,7 +159,7 @@
       var hasQueued = !!(p && p.manualFinalQueued && p.manualFinalCfg);
 
       return '<div class="bk-card" style="border-color:#00E5FF;margin-top:6px;">'
-        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ रियल डेल्टा इंडिया वेबसॉकेट गति (संस्करण 112)</span><span style="font-size:8.4px;color:#00FFAA;">केवल रियल मोड</span></div>'
+        + '<div class="bk-card-hd"><span style="color:#00E5FF;">⚡ रियल डेल्टा इंडिया वेबसॉकेट गति (संस्करण 113)</span><span style="font-size:8.4px;color:#00FFAA;">केवल रियल मोड</span></div>'
         + '<div class="v79-tel-strip">'
         + '  <div class="v79-tel-cell"><span>वेबसॉकेट गति</span><strong style="color:' + (wsOn ? '#00FFAA' : '#FFE047') + ';">' + wsTxt + '</strong></div>'
         + '  <div class="v79-tel-cell"><span>ऑर्डर रफ़्तार</span><strong>' + execTxt + '</strong></div>'

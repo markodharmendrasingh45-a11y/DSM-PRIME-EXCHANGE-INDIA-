@@ -37,7 +37,7 @@ BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 APP_BACKUP_DIR = os.path.join(BACKUP_DIR, "app_versions")
 APP_VER_PATH = os.path.join(BASE_DIR, "app_version.json")
 VPS_BACKUP_DIR = os.path.join(BACKUP_DIR, "vps_versions")
-DSM_VPS_VERSION = 112
+DSM_VPS_VERSION = 113
 DELTA_BASE = "https://api.india.delta.exchange"
 
 SESSIONS = {}
@@ -2029,7 +2029,7 @@ DSMAUTOSP_VPS_STATE = {
     "locked_dir_after_spike": None,
     "base_inr": 0.0,
     "pending_bank_alerts": [],
-    "last_note": "DSMAUTOSP v112 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
+    "last_note": "DSMAUTOSP v113 शुद्ध सुपरट्रेंड (1,1) फ्लिप इंजन सक्रिय",
     "last_tick_ts": 0,
     # v79 Live Telemetry
     "ws_connected": False,
@@ -5196,7 +5196,7 @@ _DSM_UPD_LOCK = _dsm_threading.Lock()
 
 
 def _dsm_http_get_text(url, timeout=15, etag=None):
-    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/112", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "DSM-Prime-VPS-Updater/113", "Cache-Control": "no-cache"}
     if etag:
         hdrs["If-None-Match"] = str(etag)
     req = urllib.request.Request(url, headers=hdrs)
@@ -5347,6 +5347,7 @@ def perform_vps_github_self_update(force=False, from_background=False):
         new_v_num = int(m_nv.group(1)) if m_nv else remote_ver
         DSM_VPS_UPDATER_STATE["remote_version"] = new_v_num
         DSM_VPS_UPDATER_STATE["last_status"] = f"✅ संस्करण {new_v_num} सफलतापूर्वक लागू — सर्वर 2 सेकंड में ताज़ा हो रहा है"
+        _dsm_sync_ai_builder_module_from_github()
         _dsm_save_worker_runtime_state()
         _dsm_schedule_safe_service_restart()
         return {
@@ -5363,6 +5364,51 @@ def perform_vps_github_self_update(force=False, from_background=False):
     finally:
         DSM_VPS_UPDATER_STATE["updating"] = False
         _DSM_UPD_LOCK.release()
+
+
+
+
+_DSM_AI_BUILDER_MOD = None
+
+
+def _dsm_sync_ai_builder_module_from_github():
+    """Zero-Termius auto-sync for isolated dsm_ai_builder.py module directly from GitHub."""
+    global _DSM_AI_BUILDER_MOD
+    try:
+        cfg = load_master_config()
+        repo = str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-").strip()
+        branch = str(cfg.get("github_branch") or "main").strip()
+        url = f"https://raw.githubusercontent.com/{repo}/{branch}/dsm_ai_builder.py?t={int(time.time())}"
+        code_txt, _ = _dsm_http_get_text(url, timeout=15)
+        if code_txt and len(code_txt) > 3000 and "def generate_ai_plan(" in code_txt:
+            compile(code_txt, "dsm_ai_builder_candidate.py", "exec")
+            dst = os.path.join(BASE_DIR, "dsm_ai_builder.py")
+            tmp = dst + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(code_txt)
+            os.replace(tmp, dst)
+            _DSM_AI_BUILDER_MOD = None
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _dsm_get_ai_builder_mod():
+    global _DSM_AI_BUILDER_MOD
+    if _DSM_AI_BUILDER_MOD is not None:
+        return _DSM_AI_BUILDER_MOD
+    import importlib.util
+    mod_path = os.path.join(BASE_DIR, "dsm_ai_builder.py")
+    if not os.path.isfile(mod_path):
+        _dsm_sync_ai_builder_module_from_github()
+    if not os.path.isfile(mod_path):
+        return None
+    spec = importlib.util.spec_from_file_location("dsm_ai_builder", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _DSM_AI_BUILDER_MOD = mod
+    return mod
 
 
 def dsm_github_auto_updater_loop():
@@ -5485,17 +5531,29 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": "फाइल नहीं मिली"}, 404)
             return
 
+        if parsed.path == "/ai-rollback":
+            ab = _dsm_get_ai_builder_mod()
+            html_em = ab.render_emergency_rollback_html(BASE_DIR) if ab else "<html><body style='background:#000;color:#fff;padding:20px;'>एआई बिल्डर मॉड्यूल लोड नहीं है</body></html>"
+            raw_h = html_em.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(raw_h)))
+            self.end_headers()
+            self.wfile.write(raw_h)
+            return
+
         if parsed.path in ("/api/health", "/health"):
             sec = load_secrets()
             ver = load_app_version()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v112",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v113",
                 "port": PORT,
                 "public_ip": _dsm_get_cached_public_ip(),
                 "vps_version": DSM_VPS_VERSION,
                 "vps_updater": dict(DSM_VPS_UPDATER_STATE),
-                "app_version": ver.get("version", 112),
+                "app_version": ver.get("version", 113),
                 "updated_at": ver.get("updated_at", ""),
                 "timeframes_count": len(TIMEFRAMES),
                 "pin_enabled": bool(sec.get("pin_hash")),
@@ -5565,7 +5623,7 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             cfg = load_master_config()
             self.send_json({
                 "ok": True,
-                "server": "DSM-Prime-DSMAUTOSP-VPS-v112",
+                "server": "DSM-Prime-DSMAUTOSP-VPS-v113",
                 "config": cfg,
                 "gh_token_saved": bool(sec.get("github_token")),
                 "last_note": DSMAUTOSP_VPS_STATE.get("last_note", ""),
@@ -5669,6 +5727,51 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(raw_c)))
             self.end_headers()
             self.wfile.write(raw_c)
+            return
+
+        if parsed.path == "/api/ai-builder/status":
+            ab = _dsm_get_ai_builder_mod()
+            if not ab:
+                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
+                return
+            self.send_json(ab.get_status(BASE_DIR, load_secrets, load_master_config))
+            return
+
+        if parsed.path == "/api/ai-builder/files":
+            ab = _dsm_get_ai_builder_mod()
+            if not ab:
+                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
+                return
+            try:
+                sec = load_secrets()
+                cfg = load_master_config()
+                gt = str(sec.get("github_token") or "").strip()
+                if not gt:
+                    self.send_json({"ok": False, "error": "पहले कुंजी वॉल्ट में गिटहब टोकन सेव करें"}, 400)
+                    return
+                fl = ab.github_list_files(gt, cfg.get("github_repo"), cfg.get("github_branch", "main"), force=(qs.get("force", ["0"])[0] == "1"))
+                self.send_json({"ok": True, "files": fl})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if parsed.path == "/api/ai-builder/file":
+            ab = _dsm_get_ai_builder_mod()
+            if not ab:
+                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
+                return
+            try:
+                sec = load_secrets()
+                cfg = load_master_config()
+                gt = str(sec.get("github_token") or "").strip()
+                if not gt:
+                    self.send_json({"ok": False, "error": "पहले कुंजी वॉल्ट में गिटहब टोकन सेव करें"}, 400)
+                    return
+                f_res = ab.github_read_file(gt, cfg.get("github_repo"), cfg.get("github_branch", "main"), qs.get("path", [""])[0])
+                f_res["ok"] = True
+                self.send_json(f_res)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
             return
 
         self.send_json({"error": "अमान्य रास्ता"}, 404)
@@ -6148,6 +6251,28 @@ class DSMVPSHandler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "backup": bname})
             return
 
+        if parsed.path.startswith("/api/ai-builder/"):
+            ab = _dsm_get_ai_builder_mod()
+            if not ab:
+                self.send_json({"ok": False, "error": "dsm_ai_builder.py मॉड्यूल लोड नहीं है"}, 500)
+                return
+            try:
+                if parsed.path == "/api/ai-builder/config":
+                    self.send_json(ab.save_vault_config(payload, BASE_DIR, load_secrets, save_secrets, load_master_config, save_master_config))
+                elif parsed.path == "/api/ai-builder/test":
+                    self.send_json(ab.test_connections(payload, BASE_DIR, load_secrets, load_master_config))
+                elif parsed.path == "/api/ai-builder/generate":
+                    self.send_json(ab.generate_ai_plan(payload, BASE_DIR, load_secrets, load_master_config))
+                elif parsed.path == "/api/ai-builder/apply":
+                    self.send_json(ab.apply_draft_to_github(payload, BASE_DIR, load_secrets, load_master_config))
+                elif parsed.path == "/api/ai-builder/rollback":
+                    self.send_json(ab.rollback_snapshot_to_github(payload, BASE_DIR, load_secrets, load_master_config))
+                else:
+                    self.send_json({"ok": False, "error": "अमान्य एआई बिल्डर रास्ता"}, 404)
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
         self.send_json({"error": "अमान्य पोस्ट रास्ता"}, 404)
 
 
@@ -6168,7 +6293,7 @@ if __name__ == "__main__":
     _dsm_threading.Thread(target=dsm_auto_history_sync_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_github_auto_updater_loop, daemon=True).start()
     _dsm_threading.Thread(target=dsm_custom_alert_rules_loop, daemon=True).start()
-    print(f"DSM PRIME Cloud VPS v112 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
+    print(f"DSM PRIME Cloud VPS v113 (100% मास्टर कंट्रोल · 24x7 सक्रिय) सर्वर चालू है: http://0.0.0.0:{PORT}")
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DSMVPSHandler)
     try:
         server.serve_forever()
