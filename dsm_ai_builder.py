@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v115)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v118)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -33,9 +33,9 @@ FORBIDDEN_FILENAMES = {
 FORBIDDEN_EXTS = (".db", ".sqlite", ".pem", ".key", ".p12", ".pfx", ".env")
 
 DEFAULT_MODELS = [
-    {"id": "gemini-2.5-pro", "label": "जेमिनी 2.5 प्रो (गहरी कोडिंग · श्रेष्ठ)"},
-    {"id": "gemini-2.5-flash", "label": "जेमिनी 2.5 फ्लैश (संतुलित व तेज़)"},
-    {"id": "gemini-2.0-flash", "label": "जेमिनी 2.0 फ्लैश (हल्का)"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (gemini-4-hydrogen)"},
+    {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (gemini-3.8-flash)"},
+    {"id": "gemini-4-neon", "label": "Gemini 4 Neon (gemini-4-neon)"},
 ]
 
 REASONING_LEVELS = {
@@ -48,6 +48,62 @@ REASONING_LEVELS = {
 def _norm_reasoning_level(val):
     v = str(val or "high").strip().lower()
     return v if v in REASONING_LEVELS else "high"
+
+GEMINI_PRESETS = {
+    "auto": {
+        "id": "auto",
+        "short_hi": "ऑटो",
+        "title_hi": "ऑटो",
+        "sub_hi": "आपकी कुंजी पर सबसे शक्तिशाली चालू मॉडल चुनता है",
+        "candidates": [
+            "gemini-4-neon",
+            "gemini-4-hydrogen",
+            "gemini-4-argon",
+            "gemini-3.8-flash",
+            "gemini-4-helium",
+            "gemini-3.7-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash",
+            "gemini-3-flash-preview",
+        ],
+    },
+    "helium": {
+        "id": "helium",
+        "short_hi": "हीलियम",
+        "title_hi": "रोज़मर्रा के कामों में मदद",
+        "sub_hi": "हीलियम / हाइड्रोजन · तेज़ व मुफ़्त एपीआई",
+        "candidates": ["gemini-4-hydrogen", "gemini-4-helium", "gemini-3.8-flash", "gemini-3.5-flash"],
+    },
+    "neon": {
+        "id": "neon",
+        "short_hi": "नियॉन",
+        "title_hi": "बारीकी से विश्लेषण करना",
+        "sub_hi": "नियॉन · गहरी कोडिंग व सटीक विश्लेषण",
+        "candidates": ["gemini-4-neon"],
+    },
+    "carbon": {
+        "id": "carbon",
+        "short_hi": "कार्बन",
+        "title_hi": "कोड और मुश्किल काम",
+        "sub_hi": "कार्बन · सबसे कठिन कोडिंग कार्य",
+        "candidates": ["gemini-4-carbon"],
+    },
+}
+
+_PROBE_CACHE = {"ts": 0.0, "results": {}, "working": [], "best": ""}
+
+
+def _preset_for_model(model_or_preset):
+    v = str(model_or_preset or "auto").strip().lower()
+    if v in GEMINI_PRESETS:
+        return v
+    if "neon" in v:
+        return "neon"
+    if "carbon" in v:
+        return "carbon"
+    if "helium" in v or "hydrogen" in v or "flash" in v or "argon" in v:
+        return "helium"
+    return "auto"
 
 _TREE_CACHE = {"key": "", "ts": 0.0, "files": []}
 _MODELS_CACHE = {"ts": 0.0, "models": []}
@@ -336,7 +392,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/115",
+        "User-Agent": "DSM-Prime-AI-Builder/118",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -430,7 +486,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/115",
+        "User-Agent": "DSM-Prime-AI-Builder/118",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -446,22 +502,30 @@ def gemini_list_models(api_key, force=False):
         disp = str(m.get("displayName") or mid)
         found.append({"id": mid, "label": f"{disp} ({mid})"})
     if found:
-        # v115 Strict Deep-Coding Ranking: Deepest Pro/Reasoning models FIRST, fast/lite models LAST!
+        # v117 Smart Coding Ranking: Free-API coding champions FIRST, paid flagship next, non-coding image/tts/transcribe at bottom!
         def _rank(item):
             s = item["id"].lower()
-            if "lite" in s or "8b" in s or "nano" in s:
-                return 9
-            if "gemini-4" in s or "gemini-3" in s:
-                return 0 if ("pro" in s or "carbon" in s or "neon" in s) else 1
-            if "2.5-pro" in s:
+            if any(k in s for k in ("image", "tts", "transcribe", "banana", "audio")):
+                return 10
+            if "4-hydrogen" in s:
+                return 0
+            if "3.8-flash" in s:
+                return 1
+            if "4-argon" in s:
                 return 2
-            if "2.5-flash" in s:
+            if "4-helium" in s:
                 return 3
-            if "pro" in s:
+            if "3.7-flash" in s or "3.6-flash" in s or "3.5-flash" in s or "3-flash" in s:
                 return 4
-            if "flash" in s:
+            if "4-neon" in s:
                 return 5
-            return 6
+            if "4-carbon" in s:
+                return 6
+            if "3.1-pro" in s:
+                return 7
+            if "lite" in s or "8b" in s:
+                return 8
+            return 9
         found.sort(key=_rank)
         _MODELS_CACHE.update({"ts": time.time(), "models": found[:18]})
         return list(_MODELS_CACHE["models"])
@@ -471,17 +535,117 @@ def gemini_list_models(api_key, force=False):
 def _build_thinking_cfg(model_id, r_level):
     s = str(model_id or "").lower()
     cfg_r = REASONING_LEVELS[_norm_reasoning_level(r_level)]
-    if any(k in s for k in ("gemini-3", "gemini-4", "neon", "carbon", "hydrogen")):
+    if any(k in s for k in ("gemini-3", "gemini-4", "neon", "carbon", "hydrogen", "helium", "argon")):
         return {"thinkingLevel": cfg_r["level"]}, "thinkingLevel"
     if "2.5" in s or "thinking" in s:
         return {"thinkingBudget": cfg_r["budget"]}, "thinkingBudget"
     return None, "none"
 
 
-def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_level="high", timeout=120):
-    mid = str(model_id or "gemini-2.5-pro").strip().replace("models/", "")
+def _ping_single_model(api_key, model_id, timeout=8):
+    mid = str(model_id or "").strip().replace("models/", "")
+    url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": "ok"}]}],
+        "generationConfig": {"maxOutputTokens": 2, "temperature": 0.0},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "DSM-Prime-AI-Builder/118",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            _ = resp.read()
+        return {"model": mid, "ok": True, "code": 200, "reason_hi": "चालू है"}
+    except urllib.error.HTTPError as he:
+        eb = ""
+        try:
+            eb = he.read().decode("utf-8", errors="ignore")[:260]
+        except Exception:
+            pass
+        low = eb.lower()
+        if he.code == 429:
+            if "limit: 0" in low or "limit:0" in low or "free_tier" in low or "billing" in low:
+                return {"model": mid, "ok": False, "code": 429, "limit_zero": True, "reason_hi": "मुफ़्त कुंजी पर सीमा 0 (बिलिंग ज़रूरी)"}
+            return {"model": mid, "ok": False, "code": 429, "limit_zero": False, "reason_hi": "प्रति-मिनट सीमा 429 भरी"}
+        if he.code == 404:
+            return {"model": mid, "ok": False, "code": 404, "reason_hi": "उपलब्ध नहीं (404)"}
+        return {"model": mid, "ok": False, "code": he.code, "reason_hi": f"त्रुटि {he.code}"}
+    except Exception as e:
+        return {"model": mid, "ok": False, "code": 0, "reason_hi": str(e)[:80]}
+
+
+def probe_working_models(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
+    sec = load_secrets_fn()
+    gk = str((payload or {}).get("gemini_api_key") or "").strip() or str(sec.get("gemini_api_key") or "").strip()
+    if not gk:
+        return {"ok": False, "error": "पहले कुंजी वॉल्ट में अपनी जेमिनी एपीआई कुंजी सेव करें"}
+    force = bool((payload or {}).get("force", True))
+    if (not force) and _PROBE_CACHE["results"] and (time.time() - _PROBE_CACHE["ts"]) < 300.0:
+        return {
+            "ok": True,
+            "results": dict(_PROBE_CACHE["results"]),
+            "working": list(_PROBE_CACHE["working"]),
+            "best": _PROBE_CACHE["best"],
+        }
+    check_list = [
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-4-hydrogen",
+        "gemini-4-helium",
+        "gemini-4-argon",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-3-flash-preview",
+    ]
+    results = {}
+    working = []
+    for mid in check_list:
+        r = _ping_single_model(gk, mid, timeout=7)
+        results[mid] = r
+        if r.get("ok"):
+            working.append(mid)
+    best = working[0] if working else ""
+    _PROBE_CACHE.update({"ts": time.time(), "results": results, "working": working, "best": best})
+    if working:
+        msg = f"✅ आपकी कुंजी पर {len(working)} मॉडल तुरंत चालू मिले — सबसे शक्तिशाली: {best}"
+    else:
+        msg = "⚠ अभी सभी जाँचे गए मॉडलों पर गूगल एपीआई सीमा (429) आ रही है — गूगल एआई स्टूडियो में अपनी दैनिक सीमा या बिलिंग स्थिति जाँचें"
+    return {"ok": True, "results": results, "working": working, "best": best, "message": msg}
+
+
+def _extract_google_err_detail(eb):
+    try:
+        j = json.loads(eb)
+        m = str(((j.get("error") or {}).get("message") or "")).strip()
+        if m:
+            return m[:200]
+    except Exception:
+        pass
+    return str(eb or "").strip()[:180]
+
+
+def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_level="high", images=None, timeout=120):
+    mid = str(model_id or "gemini-4-hydrogen").strip().replace("models/", "")
     r_lvl = _norm_reasoning_level(reasoning_level)
     url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
+
+    user_parts = [{"text": user_text}]
+    for img in (images or [])[:3]:
+        if isinstance(img, dict) and img.get("data"):
+            mime = str(img.get("mime") or "image/jpeg").strip()
+            b64_d = str(img.get("data") or "").strip()
+            if "," in b64_d and b64_d.startswith("data:"):
+                b64_d = b64_d.split(",", 1)[1]
+            if b64_d:
+                user_parts.append({"inlineData": {"mimeType": mime, "data": b64_d}})
 
     def _call_once(think_obj):
         gen_cfg = {
@@ -493,7 +657,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
             gen_cfg["thinkingConfig"] = think_obj
         payload = {
             "systemInstruction": {"parts": [{"text": system_text}]},
-            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "contents": [{"role": "user", "parts": user_parts}],
             "generationConfig": gen_cfg,
         }
         req = urllib.request.Request(
@@ -503,7 +667,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/115",
+                "User-Agent": "DSM-Prime-AI-Builder/118",
             },
             method="POST",
         )
@@ -519,17 +683,22 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
     except urllib.error.HTTPError as he:
         eb = ""
         try:
-            eb = he.read().decode("utf-8", errors="ignore")[:360]
+            eb = he.read().decode("utf-8", errors="ignore")[:500]
         except Exception:
             pass
+        detail = _extract_google_err_detail(eb)
         if he.code == 429:
+            low_eb = eb.lower()
+            if "limit: 0" in low_eb or "limit:0" in low_eb or "free_tier" in low_eb or "freetier" in low_eb or "billing" in low_eb:
+                raise RuntimeError(
+                    f"मॉडल ({mid}) आपकी मुफ़्त एपीआई कुंजी पर बंद है (सीमा 0 · बिलिंग ज़रूरी)। ऊपर मेन्यू से 'ऑटो' या 'रोज़मर्रा के कामों में मदद' चुनें। (गूगल संदेश: {detail})"
+                )
             raise RuntimeError(
-                f"चुने गए लॉक मॉडल ({mid}) की एपीआई सीमा (429) अभी भर गई है — ऑटो तेज़-मोड में जाना सुरक्षा के लिए बंद है। 1 मिनट बाद पुनः प्रयास करें या ऊपर से खुद दूसरा मॉडल चुनें।"
+                f"मॉडल ({mid}) पर गूगल सीमा (429) आई है। ऊपर मेन्यू में 'ऑटो' चुनें या 'चालू मॉडल जाँचें' दबाकर देखें कौन-सा मॉडल अभी चालू है। (गूगल संदेश: {detail})"
             )
         if he.code in (401, 403):
             raise RuntimeError("जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है — कुंजी वॉल्ट में सही कुंजी जाँचें")
         if he.code == 400 and think_cfg and ("thinking" in eb.lower() or "unknown name" in eb.lower()):
-            # Retry on EXACT SAME locked model (NEVER downgrade model!): fallback thinkingLevel -> thinkingBudget -> none
             try:
                 if think_mode == "thinkingLevel":
                     res = _call_once({"thinkingBudget": REASONING_LEVELS[r_lvl]["budget"]})
@@ -542,15 +711,14 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                     res = _call_once(None)
                     applied_think = "model_default"
                 else:
-                    raise RuntimeError(f"जेमिनी HTTP {he2.code}: {eb}")
+                    raise RuntimeError(f"जेमिनी एचटीटीपी {he2.code}: {detail}")
         else:
-            raise RuntimeError(f"जेमिनी HTTP {he.code}: {eb}")
+            raise RuntimeError(f"जेमिनी एचटीटीपी {he.code}: {detail}")
 
     cands = (res or {}).get("candidates") or []
     if not cands:
         raise RuntimeError("जेमिनी से कोई उत्तर प्राप्त नहीं हुआ")
     parts = ((cands[0].get("content") or {}).get("parts") or [])
-    # Strictly ignore internal thought parts so reasoning trace NEVER corrupts JSON output!
     non_thought = [str(p.get("text") or "") for p in parts if not p.get("thought")]
     txt = "".join(non_thought).strip() or "".join(str(p.get("text") or "") for p in parts).strip()
     return txt, applied_think
@@ -620,9 +788,13 @@ def get_status(base_dir, load_secrets_fn, load_master_cfg_fn):
         "github_token_mask": (gh_tok[:8] + "..." + gh_tok[-4:]) if len(gh_tok) >= 14 else ("सेव है" if gh_tok else ""),
         "github_repo": str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-"),
         "github_branch": str(cfg.get("github_branch") or "main"),
-        "default_model": str(sec.get("gemini_model") or "gemini-2.5-pro"),
+        "default_model": str(sec.get("gemini_model") or "auto"),
+        "default_preset": _preset_for_model(sec.get("gemini_preset") or sec.get("gemini_model") or "auto"),
         "reasoning_level": _norm_reasoning_level(sec.get("gemini_reasoning_level") or "high"),
         "model_locked": True,
+        "probe_results": dict(_PROBE_CACHE["results"]),
+        "working_models": list(_PROBE_CACHE["working"]),
+        "best_working_model": _PROBE_CACHE["best"],
         "models": list(_MODELS_CACHE["models"] or DEFAULT_MODELS),
         "snapshots": list_snapshots(base_dir),
         "history": _load_history(base_dir)[:15],
@@ -634,6 +806,7 @@ def save_vault_config(payload, base_dir, load_secrets_fn, save_secrets_fn, load_
     gk = str(payload.get("gemini_api_key") or "").strip()
     gt = str(payload.get("github_token") or "").strip()
     gm = str(payload.get("gemini_model") or "").strip()
+    gp = str(payload.get("gemini_preset") or "").strip()
     gr = str(payload.get("reasoning_level") or "").strip()
     if gk:
         sec["gemini_api_key"] = gk
@@ -641,6 +814,8 @@ def save_vault_config(payload, base_dir, load_secrets_fn, save_secrets_fn, load_
         sec["github_token"] = gt
     if gm:
         sec["gemini_model"] = gm
+    if gp:
+        sec["gemini_preset"] = _preset_for_model(gp)
     if gr:
         sec["gemini_reasoning_level"] = _norm_reasoning_level(gr)
     if payload.get("clear_gemini_key"):
@@ -708,10 +883,13 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
 
     repo = str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-")
     branch = str(cfg.get("github_branch") or "main")
-    model_id = str(payload.get("model") or sec.get("gemini_model") or "gemini-2.5-pro").strip()
+    raw_req_mod = str(payload.get("preset") or payload.get("model") or sec.get("gemini_preset") or sec.get("gemini_model") or "auto").strip()
+    preset_id = _preset_for_model(raw_req_mod)
+    model_id = raw_req_mod
     reasoning_level = _norm_reasoning_level(payload.get("reasoning_level") or sec.get("gemini_reasoning_level") or "high")
     mode = str(payload.get("mode") or "new_module").strip().lower()
     target_files = payload.get("target_files") if isinstance(payload.get("target_files"), list) else []
+    images_in = payload.get("images") if isinstance(payload.get("images"), list) else []
 
     tree = github_list_files(gt, repo, branch, force=False)
     tree_names = [f["path"] for f in tree]
@@ -767,7 +945,41 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
             continue
         user_parts.append(f"\n--- फाइल संदर्भ: {k} ---\n{v[:45000]}")
 
-    raw_ai, applied_reasoning = gemini_generate_raw(gk, model_id, sys_prompt, "\n\n".join(user_parts), reasoning_level=reasoning_level)
+    if preset_id in ("auto", "helium"):
+        cands_try = list(GEMINI_PRESETS[preset_id]["candidates"])
+        if _PROBE_CACHE["working"]:
+            working_set = set(_PROBE_CACHE["working"])
+            prioritized = [m for m in cands_try if m in working_set]
+            rest = [m for m in cands_try if m not in working_set]
+            cands_try = prioritized + rest
+        raw_ai = None
+        applied_reasoning = reasoning_level
+        last_err = None
+        used_mid = cands_try[0]
+        for cand_m in cands_try:
+            try:
+                raw_ai, applied_reasoning = gemini_generate_raw(
+                    gk, cand_m, sys_prompt, "\n\n".join(user_parts),
+                    reasoning_level=reasoning_level, images=images_in
+                )
+                used_mid = cand_m
+                break
+            except Exception as ce:
+                last_err = ce
+                ce_s = str(ce)
+                if "429" in ce_s or "404" in ce_s or "सीमा 0" in ce_s:
+                    continue
+                raise
+        if raw_ai is None:
+            raise RuntimeError(str(last_err or "अभी कोई भी मुफ़्त मॉडल उपलब्ध नहीं मिला — कृपया गूगल एआई स्टूडियो में अपनी सीमा जाँचें"))
+        model_id = used_mid
+    else:
+        exact_mid = GEMINI_PRESETS[preset_id]["candidates"][0] if preset_id in GEMINI_PRESETS else model_id
+        model_id = exact_mid
+        raw_ai, applied_reasoning = gemini_generate_raw(
+            gk, exact_mid, sys_prompt, "\n\n".join(user_parts),
+            reasoning_level=reasoning_level, images=images_in
+        )
     parsed = _extract_json_obj(raw_ai)
 
     changes_raw = parsed.get("changes") or []
