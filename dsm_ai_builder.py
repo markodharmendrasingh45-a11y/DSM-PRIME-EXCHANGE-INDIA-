@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v113)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v115)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -33,10 +33,21 @@ FORBIDDEN_FILENAMES = {
 FORBIDDEN_EXTS = (".db", ".sqlite", ".pem", ".key", ".p12", ".pfx", ".env")
 
 DEFAULT_MODELS = [
-    {"id": "gemini-2.5-flash", "label": "जेमिनी 2.5 फ्लैश (तेज़ व मुफ़्त स्तर हेतु श्रेष्ठ)"},
-    {"id": "gemini-2.5-pro", "label": "जेमिनी 2.5 प्रो (गहरी कोडिंग व बड़े बदलाव)"},
-    {"id": "gemini-2.0-flash", "label": "जेमिनी 2.0 फ्लैश (हल्का व तेज़)"},
+    {"id": "gemini-2.5-pro", "label": "जेमिनी 2.5 प्रो (गहरी कोडिंग · श्रेष्ठ)"},
+    {"id": "gemini-2.5-flash", "label": "जेमिनी 2.5 फ्लैश (संतुलित व तेज़)"},
+    {"id": "gemini-2.0-flash", "label": "जेमिनी 2.0 फ्लैश (हल्का)"},
 ]
+
+REASONING_LEVELS = {
+    "high": {"label_hi": "ज़्यादा (ज़्यादा गहराई से · लॉक)", "budget": 12288, "level": "HIGH"},
+    "medium": {"label_hi": "सामान्य (संतुलित)", "budget": 4096, "level": "MEDIUM"},
+    "low": {"label_hi": "कम (हल्का)", "budget": 1024, "level": "LOW"},
+}
+
+
+def _norm_reasoning_level(val):
+    v = str(val or "high").strip().lower()
+    return v if v in REASONING_LEVELS else "high"
 
 _TREE_CACHE = {"key": "", "ts": 0.0, "files": []}
 _MODELS_CACHE = {"ts": 0.0, "models": []}
@@ -76,6 +87,50 @@ def _save_history(base_dir, rows):
     fp = _hist_path(base_dir)
     with open(fp, "w", encoding="utf-8") as f:
         json.dump(rows[:30], f, ensure_ascii=False, indent=2)
+
+
+def _live_bundle_path(base_dir):
+    d = os.path.join(base_dir, "backups")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "ai_live_overrides.json")
+
+
+def _load_live_bundle(base_dir):
+    fp = _live_bundle_path(base_dir)
+    if not os.path.isfile(fp):
+        return {"updated_at": "", "mods": {}}
+    try:
+        d = json.loads(open(fp, "r", encoding="utf-8").read())
+        if isinstance(d, dict) and isinstance(d.get("mods"), dict):
+            return d
+    except Exception:
+        pass
+    return {"updated_at": "", "mods": {}}
+
+
+def _save_live_bundle(base_dir, bundle):
+    fp = _live_bundle_path(base_dir)
+    bundle["updated_at"] = _ist_str()
+    tmp = fp + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(bundle, f, ensure_ascii=False)
+    os.replace(tmp, fp)
+
+
+def get_live_bundle(base_dir):
+    b = _load_live_bundle(base_dir)
+    mods_list = []
+    for path, info in (b.get("mods") or {}).items():
+        if isinstance(info, dict) and info.get("content"):
+            mods_list.append({
+                "path": path,
+                "kind": info.get("kind") or ("css" if path.endswith(".css") else "js"),
+                "snap_id": info.get("snap_id") or "",
+                "ts": int(info.get("ts") or 0),
+                "content": info.get("content") or "",
+            })
+    mods_list.sort(key=lambda x: x["ts"])
+    return {"ok": True, "updated_at": b.get("updated_at") or "", "mods": mods_list}
 
 
 def _is_path_safe(rel_path):
@@ -281,7 +336,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/113",
+        "User-Agent": "DSM-Prime-AI-Builder/115",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -375,7 +430,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/113",
+        "User-Agent": "DSM-Prime-AI-Builder/115",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -391,67 +446,114 @@ def gemini_list_models(api_key, force=False):
         disp = str(m.get("displayName") or mid)
         found.append({"id": mid, "label": f"{disp} ({mid})"})
     if found:
-        # Sort preferred flash/pro models to top
+        # v115 Strict Deep-Coding Ranking: Deepest Pro/Reasoning models FIRST, fast/lite models LAST!
         def _rank(item):
             s = item["id"].lower()
-            if "2.5-flash" in s and "lite" not in s and "preview" not in s:
-                return 0
-            if "2.5-pro" in s and "preview" not in s:
-                return 1
-            if "flash" in s:
+            if "lite" in s or "8b" in s or "nano" in s:
+                return 9
+            if "gemini-4" in s or "gemini-3" in s:
+                return 0 if ("pro" in s or "carbon" in s or "neon" in s) else 1
+            if "2.5-pro" in s:
                 return 2
-            if "pro" in s:
+            if "2.5-flash" in s:
                 return 3
-            return 4
+            if "pro" in s:
+                return 4
+            if "flash" in s:
+                return 5
+            return 6
         found.sort(key=_rank)
         _MODELS_CACHE.update({"ts": time.time(), "models": found[:18]})
         return list(_MODELS_CACHE["models"])
     return list(DEFAULT_MODELS)
 
 
-def gemini_generate_raw(api_key, model_id, system_text, user_text, timeout=90):
-    mid = str(model_id or "gemini-2.5-flash").strip().replace("models/", "")
+def _build_thinking_cfg(model_id, r_level):
+    s = str(model_id or "").lower()
+    cfg_r = REASONING_LEVELS[_norm_reasoning_level(r_level)]
+    if any(k in s for k in ("gemini-3", "gemini-4", "neon", "carbon", "hydrogen")):
+        return {"thinkingLevel": cfg_r["level"]}, "thinkingLevel"
+    if "2.5" in s or "thinking" in s:
+        return {"thinkingBudget": cfg_r["budget"]}, "thinkingBudget"
+    return None, "none"
+
+
+def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_level="high", timeout=120):
+    mid = str(model_id or "gemini-2.5-pro").strip().replace("models/", "")
+    r_lvl = _norm_reasoning_level(reasoning_level)
     url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_text}]},
-        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-        "generationConfig": {
-            "temperature": 0.2,
+
+    def _call_once(think_obj):
+        gen_cfg = {
+            "temperature": 0.15,
             "responseMimeType": "application/json",
-            "maxOutputTokens": 16384,
-        },
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "x-goog-api-key": api_key,
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/113",
-        },
-        method="POST",
-    )
-    try:
+            "maxOutputTokens": 32768,
+        }
+        if think_obj:
+            gen_cfg["thinkingConfig"] = think_obj
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_text}]},
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": gen_cfg,
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-goog-api-key": api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "DSM-Prime-AI-Builder/115",
+            },
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
+            return json.loads(resp.read().decode("utf-8"))
+
+    think_cfg, think_mode = _build_thinking_cfg(mid, r_lvl)
+    res = None
+    applied_think = r_lvl if think_cfg else "model_default"
+
+    try:
+        res = _call_once(think_cfg)
     except urllib.error.HTTPError as he:
         eb = ""
         try:
-            eb = he.read().decode("utf-8", errors="ignore")[:320]
+            eb = he.read().decode("utf-8", errors="ignore")[:360]
         except Exception:
             pass
         if he.code == 429:
-            raise RuntimeError("जेमिनी एपीआई मुफ़्त सीमा (429) अभी भर गई है — 1 मिनट बाद पुनः प्रयास करें या हल्का फ्लैश मॉडल चुनें")
+            raise RuntimeError(
+                f"चुने गए लॉक मॉडल ({mid}) की एपीआई सीमा (429) अभी भर गई है — ऑटो तेज़-मोड में जाना सुरक्षा के लिए बंद है। 1 मिनट बाद पुनः प्रयास करें या ऊपर से खुद दूसरा मॉडल चुनें।"
+            )
         if he.code in (401, 403):
             raise RuntimeError("जेमिनी एपीआई कुंजी अमान्य या अवरुद्ध है — कुंजी वॉल्ट में सही कुंजी जाँचें")
-        raise RuntimeError(f"जेमिनी HTTP {he.code}: {eb}")
-    cands = res.get("candidates") or []
+        if he.code == 400 and think_cfg and ("thinking" in eb.lower() or "unknown name" in eb.lower()):
+            # Retry on EXACT SAME locked model (NEVER downgrade model!): fallback thinkingLevel -> thinkingBudget -> none
+            try:
+                if think_mode == "thinkingLevel":
+                    res = _call_once({"thinkingBudget": REASONING_LEVELS[r_lvl]["budget"]})
+                    applied_think = r_lvl
+                else:
+                    res = _call_once(None)
+                    applied_think = "model_default"
+            except urllib.error.HTTPError as he2:
+                if he2.code == 400:
+                    res = _call_once(None)
+                    applied_think = "model_default"
+                else:
+                    raise RuntimeError(f"जेमिनी HTTP {he2.code}: {eb}")
+        else:
+            raise RuntimeError(f"जेमिनी HTTP {he.code}: {eb}")
+
+    cands = (res or {}).get("candidates") or []
     if not cands:
         raise RuntimeError("जेमिनी से कोई उत्तर प्राप्त नहीं हुआ")
     parts = ((cands[0].get("content") or {}).get("parts") or [])
-    txt = "".join(str(p.get("text") or "") for p in parts).strip()
-    return txt
+    # Strictly ignore internal thought parts so reasoning trace NEVER corrupts JSON output!
+    non_thought = [str(p.get("text") or "") for p in parts if not p.get("thought")]
+    txt = "".join(non_thought).strip() or "".join(str(p.get("text") or "") for p in parts).strip()
+    return txt, applied_think
 
 
 def _extract_json_obj(raw_txt):
@@ -518,7 +620,9 @@ def get_status(base_dir, load_secrets_fn, load_master_cfg_fn):
         "github_token_mask": (gh_tok[:8] + "..." + gh_tok[-4:]) if len(gh_tok) >= 14 else ("सेव है" if gh_tok else ""),
         "github_repo": str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-"),
         "github_branch": str(cfg.get("github_branch") or "main"),
-        "default_model": str(sec.get("gemini_model") or "gemini-2.5-flash"),
+        "default_model": str(sec.get("gemini_model") or "gemini-2.5-pro"),
+        "reasoning_level": _norm_reasoning_level(sec.get("gemini_reasoning_level") or "high"),
+        "model_locked": True,
         "models": list(_MODELS_CACHE["models"] or DEFAULT_MODELS),
         "snapshots": list_snapshots(base_dir),
         "history": _load_history(base_dir)[:15],
@@ -530,12 +634,15 @@ def save_vault_config(payload, base_dir, load_secrets_fn, save_secrets_fn, load_
     gk = str(payload.get("gemini_api_key") or "").strip()
     gt = str(payload.get("github_token") or "").strip()
     gm = str(payload.get("gemini_model") or "").strip()
+    gr = str(payload.get("reasoning_level") or "").strip()
     if gk:
         sec["gemini_api_key"] = gk
     if gt:
         sec["github_token"] = gt
     if gm:
         sec["gemini_model"] = gm
+    if gr:
+        sec["gemini_reasoning_level"] = _norm_reasoning_level(gr)
     if payload.get("clear_gemini_key"):
         sec.pop("gemini_api_key", None)
     save_secrets_fn(sec)
@@ -601,7 +708,8 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
 
     repo = str(cfg.get("github_repo") or "markodharmendrasingh45-a11y/DSM-PRIME-EXCHANGE-INDIA-")
     branch = str(cfg.get("github_branch") or "main")
-    model_id = str(payload.get("model") or sec.get("gemini_model") or "gemini-2.5-flash").strip()
+    model_id = str(payload.get("model") or sec.get("gemini_model") or "gemini-2.5-pro").strip()
+    reasoning_level = _norm_reasoning_level(payload.get("reasoning_level") or sec.get("gemini_reasoning_level") or "high")
     mode = str(payload.get("mode") or "new_module").strip().lower()
     target_files = payload.get("target_files") if isinstance(payload.get("target_files"), list) else []
 
@@ -631,7 +739,7 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "आप DSM PRIME EXCHANGE INDIA वेब ऐप के वरिष्ठ मॉड्यूलर डेवलपर हैं।\n"
         "कठोर नियम:\n"
         "1. सभी विवरण व सारांश शुद्ध हिंदी देवनागरी लिपि में लिखें और अंक गणितीय रूप (1, 2, 3...) में दें।\n"
-        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई फाइल (जैसे 38_custom_feature.js) बनाएँ और index.html में केवल 1 <script defer src=\"./38_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
+        "2. नया फीचर जोड़ते समय हमेशा एक अलग नई स्व-निर्भर फाइल (जैसे 38_custom_feature.js) बनाएँ जो अपना स्टाइल व एचटीएमएल खुद जोड़े, 'window.__dsmModLoaded = window.__dsmModLoaded || {}; if (window.__dsmModLoaded[\"38_custom_feature.js\"]) return; window.__dsmModLoaded[\"38_custom_feature.js\"] = true;' लिखे, और 1-क्लिक तुरंत हटाने के लिए 'window.__dsmAiCleanups = window.__dsmAiCleanups || {}; window.__dsmAiCleanups[\"38_custom_feature.js\"] = function(){ /* बनाए गए सभी डोम, स्टाइल व टाइमर हटाएँ और window.__dsmModLoaded[\"38_custom_feature.js\"]=false करें */ };' अवश्य दर्ज करे। साथ ही स्थायी सेव के लिए index.html में केवल 1 <script defer src=\"./38_custom_feature.js\"></script> जोड़ने हेतु 'edits' (find/replace) दें — कभी भी पूरी index.html दोबारा न लिखें!\n"
         "3. मौजूदा बड़ी फाइल बदलते समय 'action':'edit' के साथ सटीक 'edits': [{'find':'...','replace':'...'}] दें; नई या छोटी फाइल (<400 पंक्तियाँ) के लिए 'action':'create' या 'replace_full' के साथ पूरा 'content' दें।\n"
         "4. केवल शुद्ध JSON लौटाएँ इस सटीक ढाँचे में:\n"
         "{\n"
@@ -659,7 +767,7 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
             continue
         user_parts.append(f"\n--- फाइल संदर्भ: {k} ---\n{v[:45000]}")
 
-    raw_ai = gemini_generate_raw(gk, model_id, sys_prompt, "\n\n".join(user_parts))
+    raw_ai, applied_reasoning = gemini_generate_raw(gk, model_id, sys_prompt, "\n\n".join(user_parts), reasoning_level=reasoning_level)
     parsed = _extract_json_obj(raw_ai)
 
     changes_raw = parsed.get("changes") or []
@@ -736,6 +844,9 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "created_at": _ist_str(),
         "prompt": prompt,
         "model": model_id,
+        "reasoning_level": reasoning_level,
+        "applied_reasoning": applied_reasoning,
+        "reasoning_label_hi": REASONING_LEVELS[reasoning_level]["label_hi"],
         "summary_hi": str(parsed.get("summary_hi") or "बदलाव तैयार है"),
         "warnings_hi": parsed.get("warnings_hi") or [],
         "touches_server": touches_server,
@@ -751,6 +862,10 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "ok": True,
         "draft_id": draft_id,
         "model": model_id,
+        "reasoning_level": reasoning_level,
+        "applied_reasoning": applied_reasoning,
+        "reasoning_label_hi": REASONING_LEVELS[reasoning_level]["label_hi"],
+        "model_locked": True,
         "summary_hi": _PENDING_DRAFTS[draft_id]["summary_hi"],
         "warnings_hi": _PENDING_DRAFTS[draft_id]["warnings_hi"],
         "touches_server": touches_server,
@@ -758,6 +873,16 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
         "changes": [
             {k: v for k, v in pf.items() if k != "content"}
             for pf in prepared_files
+        ],
+        "hot_files": [
+            {
+                "path": pf["path"],
+                "kind": "css" if pf["path"].endswith(".css") else "js",
+                "action": pf["action"],
+                "content": pf["content"],
+            }
+            for pf in prepared_files
+            if pf.get("valid") and pf["path"].endswith((".js", ".css")) and len(pf.get("content") or "") <= 65000
         ],
     }
 
@@ -810,7 +935,21 @@ def apply_draft_to_github(payload, base_dir, load_secrets_fn, load_master_cfg_fn
         except Exception:
             pass
 
-    # Push approved files to GitHub
+    # Save hot-injectable JS/CSS modules into instant VPS Live-Bundle BEFORE GitHub Pages rebuilds (0-second live!)
+    hot_files = []
+    lb = _load_live_bundle(base_dir)
+    now_ts_lb = int(time.time())
+    for pf in draft["files"]:
+        p_nm = pf["path"]
+        if p_nm.endswith((".js", ".css")) and len(pf.get("content") or "") <= 65000:
+            kind_f = "css" if p_nm.endswith(".css") else "js"
+            hf_item = {"path": p_nm, "kind": kind_f, "snap_id": snap_id, "ts": now_ts_lb, "content": pf["content"]}
+            hot_files.append(hf_item)
+            lb["mods"][p_nm] = hf_item
+    if hot_files:
+        _save_live_bundle(base_dir, lb)
+
+    # Push approved files to GitHub (permanent storage)
     pushed = []
     for i, pf in enumerate(draft["files"]):
         c_msg = f"DSM AI Builder ({snap_id}): {pf['path']}"
@@ -834,9 +973,11 @@ def apply_draft_to_github(payload, base_dir, load_secrets_fn, load_master_cfg_fn
         "ok": True,
         "snap_id": snap_id,
         "pushed": pushed,
+        "hot_files": hot_files,
+        "needs_reload": any((not pf["path"].endswith((".js", ".css"))) and pf["path"] != "index.html" for pf in draft["files"]),
         "snapshots": list_snapshots(base_dir),
         "history": hist[:15],
-        "message": f"✅ {len(pushed)} फाइल गिटहब पर सफलतापूर्वक लाइव हो गई (बैकअप {snap_id} सुरक्षित है — 60 सेकंड में ऐप ताज़ा होगा)",
+        "message": f"✅ {len(pushed)} फाइल अभी तुरंत यहीं लागू हो गई और गिटहब पर सेव भी हो गई (बैकअप {snap_id} सुरक्षित है)",
     }
 
 
@@ -861,24 +1002,39 @@ def rollback_snapshot_to_github(payload, base_dir, load_secrets_fn, load_master_
     if not gt:
         return {"ok": False, "error": "गिटहब टोकन सेव नहीं है"}
 
+    lb = _load_live_bundle(base_dir)
+    lb_dirty = False
+    removed_paths = []
+    restored_hot_files = []
     restored = []
     for item in (snap.get("files") or []):
         p = item.get("path")
+        if p in lb.get("mods", {}):
+            lb["mods"].pop(p, None)
+            lb_dirty = True
         if item.get("existed"):
-            github_put_file(gt, repo, branch, p, item.get("old_content") or "", f"DSM AI Rollback ({snap_id}): restore {p}")
+            old_c = item.get("old_content") or ""
+            github_put_file(gt, repo, branch, p, old_c, f"DSM AI Rollback ({snap_id}): restore {p}")
             restored.append({"path": p, "action": "restored"})
+            if p.endswith((".js", ".css")) and len(old_c) <= 65000:
+                restored_hot_files.append({"path": p, "kind": "css" if p.endswith(".css") else "js", "content": old_c})
         else:
+            removed_paths.append(p)
             try:
                 github_delete_file(gt, repo, branch, p, f"DSM AI Rollback ({snap_id}): remove {p}")
                 restored.append({"path": p, "action": "deleted"})
             except Exception:
                 pass
+    if lb_dirty:
+        _save_live_bundle(base_dir, lb)
     _TREE_CACHE["ts"] = 0.0
     return {
         "ok": True,
         "snap_id": snap_id,
         "restored": restored,
-        "message": f"⏪ बैकअप {snap_id} सफलतापूर्वक गिटहब पर वापस बहाल हो गया (60 सेकंड में पुराना ऐप लौट आएगा)",
+        "removed_paths": removed_paths,
+        "restored_hot_files": restored_hot_files,
+        "message": f"⏪ तुरंत हट गया! बैकअप {snap_id} यहीं और गिटहब दोनों पर वापस बहाल हो गया",
     }
 
 
