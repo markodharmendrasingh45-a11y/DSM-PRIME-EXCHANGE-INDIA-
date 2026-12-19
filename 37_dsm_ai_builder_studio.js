@@ -984,8 +984,8 @@
             '<div style="font-size:10.5px;color:#9CA3AF;margin-top:2px;">' + esc(v.style_hi) + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:5px;flex-shrink:0;">' +
-            '<button type="button" class="v118-btn" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122PreviewVoice('' + esc(v.id) + '',event)">' + (isPrev ? '⏳' : '▶ सुनें') + '</button>' +
-            '<button type="button" class="v118-btn ' + (isSel ? 'green' : 'gold') + '" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122SelectVoice('' + esc(v.id) + '',event)">' + (isSel ? '✓ चालू' : 'चुनें') + '</button>' +
+            '<button type="button" class="v118-btn" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122PreviewVoice(\'' + esc(v.id) + '\',event)">' + (isPrev ? '⏳' : '▶ सुनें') + '</button>' +
+            '<button type="button" class="v118-btn ' + (isSel ? 'green' : 'gold') + '" style="height:30px;font-size:10.5px;padding:0 9px;" onclick="v122SelectVoice(\'' + esc(v.id) + '\',event)">' + (isSel ? '✓ चालू' : 'चुनें') + '</button>' +
           '</div>' +
         '</div>';
       }).join("");
