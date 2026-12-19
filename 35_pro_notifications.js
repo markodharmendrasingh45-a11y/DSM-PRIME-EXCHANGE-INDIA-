@@ -766,6 +766,22 @@
       + '<div class="v89-row"><div><span>🚀 नई ट्रेड एंट्री व रफ़्तार</span><span class="v89-sub">लॉट, एंट्री भाव, लीवरेज व मिलीसेकंड</span></div><button type="button" class="v89-tog ' + (c.onEntry ? "on" : "") + '" onclick="v89ToggleCfg(\'onEntry\',event)">' + (c.onEntry ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>🔔 घंटी आवाज़ व कंपन</span><span class="v89-sub">सुखद प्रोफेशनल टोन व वाइब्रेशन</span></div><div style="display:flex;gap:4px;"><button type="button" class="v89-tog ' + (c.sound ? "on" : "") + '" onclick="v89ToggleCfg(\'sound\',event)">' + (c.sound ? "🔊 ON" : "OFF") + '</button><button type="button" class="v89-tog ' + (c.vibrate ? "on" : "") + '" onclick="v89ToggleCfg(\'vibrate\',event)">' + (c.vibrate ? "📳 ON" : "OFF") + '</button></div></div>'
       + '<div class="v89-row"><div><span>🔊 हिंदी आवाज़ में बोलकर बताएँ</span><span class="v89-sub">ऐप खुले रहने पर ट्रेड व सिग्नल हिंदी में सुनें</span></div><button type="button" class="v89-tog ' + (c.voice ? "on" : "") + '" onclick="v89ToggleCfg(\'voice\',event)">' + (c.voice ? "ON" : "OFF") + '</button></div>'
+      + (function() {
+          var nv = (typeof window.v131GetNotifVoiceSummary === "function") ? window.v131GetNotifVoiceSummary() : { voiceLabelHi: "कोर", mode: "clip_plus_details", modeLabelHi: "क्लिप + विवरण", savedSlots: 0 };
+          return '<div style="background:#030712;border:1px solid rgba(0,229,255,0.45);border-radius:8px;padding:7px;display:flex;flex-direction:column;gap:5px;margin-top:2px;">'
+            + '<div class="v89-row"><strong style="font-size:9.6px;color:#00E5FF;">🎙️ नोटिफिकेशन वॉइस ओवर सेटिंग</strong><span style="font-size:8.6px;color:#00FFAA;font-weight:900;">🔔 ' + v89Esc(nv.voiceLabelHi) + '</span></div>'
+            + '<span class="v89-sub">सेव नोटिफिकेशन स्लॉट: ' + nv.savedSlots + ' / 9 · तरीका: ' + v89Esc(nv.modeLabelHi) + '</span>'
+            + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">'
+            + '  <button type="button" class="v89-btn ' + (nv.mode === "clip_plus_details" ? "grn" : "") + '" style="height:24px;font-size:8px;padding:0 4px;" onclick="if(window.v131SetNotifSpeakMode)v131SetNotifSpeakMode(\'clip_plus_details\',event)">क्लिप+विवरण</button>'
+            + '  <button type="button" class="v89-btn ' + (nv.mode === "clip_only" ? "grn" : "") + '" style="height:24px;font-size:8px;padding:0 4px;" onclick="if(window.v131SetNotifSpeakMode)v131SetNotifSpeakMode(\'clip_only\',event)">केवल क्लिप</button>'
+            + '  <button type="button" class="v89-btn ' + (nv.mode === "full_voice" ? "grn" : "") + '" style="height:24px;font-size:8px;padding:0 4px;" onclick="if(window.v131SetNotifSpeakMode)v131SetNotifSpeakMode(\'full_voice\',event)">पूरा विवरण</button>'
+            + '</div>'
+            + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">'
+            + '  <button type="button" class="v89-btn grn" style="height:26px;font-size:8.6px;" onclick="if(window.v131TestNotifVoiceNow)v131TestNotifVoiceNow(event)">🔊 आवाज़ परखें</button>'
+            + '  <button type="button" class="v89-btn gld" style="height:26px;font-size:8.6px;" onclick="toggleVoiceStudioPanel(event)">🎙️ आवाज़ बदलें (30+क्लोन)</button>'
+            + '</div>'
+            + '</div>';
+        })()
       + '<div class="v89-row"><div><span>📡 बिना वीपीएस स्थानीय चार्ट अलर्ट (₹0 मुफ़्त)</span><span class="v89-sub">वीपीएस बंद होने पर भी खुले ऐप में कैंडल क्लोज़ पर सुनहरे लोगो संग अलर्ट</span></div><button type="button" class="v89-tog ' + (c.localOfflineAlert !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'localOfflineAlert\',event)">' + (c.localOfflineAlert !== false ? "ON" : "OFF") + '</button></div>'
       + '<div class="v89-row"><div><span>🎨 ऑटो-डिवाइस फुल-ब्लीड बैनर कार्ड</span><span class="v89-sub">सभी फोन/टैबलेट के DPI व स्क्रीन अनुसार स्वतः समायोजित (' + v89Esc((window.v98GetDeviceBannerMetrics ? window.v98GetDeviceBannerMetrics().label : "800×400")) + ')</span></div><button type="button" class="v89-tog ' + (c.bannerCard !== false ? "on" : "") + '" onclick="v89ToggleCfg(\'bannerCard\',event)">' + (c.bannerCard !== false ? "ON" : "OFF") + '</button></div>'
       + '<div id="v97BannerPreviewWrap" style="display:' + (c.bannerCard !== false ? 'block' : 'none') + ';margin-top:2px;"><img id="v97BannerPreviewImg" alt="Live Banner Preview" style="width:100%;aspect-ratio:2/1;border-radius:8px;border:1px solid rgba(255,224,71,0.45);display:block;background:#02050C;" /></div>'
@@ -1372,4 +1388,5 @@
       v89SubscribePushToVps(false);
     }
   }, 600);
+  window.v89RenderNotifPanelIfOpen = function() { if (v89State.open) v89RenderPanel(); };
 })();

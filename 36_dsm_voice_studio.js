@@ -99,6 +99,12 @@
       clonedVoiceMode: "",
       clonedPitchHint: 1.0,
       clonedBassHint: 3,
+      notifVoiceEngine: "gemini",
+      notifVoiceId: "Kore",
+      notifVoiceNameHi: "कोर",
+      notifSpeakMode: "clip_plus_details",
+      customSlotPhrases: {},
+      slotDisabled: {},
       useMyClipsOnAlert: true,
       allowAutoBackup: true,
       preset: "boss",
@@ -124,6 +130,11 @@
         v92State.cfg.engine = "gemini";
       }
       if (!v92State.cfg.geminiVoice) v92State.cfg.geminiVoice = "Kore";
+      if (!v92State.cfg.notifVoiceId) v92State.cfg.notifVoiceId = v92State.cfg.geminiVoice || "Kore";
+      if (v92State.cfg.notifVoiceEngine !== "gemini" && v92State.cfg.notifVoiceEngine !== "my_clone") v92State.cfg.notifVoiceEngine = "gemini";
+      if (["clip_plus_details", "clip_only", "full_voice"].indexOf(v92State.cfg.notifSpeakMode) === -1) v92State.cfg.notifSpeakMode = "clip_plus_details";
+      if (!v92State.cfg.customSlotPhrases || typeof v92State.cfg.customSlotPhrases !== "object") v92State.cfg.customSlotPhrases = {};
+      if (!v92State.cfg.slotDisabled || typeof v92State.cfg.slotDisabled !== "object") v92State.cfg.slotDisabled = {};
     } catch (e) {}
   }
 
@@ -512,9 +523,29 @@
     });
   };
 
-  window.v92SpeakWithStudio = function(cleanText, btnEl, onDone, onFallbackLocal) {
-    var eng = (v92State.cfg.engine === "my_clone") ? "my_clone" : "gemini";
-    /* v125 Smart 2-Chunk Architecture: Chunk 0 (105 chars) starts in 2-3s; Chunk 1 (up to 1750 chars) reads entire card in 1 call -> ZERO halfway stop! */
+  function v131VoiceNameHi(vid, eng) {
+    if (eng === "my_clone") return v92State.cfg.clonedVoiceName || "मेरी क्लोन आवाज़";
+    var list = v92State.gemVoices || V123_GEMINI_VOICES_DEF || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === vid) return list[i].name_hi;
+    }
+    return String(vid || "कोर");
+  }
+
+  function v131GetSlotPhrase(slObj) {
+    if (!slObj) return "";
+    var custom = (v92State.cfg.customSlotPhrases && v92State.cfg.customSlotPhrases[slObj.id]) ? String(v92State.cfg.customSlotPhrases[slObj.id]).trim() : "";
+    return custom || slObj.phrase || slObj.hint || "";
+  }
+
+  function v131IsSlotEnabled(slotId) {
+    return !(v92State.cfg.slotDisabled && v92State.cfg.slotDisabled[slotId]);
+  }
+
+  window.v92SpeakWithStudio = function(cleanText, btnEl, onDone, onFallbackLocal, overrideOpt) {
+    var ov = (overrideOpt && typeof overrideOpt === "object") ? overrideOpt : null;
+    var eng = (ov && ov.engine) ? ov.engine : ((v92State.cfg.engine === "my_clone") ? "my_clone" : "gemini");
+    var vidOv = (ov && ov.voiceId) ? ov.voiceId : null;
     var chunks = v92ChunkFastFirst(cleanText, 105, 1750);
     if (!chunks.length) {
       if (typeof onDone === "function") onDone();
@@ -522,7 +553,7 @@
     }
     window.v92StopAudio();
     var sid = v92State.speakSessionId;
-    var nextPromise = v92FetchTtsChunk(chunks[0]);
+    var nextPromise = v92FetchTtsChunk(chunks[0], eng, vidOv);
 
     function playIdx(i, retryCnt) {
       if (sid !== v92State.speakSessionId) return;
@@ -530,16 +561,14 @@
         if (typeof onDone === "function") onDone();
         return;
       }
-      var curP = (retryCnt > 0) ? v92FetchTtsChunk(chunks[i]) : nextPromise;
-      /* Prefetch next chunk cleanly once current chunk starts! */
+      var curP = (retryCnt > 0) ? v92FetchTtsChunk(chunks[i], eng, vidOv) : nextPromise;
       if (retryCnt === 0) {
-        nextPromise = (i + 1 < chunks.length) ? v92FetchTtsChunk(chunks[i + 1]) : null;
+        nextPromise = (i + 1 < chunks.length) ? v92FetchTtsChunk(chunks[i + 1], eng, vidOv) : null;
       }
       curP.then(function(buf) {
         if (sid !== v92State.speakSessionId) return;
         if (!buf) {
           var errTxt = String(v92State.lastTtsError || "");
-          /* Auto-retry up to 2 times on temporary 429/network hiccup so long cards NEVER cut off halfway! */
           if (retryCnt < 2 && (errTxt.indexOf("429") !== -1 || errTxt.indexOf("व्यस्त") !== -1 || errTxt.indexOf("समय") !== -1)) {
             var waitMs = (errTxt.indexOf("429") !== -1) ? 8500 : 2200;
             setTimeout(function() { playIdx(i, retryCnt + 1); }, waitMs);
@@ -580,12 +609,11 @@
         fetch(creds.base + "/api/voice/clip/get?slot=" + encodeURIComponent(slot), { headers: hdrs, cache: "no-store" })
           .then(function(r) { return r.ok ? r.arrayBuffer() : null; })
           .then(function(ab) {
-            if (!ab) { if (typeof onAfter === "function") onAfter(false); return; }
+            if (!ab || sid !== v92State.speakSessionId) { if (typeof onAfter === "function") onAfter(false); return; }
             v92PlayArrayBufferStudioFX(ab, sid, true).then(function(ok) {
               if (typeof onAfter === "function") onAfter(ok);
             });
-          })
-          .catch(function() { if (typeof onAfter === "function") onAfter(false); });
+          }).catch(function() { if (typeof onAfter === "function") onAfter(false); });
         return true;
       }
     }
@@ -593,23 +621,56 @@
     return false;
   };
 
+  function v131SpeakAlertTextInNotifVoice(spkLine) {
+    var c = v92State.cfg;
+    var nEng = (c.notifVoiceEngine === "my_clone") ? "my_clone" : "gemini";
+    var nVid = (nEng === "my_clone" && c.clonedVoiceId) ? c.clonedVoiceId : (c.notifVoiceId || c.geminiVoice || "Kore");
+    var clean = String(spkLine || "").replace(/[⚡🔻🚀✅🛡️🏆👋📢🔔🎙️📊📈📉🎯🔥✨•|]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    window.v92SpeakWithStudio(clean, null, function() {}, function() {
+      /* Preserve instant local Hindi backup untouched if network/API is offline! */
+      if ("speechSynthesis" in window) {
+        try {
+          var u = new SpeechSynthesisUtterance(clean.slice(0, 420));
+          u.lang = "hi-IN";
+          var p = window.v92GetLocalSpeechParams ? window.v92GetLocalSpeechParams() : { rate: 0.98, pitch: 1.0 };
+          u.rate = p.rate; u.pitch = p.pitch;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+        } catch (e) {}
+      }
+    }, { engine: nEng, voiceId: nVid });
+  }
+
   window.v92SpeakLiveAlert = function(al) {
     if (!al) return;
     if (typeof window.v98IsVoiceMuted === "function" && window.v98IsVoiceMuted()) return;
+    var c = v92State.cfg;
     var spkLine = String(al.title || "") + "। " + String(al.body || "");
+    var nMode = c.notifSpeakMode || "clip_plus_details";
     var slot = "";
-    if (v92State.cfg.useMyClipsOnAlert) {
+    if (c.useMyClipsOnAlert && nMode !== "full_voice") {
+      var titleLow = String(al.title || "").toLowerCase();
       if (al.kind === "signal") slot = (al.side === "short") ? "signal_sell" : "signal_buy";
       else if (al.kind === "entry") slot = "trade_entry";
-      else if (al.kind === "exit") slot = (Number(al.pnl_inr || 0) >= 0) ? "exit_profit" : "exit_loss";
+      else if (al.kind === "exit") {
+        if (titleLow.indexOf("लक्ष्य") !== -1 || titleLow.indexOf("टारगेट") !== -1 || titleLow.indexOf("1:3") !== -1 || titleLow.indexOf("100%") !== -1) {
+          slot = "target_hit";
+        } else {
+          slot = (Number(al.pnl_inr || 0) >= 0) ? "exit_profit" : "exit_loss";
+        }
+      }
     }
-    var hasClip = slot && (!!v92State.localClips[slot] || !!(v92State.vpsStatus && v92State.vpsStatus.saved_clips && v92State.vpsStatus.saved_clips[slot]));
+    var slotOk = slot && v131IsSlotEnabled(slot);
+    var hasClip = slotOk && (!!v92State.localClips[slot] || !!(v92State.vpsStatus && v92State.vpsStatus.saved_clips && v92State.vpsStatus.saved_clips[slot]));
     if (hasClip) {
       window.v92PlayRecordedClip(slot, function() {
-        if (typeof window.dsmSpeakText === "function") window.dsmSpeakText(spkLine, null);
+        if (nMode === "clip_plus_details") {
+          v131SpeakAlertTextInNotifVoice(spkLine);
+        }
       });
-    } else if (typeof window.dsmSpeakText === "function") {
-      window.dsmSpeakText(spkLine, null);
+    } else {
+      v131SpeakAlertTextInNotifVoice(spkLine);
     }
   };
 
@@ -940,14 +1001,18 @@
       if (V92_SLOTS[i].id === slotId) { slObj = V92_SLOTS[i]; break; }
     }
     if (!slObj) return Promise.resolve(false);
-    var vName = v92State.cfg.geminiVoice || "Kore";
+    var c = v92State.cfg;
+    var useCloneEng = (c.notifVoiceEngine === "my_clone" || c.engine === "my_clone");
+    var engUse = useCloneEng ? "my_clone" : "gemini";
+    var vName = (useCloneEng && c.clonedVoiceId) ? c.clonedVoiceId : (c.notifVoiceId || c.geminiVoice || "Kore");
+    var phraseTxt = v131GetSlotPhrase(slObj);
     v92State.slotFillBusy = slotId;
     v92RenderPanel();
-    return v92FetchTtsChunk(slObj.phrase || slObj.hint, "gemini", vName, 14000).then(function(ab) {
+    return v92FetchTtsChunk(phraseTxt, engUse, vName, 18000).then(function(ab) {
       if (!ab || ab.byteLength < 300) {
         v92State.slotFillBusy = "";
         v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("⚠ इस स्लॉट की आवाज़ अभी लोड नहीं हुई — दोबारा दबाएँ");
+        if (typeof showSmartToast === "function") showSmartToast("⚠ " + (v92State.lastTtsError || "इस स्लॉट की आवाज़ अभी लोड नहीं हुई — दोबारा दबाएँ"));
         return false;
       }
       var b64 = v123ArrayBufferToBase64(ab);
@@ -957,9 +1022,10 @@
       }).then(function() {
         v92State.slotFillBusy = "";
         v92State.cfg.useMyClipsOnAlert = true;
+        if (v92State.cfg.slotDisabled) delete v92State.cfg.slotDisabled[slotId];
         v92SaveCfg();
         v92RenderPanel();
-        if (typeof showSmartToast === "function") showSmartToast("✅ स्थायी ₹0 मुफ़्त सेव हो गया (" + sizeKb + " केबी) — अब 1 मिलीसेकंड में बजेगा!");
+        if (typeof showSmartToast === "function") showSmartToast("✅ नोटिफिकेशन स्लॉट स्थायी ₹0 मुफ़्त सेव हो गया (" + sizeKb + " केबी) — अब 1ms में बजेगा!");
         return true;
       });
     });
@@ -1210,6 +1276,90 @@
     });
   };
 
+  /* ================= v131 NOTIFICATION VOICE OVER CONTROLS (PER-VOICE SET + EDITABLE SLOTS) ================= */
+  window.v131GetNotifVoiceSummary = function() {
+    var c = v92State.cfg;
+    var nEng = (c.notifVoiceEngine === "my_clone") ? "my_clone" : "gemini";
+    var nVid = c.notifVoiceId || c.geminiVoice || "Kore";
+    var lbl = v131VoiceNameHi(nVid, nEng);
+    var m = c.notifSpeakMode || "clip_plus_details";
+    var mLbl = (m === "clip_only") ? "केवल 1ms सेव क्लिप" : (m === "full_voice" ? "पूरा विवरण बोलें" : "क्लिप + पूरा विवरण");
+    var savedCnt = 0;
+    for (var i = 0; i < V92_SLOTS.length; i++) {
+      var sid = V92_SLOTS[i].id;
+      if (v131IsSlotEnabled(sid) && (v92State.localClips[sid] || (v92State.vpsStatus && v92State.vpsStatus.saved_clips && v92State.vpsStatus.saved_clips[sid]))) {
+        savedCnt++;
+      }
+    }
+    return {
+      engine: nEng,
+      voiceId: nVid,
+      voiceLabelHi: lbl,
+      mode: m,
+      modeLabelHi: mLbl,
+      isClone: (nEng === "my_clone"),
+      savedSlots: savedCnt
+    };
+  };
+
+  window.v131SetNotifVoice = function(eng, vid, nameHi, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var useEng = (eng === "my_clone") ? "my_clone" : "gemini";
+    if (useEng === "my_clone" && !v92State.cfg.clonedVoiceId && v92State.cfg.clonedVoiceMode !== "acoustic_profile") {
+      var cardEl = document.getElementById("v124CloneBoxCard");
+      if (cardEl && cardEl.scrollIntoView) cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (typeof showSmartToast === "function") showSmartToast("पहले नीचे कदम 1 व 2 रिकॉर्ड करके 1-क्लिक क्लोन बनाएँ, फिर नोटिफिकेशन में सेट करें");
+      return;
+    }
+    v92State.cfg.notifVoiceEngine = useEng;
+    v92State.cfg.notifVoiceId = (useEng === "my_clone" && v92State.cfg.clonedVoiceId) ? v92State.cfg.clonedVoiceId : (vid || v92State.cfg.geminiVoice || "Kore");
+    v92State.cfg.notifVoiceNameHi = nameHi || v131VoiceNameHi(v92State.cfg.notifVoiceId, useEng);
+    v92SaveCfg();
+    v92RenderPanel();
+    if (typeof window.v89RenderNotifPanelIfOpen === "function") window.v89RenderNotifPanelIfOpen();
+    if (typeof showSmartToast === "function") showSmartToast("🔔 नोटिफिकेशन आवाज़ सेट हो गई: " + v92State.cfg.notifVoiceNameHi);
+    window.v131TestNotifVoiceNow();
+  };
+
+  window.v131SetNotifSpeakMode = function(mode, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (["clip_plus_details", "clip_only", "full_voice"].indexOf(mode) === -1) return;
+    v92State.cfg.notifSpeakMode = mode;
+    if (mode !== "full_voice") v92State.cfg.useMyClipsOnAlert = true;
+    v92SaveCfg();
+    v92RenderPanel();
+    if (typeof window.v89RenderNotifPanelIfOpen === "function") window.v89RenderNotifPanelIfOpen();
+    if (typeof showSmartToast === "function") showSmartToast("🔔 नोटिफिकेशन पठन तरीका सेव हो गया");
+  };
+
+  window.v131SaveSlotPhrase = function(slotId, val) {
+    if (!v92State.cfg.customSlotPhrases || typeof v92State.cfg.customSlotPhrases !== "object") {
+      v92State.cfg.customSlotPhrases = {};
+    }
+    v92State.cfg.customSlotPhrases[slotId] = String(val || "").trim();
+    v92SaveCfg();
+  };
+
+  window.v131ToggleSlotForNotif = function(slotId, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    if (!v92State.cfg.slotDisabled || typeof v92State.cfg.slotDisabled !== "object") v92State.cfg.slotDisabled = {};
+    if (v92State.cfg.slotDisabled[slotId]) delete v92State.cfg.slotDisabled[slotId];
+    else v92State.cfg.slotDisabled[slotId] = true;
+    v92SaveCfg();
+    v92RenderPanel();
+  };
+
+  window.v131TestNotifVoiceNow = function(ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var testAl = {
+      kind: "signal",
+      side: "long",
+      title: "⚡ 10 मिनट सुपरट्रेंड बाय सिग्नल",
+      body: "एथेरियम 100 लॉट ऑप्शन एंट्री तैयार है। आपकी चुनी हुई नोटिफिकेशन आवाज़ बिल्कुल सही काम कर रही है।"
+    };
+    window.v92SpeakLiveAlert(testAl);
+  };
+
   window.v92RefreshStatus = function(notify, ev) {
     if (ev && ev.stopPropagation) ev.stopPropagation();
     v92ApiJson("/api/voice/status", "GET").then(function(st) {
@@ -1262,7 +1412,7 @@
       bd.id = "v92VoiceBackdrop";
       bd.innerHTML = '<div id="v92VoicePanel" role="dialog" aria-label="डीएसएम वॉइस स्टूडियो">'
         + '<div class="v92-hd">'
-        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 130</span></div>'
+        + '  <div class="v92-hd-l"><span>🎙️ डीएसएम वॉइस स्टूडियो</span><span style="font-size:8.4px;color:#FFE047;">संस्करण 131</span></div>'
         + '  <div class="v92-hd-r">'
         + '    <button type="button" class="wl-icon-act" onclick="v92RefreshStatus(true,event)" title="स्थिति ताज़ा करें">↻</button>'
         + '    <button type="button" id="v92FullBtn" class="wl-icon-act v77-exp-btn" onclick="v92ToggleFull(event)" title="बड़ा / सामान्य आकार">⤢</button>'
@@ -1294,13 +1444,40 @@
     html += '<div class="v92-card" style="border-color:#FFE047;">'
       + '<div class="v92-row"><strong>🎧 मुख्य जेमिनी एआई आवाज़ चुनें (पूरे ऐप के हर स्पीकर हेतु)</strong><span style="font-size:8.4px;color:' + (vs.gemini_key_saved ? (vs.gemini_cooldown_rem > 0 ? "#FFE047" : "#00FFAA") : "#FF7A90") + ';">' + (!vs.gemini_key_saved ? "⚠ नीचे कुंजी सेव करें" : (vs.gemini_cooldown_rem > 0 ? ("⏳ कूलडाउन " + vs.gemini_cooldown_rem + "s · बैकअप चालू") : "● जेमिनी तैयार")) + '</span></div>'
       + '<span class="v92-sub">आपकी चुनी हुई जेमिनी आवाज़ पूरे ऐप के हर स्पीकर पर चलेगी; गूगल की मुफ़्त सीमा (429) आने पर अबाध बैकअप आवाज़ स्वतः संभाल लेगी ताकि कोई भी स्पीकर कभी बंद न हो:</span>'
-      + '<div class="v92-grid2">'
-      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Kore" ? "on" : "") + '" onclick="v124PickTopVoice(\'Kore\',event)">👩 महिला 1 · कोर<span class="v92-sub">दमदार व स्पष्ट हिंदी</span></button>'
-      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Zephyr" ? "on" : "") + '" onclick="v124PickTopVoice(\'Zephyr\',event)">👩 महिला 2 · ज़ेफ़िर<span class="v92-sub">मधुर व ताज़ा आवाज़</span></button>'
-      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Puck" ? "on" : "") + '" onclick="v124PickTopVoice(\'Puck\',event)">👨 पुरुष 1 · पक<span class="v92-sub">उत्साही व जीवंत स्वर</span></button>'
-      + '  <button type="button" class="v92-eng ' + (!isCloneActive && c.geminiVoice === "Fenrir" ? "on" : "") + '" onclick="v124PickTopVoice(\'Fenrir\',event)">👨 पुरुष 2 · फेनरिर<span class="v92-sub">भारी व जोशीली आवाज़</span></button>'
-      + '  <button type="button" class="v92-eng ' + (isCloneActive ? "on" : "") + '" style="grid-column:1 / -1;border-color:rgba(0,255,170,0.65);background:' + (isCloneActive ? 'rgba(0,255,170,0.18)' : 'rgba(255,224,71,0.08)') + ';" onclick="v124Activate5thCloneSection(event)">🧬 5वाँ सेक्शन · ' + v92Esc(c.clonedVoiceName || "मेरी क्लोन आवाज़") + '<span class="v92-sub">' + cloneSubTxt + '</span></button>'
-      + '</div>'
+      + (function() {
+          var nEng = (c.notifVoiceEngine === "my_clone") ? "my_clone" : "gemini";
+          var nVid = c.notifVoiceId || c.geminiVoice || "Kore";
+          var nLbl = v131VoiceNameHi(nVid, nEng);
+          var top4 = [
+            { id: "Kore",   lbl: "👩 महिला 1 · कोर",     sub: "दमदार व स्पष्ट हिंदी", hi: "कोर" },
+            { id: "Zephyr", lbl: "👩 महिला 2 · ज़ेफ़िर", sub: "मधुर व ताज़ा आवाज़",  hi: "ज़ेफ़िर" },
+            { id: "Puck",   lbl: "👨 पुरुष 1 · पक",      sub: "उत्साही व जीवंत स्वर", hi: "पक" },
+            { id: "Fenrir", lbl: "👨 पुरुष 2 · फेनरिर",  sub: "भारी व जोशीली आवाज़", hi: "फेनरिर" }
+          ];
+          var o = '<div style="font-size:8.6px;color:#FFE047;background:#02050C;border:1px solid rgba(255,224,71,0.4);border-radius:7px;padding:5px 7px;display:flex;align-items:center;justify-content:space-between;gap:5px;">'
+            + '<span>🔔 अभी नोटिफिकेशन आवाज़: <strong style="color:#00FFAA;">' + v92Esc(nLbl) + '</strong></span>'
+            + '<button type="button" class="v92-btn cyn" style="height:22px;padding:0 7px;font-size:8px;" onclick="v131TestNotifVoiceNow(event)">▶ टेस्ट</button>'
+            + '</div>'
+            + '<div class="v92-grid2">';
+          for (var ti = 0; ti < top4.length; ti++) {
+            var tv = top4[ti];
+            var isAppOn = (!isCloneActive && c.geminiVoice === tv.id);
+            var isNotifOn = (nEng === "gemini" && nVid === tv.id);
+            o += '<div class="v92-slot" style="padding:5px;border-color:' + (isAppOn ? '#00FFAA' : (isNotifOn ? '#FFE047' : '#263449')) + ';">'
+              + '<button type="button" class="v92-eng ' + (isAppOn ? 'on' : '') + '" style="width:100%;border:none;padding:4px 2px;" onclick="v124PickTopVoice(\'' + tv.id + '\',event)">' + tv.lbl + '<span class="v92-sub">' + tv.sub + '</span></button>'
+              + '<button type="button" class="v92-btn ' + (isNotifOn ? 'grn' : 'gld') + '" style="width:100%;height:22px;font-size:8px;" onclick="v131SetNotifVoice(\'gemini\',\'' + tv.id + '\',\'' + tv.hi + '\',event)">' + (isNotifOn ? '✓ नोटिफिकेशन में सेट' : '🔔 नोटिफिकेशन में सेट करें') + '</button>'
+              + '</div>';
+          }
+          var is5NotifOn = (nEng === "my_clone");
+          o += '<div class="v92-slot" style="grid-column:1 / -1;padding:6px;border-color:' + (isCloneActive || is5NotifOn ? '#00FFAA' : 'rgba(255,224,71,0.55)') + ';background:rgba(0,255,170,0.06);">'
+            + '<div style="display:flex;gap:5px;align-items:center;">'
+            + '  <button type="button" class="v92-eng ' + (isCloneActive ? 'on' : '') + '" style="flex:1;padding:5px;" onclick="v124Activate5thCloneSection(event)">🧬 5वाँ सेक्शन · ' + v92Esc(c.clonedVoiceName || "मेरी क्लोन आवाज़") + '<span class="v92-sub">' + cloneSubTxt + '</span></button>'
+            + '  <button type="button" class="v92-btn ' + (is5NotifOn ? 'grn' : 'gld') + '" style="height:36px;font-size:8.2px;flex-shrink:0;" onclick="v131SetNotifVoice(\'my_clone\',\'\',\'' + v92Esc(c.clonedVoiceName || "मेरी क्लोन आवाज़") + '\',event)">' + (is5NotifOn ? '✓ नोटिफिकेशन में सेट' : '🔔 नोटिफिकेशन में सेट') + '</button>'
+            + '</div>'
+            + '</div>'
+            + '</div>';
+          return o;
+        })()
       + '<div class="v92-grid2">'
       + '  <button type="button" class="v92-btn grn" onclick="v92TestVoiceNow(event)">🔊 सुनकर परखें</button>'
       + '  <button type="button" class="v92-btn red" onclick="dsmStopSpeech(event)">⏹ आवाज़ रोकें</button>'
@@ -1341,25 +1518,34 @@
       + '<button type="button" class="v89-tog ' + (c.noiseClean ? "on" : "") + '" onclick="v92ToggleFlag(\'noiseClean\',event)">' + (c.noiseClean ? "ON" : "OFF") + '</button></div>'
       + '</div>';
 
-    html += '<div class="v92-card">'
-      + '<div class="v92-row"><strong>🎙️ अपनी असली आवाज़ रिकॉर्ड करें (9 स्लॉट · हमेशा ₹0 मुफ़्त)</strong><span style="font-size:8.2px;color:#00FFAA;">0ms लोकल + वीपीएस</span></div>';
+    html += '<div class="v92-card" style="border-color:rgba(0,229,255,0.55);">'
+      + '<div class="v92-row"><strong>🔔 9 नोटिफिकेशन संदेश (अपनी आवाज़ या चुनी हुई एआई/क्लोन में)</strong><span style="font-size:8px;color:#00FFAA;">1ms · ₹0 मुफ़्त</span></div>'
+      + '<span class="v92-sub">हर संदेश का हिंदी पाठ आप बदल सकते हैं। "✨ क्लोन/एआई से सेव" दबाते ही वह आपकी चुनी हुई या 5वें सेक्शन की क्लोन आवाज़ में स्थायी सेव हो जाएगा और हर नोटिफिकेशन पर बजेगा:</span>'
+      + '<div class="v92-grid3">'
+      + '  <button type="button" class="v92-eng ' + (c.notifSpeakMode === "clip_plus_details" ? "on" : "") + '" onclick="v131SetNotifSpeakMode(\'clip_plus_details\',event)">क्लिप + विवरण</button>'
+      + '  <button type="button" class="v92-eng ' + (c.notifSpeakMode === "clip_only" ? "on" : "") + '" onclick="v131SetNotifSpeakMode(\'clip_only\',event)">केवल क्लिप (1ms)</button>'
+      + '  <button type="button" class="v92-eng ' + (c.notifSpeakMode === "full_voice" ? "on" : "") + '" onclick="v131SetNotifSpeakMode(\'full_voice\',event)">पूरा विवरण बोलें</button>'
+      + '</div>';
     for (var i = 0; i < V92_SLOTS.length; i++) {
       var sl = V92_SLOTS[i];
       var isRec = (v92State.recSlot === sl.id);
       var loc = v92State.localClips[sl.id];
       var vpsC = vs.saved_clips && vs.saved_clips[sl.id];
       var hasAny = !!(loc || vpsC);
+      var slOn = v131IsSlotEnabled(sl.id);
+      var curPhrase = v131GetSlotPhrase(sl);
       var stBadge = isRec
         ? '<span id="v92RecTime_' + sl.id + '" style="color:#FF4D6A;font-family:monospace;font-weight:900;">● 00:00</span>'
-        : (hasAny ? '<span style="color:#00FFAA;font-size:8.2px;">✅ सुरक्षित (' + ((vpsC && vpsC.size_kb) || (loc && loc.sizeKb) || 0) + ' KB)</span>' : '<span style="color:#64748B;font-size:8.2px;">खाली</span>');
+        : (hasAny ? '<span style="color:#00FFAA;font-size:8.2px;">✅ सेव (' + ((vpsC && vpsC.size_kb) || (loc && loc.sizeKb) || 0) + ' KB)</span>' : '<span style="color:#64748B;font-size:8.2px;">खाली</span>');
       html += '<div class="v92-slot ' + (isRec ? "rec" : "") + '">'
         + '<div class="v92-row"><strong>' + sl.name + '</strong>' + stBadge + '</div>'
-        + '<span class="v92-sub">' + sl.hint + '</span>'
-        + '<div style="display:flex;gap:4px;margin-top:2px;">'
-        + '  <button type="button" class="v92-btn ' + (isRec ? "red" : "cyn") + '" style="flex:1;height:26px;font-size:8.8px;" onclick="v92ToggleRecordSlot(\'' + sl.id + '\',event)">' + (isRec ? "⏹ रोकें व सेव करें" : "🎙️ रिकॉर्ड करें") + '</button>'
-        + '  <button type="button" class="v92-btn gld" style="height:26px;font-size:8.6px;" onclick="v123FillOneSlotWithGemini(\'' + sl.id + '\',event)">' + (v92State.slotFillBusy === sl.id ? "⏳" : "✨ जेमिनी से भरें") + '</button>'
-        + (hasAny ? '<button type="button" class="v92-btn grn" style="height:26px;font-size:8.8px;" onclick="v92PreviewSlot(\'' + sl.id + '\',event)">▶ सुनें</button>' : '')
-        + (hasAny ? '<button type="button" class="v92-btn red" style="height:26px;font-size:8.8px;" onclick="v92DeleteSlot(\'' + sl.id + '\',event)">🗑 हटाएँ</button>' : '')
+        + '<input class="v92-inp" style="height:26px;font-size:8.8px;" type="text" value="' + v92Esc(curPhrase) + '" onchange="v131SaveSlotPhrase(\'' + sl.id + '\',this.value)" placeholder="नोटिफिकेशन में बोलने वाला हिंदी संदेश लिखें"/>'
+        + '<div style="display:flex;gap:4px;margin-top:2px;flex-wrap:wrap;">'
+        + '  <button type="button" class="v92-btn ' + (isRec ? "red" : "cyn") + '" style="flex:1;height:25px;font-size:8.4px;" onclick="v92ToggleRecordSlot(\'' + sl.id + '\',event)">' + (isRec ? "⏹ रोकें" : "🎙️ रिकॉर्ड") + '</button>'
+        + '  <button type="button" class="v92-btn gld" style="flex:1;height:25px;font-size:8.4px;" onclick="v123FillOneSlotWithGemini(\'' + sl.id + '\',event)">' + (v92State.slotFillBusy === sl.id ? "⏳" : "✨ क्लोन/एआई से सेव") + '</button>'
+        + '  <button type="button" class="v92-btn ' + (slOn ? "grn" : "red") + '" style="height:25px;font-size:8px;padding:0 6px;" onclick="v131ToggleSlotForNotif(\'' + sl.id + '\',event)">' + (slOn ? "🔔 लागू" : "🔕 बंद") + '</button>'
+        + (hasAny ? '<button type="button" class="v92-btn grn" style="height:25px;font-size:8.4px;padding:0 7px;" onclick="v92PreviewSlot(\'' + sl.id + '\',event)">▶</button>' : '')
+        + (hasAny ? '<button type="button" class="v92-btn red" style="height:25px;font-size:8.4px;padding:0 7px;" onclick="v92DeleteSlot(\'' + sl.id + '\',event)">🗑</button>' : '')
         + '</div>'
         + '</div>';
     }
@@ -1388,13 +1574,15 @@
           for (var gi = 0; gi < gList.length; gi++) {
             var gvi = gList[gi];
             var isSelG = (c.geminiVoice === gvi.id && c.engine === "gemini");
+            var isNotifG = (c.notifVoiceEngine === "gemini" && (c.notifVoiceId || c.geminiVoice) === gvi.id);
             var isPrevG = (v92State.gemPreviewing === gvi.id);
-            gh += '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 6px;border-radius:7px;background:' + (isSelG ? 'rgba(0,255,170,0.12)' : '#070C17') + ';border:1px solid ' + (isSelG ? '#00FFAA' : '#1E293B') + ';">'
-              + '<div style="flex:1;min-width:0;"><div style="font-size:9.5px;font-weight:900;color:' + (isSelG ? '#00FFAA' : '#F8FAFC') + ';">' + v92Esc(gvi.name_hi) + ' <span style="font-size:8px;color:#7CE8FF;">(' + (gvi.gender === "male" ? "पुरुष" : "महिला") + ')</span></div>'
-              + '<div style="font-size:8px;color:#94A3B8;">' + v92Esc(gvi.style_hi) + '</div></div>'
-              + '<div style="display:flex;gap:4px;flex-shrink:0;">'
-              + '  <button type="button" class="v92-btn cyn" style="height:24px;padding:0 7px;font-size:8.2px;" onclick="v123PreviewGemInStudio(\'' + v92Esc(gvi.id) + '\',event)">' + (isPrevG ? '⏳' : '▶ सुनें') + '</button>'
-              + '  <button type="button" class="v92-btn ' + (isSelG ? 'grn' : 'gld') + '" style="height:24px;padding:0 7px;font-size:8.2px;" onclick="v123SelectGemInStudio(\'' + v92Esc(gvi.id) + '\',event)">' + (isSelG ? '✓ चालू' : 'चुनें') + '</button>'
+            gh += '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 6px;border-radius:7px;background:' + (isSelG ? 'rgba(0,255,170,0.12)' : (isNotifG ? 'rgba(255,224,71,0.08)' : '#070C17')) + ';border:1px solid ' + (isSelG ? '#00FFAA' : (isNotifG ? '#FFE047' : '#1E293B')) + ';">'
+              + '<div style="flex:1;min-width:0;"><div style="font-size:9.3px;font-weight:900;color:' + (isSelG ? '#00FFAA' : '#F8FAFC') + ';">' + v92Esc(gvi.name_hi) + ' <span style="font-size:7.8px;color:#7CE8FF;">(' + (gvi.gender === "male" ? "पुरुष" : "महिला") + ')</span></div>'
+              + '<div style="font-size:7.8px;color:#94A3B8;">' + v92Esc(gvi.style_hi) + '</div></div>'
+              + '<div style="display:flex;gap:3px;flex-shrink:0;">'
+              + '  <button type="button" class="v92-btn cyn" style="height:24px;padding:0 6px;font-size:8px;" onclick="v123PreviewGemInStudio(\'' + v92Esc(gvi.id) + '\',event)">' + (isPrevG ? '⏳' : '▶') + '</button>'
+              + '  <button type="button" class="v92-btn ' + (isSelG ? 'grn' : 'gld') + '" style="height:24px;padding:0 6px;font-size:8px;" onclick="v123SelectGemInStudio(\'' + v92Esc(gvi.id) + '\',event)">' + (isSelG ? '✓ ऐप' : 'ऐप') + '</button>'
+              + '  <button type="button" class="v92-btn ' + (isNotifG ? 'grn' : 'gld') + '" style="height:24px;padding:0 6px;font-size:8px;" onclick="v131SetNotifVoice(\'gemini\',\'' + v92Esc(gvi.id) + '\',\'' + v92Esc(gvi.name_hi) + '\',event)">' + (isNotifG ? '✓ 🔔' : '🔔 सेट') + '</button>'
               + '</div>'
               + '</div>';
           }
