@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v122)
+DSM PRIME EXCHANGE INDIA — Isolated AI Builder Studio Engine (v123)
 - 100% Modular Separate File (zero coupling with live trading loop!)
 - Zero external Python dependencies (pure stdlib)
 - Stores Gemini API Key & GitHub Fine-Grained Token strictly inside VPS 0600 vault
@@ -41,8 +41,8 @@ DEFAULT_MODELS = [
 ]
 
 REASONING_LEVELS = {
-    "high": {"label_hi": "ज़्यादा (ज़्यादा गहराई से · लॉक)", "budget": 12288, "level": "HIGH"},
-    "medium": {"label_hi": "सामान्य (संतुलित)", "budget": 4096, "level": "MEDIUM"},
+    "high": {"label_hi": "ज़्यादा (ज़्यादा गहराई से · लॉक)", "budget": 6144, "level": "HIGH"},
+    "medium": {"label_hi": "सामान्य (संतुलित)", "budget": 2048, "level": "MEDIUM"},
     "low": {"label_hi": "कम (हल्का)", "budget": 1024, "level": "LOW"},
 }
 
@@ -58,16 +58,15 @@ GEMINI_PRESETS = {
         "title_hi": "ऑटो",
         "sub_hi": "आपकी कुंजी पर सबसे शक्तिशाली चालू मॉडल चुनता है",
         "candidates": [
-            "gemini-4-neon",
             "gemini-4-hydrogen",
-            "gemini-4-argon",
             "gemini-3.8-flash",
             "gemini-4-helium",
+            "gemini-4-argon",
             "gemini-3.7-flash",
             "gemini-3.6-flash",
             "gemini-3.5-flash",
-            "gemini-3-flash-preview",
             "gemini-3.5-flash-lite",
+            "gemini-3-flash-preview",
         ],
     },
     "helium": {
@@ -94,6 +93,7 @@ GEMINI_PRESETS = {
 }
 
 _PROBE_CACHE = {"ts": 0.0, "results": {}, "working": [], "best": ""}
+_LAST_FAST_MODEL = {"id": "", "ts": 0.0}
 
 
 def _preset_for_model(model_or_preset):
@@ -152,6 +152,44 @@ DSM_APP_DOM_MAP = """DSM PRIME EXCHANGE INDIA ऐप के मुख्य ए�
 - प्रमुख पैनल: #brokerPanel, #autoTradePanel, #optChainPanel, #calcPanel, #newsPanel, #v89NotifPanel, #v92VoicePanel, #v113AiBuilderPanel, #autoChartWin
 - नियम: किसी भी हिस्से को हटाने या छिपाने के लिए नई अलग मॉड्यूलर फाइल (जैसे 40_custom_feature.js) में CSS (display:none !important) + सुरक्षित DOM सुरक्षा लिखें और window.__dsmAiCleanups[path] में वह स्टाइल हटाने का साफ़ कोड ज़रूर दें ताकि 1-क्लिक वापसी में वह चीज़ तुरंत वापस आ सके!"""
 
+DSM_53_FILE_INDEX = """DSM PRIME EXCHANGE INDIA — सभी 53 फाइलों का पूर्ण कार्य-मानचित्र:
+- सीएसएस (01-06): 01_css_base_calc_news.css (आधार, कैलकुलेटर, न्यूज़), 02_css_toolbar_drawing_orders.css (बाईं पट्टी, ड्राइंग, ऑर्डर), 03_css_wallet_replay_options.css (वॉलेट, रीप्ले, ऑप्शन चेन), 04_css_autobot_broker_tax.css (ऑटोबॉट, डेल्टा ब्रोकर, टैक्स14), 05_css_responsive_profiles_pencil.css (रिस्पॉन्सिव, प्रोफ़ाइल, पेंसिल), 06_css_speaker_card_map_pipeline.css (स्पीकर, कार्ड, मानचित्र)
+- कोर व ट्रेडिंग (07-24): 07_core_state_symbols.js (मुख्य स्टेट व सिंबल), 08_orders_delta_math.js (ऑर्डर व डेल्टा लॉट/मार्जिन गणित), 09_drawing_geometry_oi.js (ड्राइंग व ओआई), 10_drawing_toolbar_touch.js (टच टूलबार), 11_left_toolbar_quicktrade.js (बाईं पट्टी व बाय/सेल पट्टी), 12_renko_candles_livefeed.js (लाइव कैंडल व डेल्टा फीड), 13_pencil_freehand_tool.js (पेंसिल), 14_wallet_bank_hub.js (डीएसएम बैंक, डीएसएम ऑटो एसपी बैंक व वॉलेट हब), 15_replay_bar_engine.js (रीप्ले बार), 16_option_chain_greeks.js (ऑप्शन चेन व ग्रीक्स), 17_multichart_split_engine.js (मल्टी-चार्ट), 18_orderbook_patterns_operator.js (ऑर्डरबुक व पैटर्न), 19_autochart_strategies.js (ऑटोचार्ट), 20_autotrade_panel_diary.js (ऑटोट्रेड पैनल व डायरी), 21_dsmautosp_demo_bot.js (डीएसएम ऑटो एसपी बॉट), 22_window_manager_broker.js (विंडो मैनेजर व डेल्टा वीपीएस ब्रोकर), 23_trendline_draw_clear.js (ट्रेंडलाइन), 24_supertrend_indicator.js (सुपरट्रेंड 1,1 इंडिकेटर)
+- टूल्स व स्टूडियो (25-39): 25_pattern_encyclopedia_splash.js (पैटर्न व स्प्लैश), 26_replay_1y_backtest_engine.js (बैकटेस्ट), 27_profiles_master_control.js (प्रोफ़ाइल कंट्रोल), 28_hindi_speaker_engine.js (पूरे ऐप का हिंदी स्पीकर इंजन), 29_expand_alldevice_card.js (ऑल-डिवाइस व कार्ड), 30_official_rules_passport.js (ट्रेडिंग नियम व पासपोर्ट), 31_project_map_backtest_ui.js (प्रोजेक्ट मैप), 32_replay_intel_vps_updater.js (वीपीएस अपडेटर), 33_pipeline_4mode_history.js (पाइपलाइन इतिहास), 34_calc_usa_news.js (कैलकुलेटर व यूएसए न्यूज़), 35_pro_notifications.js (प्रो अलर्ट व नोटिफिकेशन), 36_dsm_voice_studio.js (डीएसएम वॉइस स्टूडियो · जेमिनी 30 आवाज़ें व 9 मुफ़्त स्लॉट), 37_dsm_ai_builder_studio.js (एआई बिल्डर स्टूडियो), 38_dsm_pro_select_sheet.js (काला-सुनहरा चयन मेन्यू), 39_dsm_layout_lock_noborder.js (स्थायी लेआउट लॉक व हरी बॉर्डर हटाना)
+- मुख्य व सर्वर फाइलें: index.html (मुख्य एचटीएमएल), manifest.json (पीडब्ल्यूए मैनिफ़ेस्ट), sw.js (सर्विस वर्कर), tax_14tf_vps.js (टैक्स14 व वीपीएस बंडल), dsm_vps_server.py (मुंबई वीपीएस मुख्य सर्वर), dsm_ai_builder.py (एआई बिल्डर व जेमिनी आवाज़ इंजन), dsm_master_config.json, dsm_memory_passport.json"""
+
+_AUTO_FILE_HINTS = [
+    (("बैंक", "bank", "वॉलेट", "wallet", "ऑटो एसपी बैंक", "autosp bank"), ["14_wallet_bank_hub.js"]),
+    (("चार्ट", "chart", "कैंडल", "candle", "फीड", "feed"), ["12_renko_candles_livefeed.js"]),
+    (("ऑर्डर", "order", "लॉट", "lot", "मार्जिन", "margin", "पोजीशन", "position"), ["08_orders_delta_math.js"]),
+    (("बाय", "buy", "सेल", "sell", "पट्टी", "patti", "toolbar", "बटन"), ["11_left_toolbar_quicktrade.js"]),
+    (("ऑटोबॉट", "autobot", "ऑटो एसपी", "autosp", "बॉट", "bot", "ट्रेड", "trade"), ["20_autotrade_panel_diary.js", "21_dsmautosp_demo_bot.js"]),
+    (("ऑप्शन", "option", "चेन", "chain", "ग्रीक"), ["16_option_chain_greeks.js"]),
+    (("सुपरट्रेंड", "supertrend", "इंडिकेटर"), ["24_supertrend_indicator.js"]),
+    (("आवाज़", "voice", "स्पीकर", "speaker", "क्लोन", "बोल"), ["36_dsm_voice_studio.js", "28_hindi_speaker_engine.js"]),
+    (("अलर्ट", "alert", "नोटिफिकेशन", "notif"), ["35_pro_notifications.js"]),
+    (("कैलकुलेटर", "calc", "न्यूज़", "news"), ["34_calc_usa_news.js"]),
+    (("लेआउट", "layout", "बॉर्डर", "border", "हिल", "लॉक"), ["39_dsm_layout_lock_noborder.js"]),
+    (("ब्रोकर", "broker", "डेल्टा", "delta", "वीपीएस", "vps"), ["22_window_manager_broker.js"]),
+    (("नियम", "rule", "पासपोर्ट"), ["30_official_rules_passport.js"]),
+    (("मल्टी", "multi", "स्प्लिट"), ["17_multichart_split_engine.js"]),
+    (("ड्राइंग", "draw", "लाइन", "पेंसिल", "ओआई", "oi"), ["09_drawing_geometry_oi.js", "10_drawing_toolbar_touch.js"]),
+]
+
+
+def _auto_pick_relevant_files(prompt_text, tree_names):
+    low = str(prompt_text or "").lower()
+    picked = []
+    tset = set(tree_names or [])
+    for kws, flist in _AUTO_FILE_HINTS:
+        if any(kw in low for kw in kws):
+            for f in flist:
+                if f in tset and f not in picked:
+                    picked.append(f)
+                    if len(picked) >= 2:
+                        return picked
+    return picked
+
 
 def _norm_gemini_voice(name):
     raw = str(name or "Kore").strip()
@@ -199,7 +237,7 @@ def get_voices_catalog(load_secrets_fn):
     }
 
 
-def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=18):
+def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=5.5):
     clean = str(text or "").strip()
     if not clean:
         return None, "empty"
@@ -222,7 +260,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=1
         except Exception:
             cpath = ""
 
-    tts_models = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"]
+    tts_models = ["gemini-3.1-flash-tts-preview"]
     last_reason = "tts_failed"
     for mid in tts_models:
         url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
@@ -246,7 +284,7 @@ def gemini_tts_generate_wav(text, voice_name, api_key, cache_dir=None, timeout=1
                 "x-goog-api-key": gk,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/122",
+                "User-Agent": "DSM-Prime-AI-Builder/123",
             },
             method="POST",
         )
@@ -582,7 +620,7 @@ def _github_req(token, method, api_path, body_obj=None, timeout=18):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "DSM-Prime-AI-Builder/122",
+        "User-Agent": "DSM-Prime-AI-Builder/123",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     data = None
@@ -676,7 +714,7 @@ def gemini_list_models(api_key, force=False):
     req = urllib.request.Request(url, headers={
         "x-goog-api-key": api_key,
         "Accept": "application/json",
-        "User-Agent": "DSM-Prime-AI-Builder/122",
+        "User-Agent": "DSM-Prime-AI-Builder/123",
     }, method="GET")
     with urllib.request.urlopen(req, timeout=15) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -746,7 +784,7 @@ def _ping_single_model(api_key, model_id, timeout=8):
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "User-Agent": "DSM-Prime-AI-Builder/122",
+            "User-Agent": "DSM-Prime-AI-Builder/123",
         },
         method="POST",
     )
@@ -848,7 +886,7 @@ def _extract_google_err_detail(eb):
     return str(eb or "").strip()[:180]
 
 
-def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_level="high", images=None, timeout=120):
+def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_level="high", images=None, timeout=42):
     mid = str(model_id or "gemini-4-hydrogen").strip().replace("models/", "")
     r_lvl = _norm_reasoning_level(reasoning_level)
     url = f"{GEMINI_API_BASE}/models/{urllib.parse.quote(mid)}:generateContent"
@@ -867,7 +905,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
         gen_cfg = {
             "temperature": 0.15,
             "responseMimeType": "application/json",
-            "maxOutputTokens": 32768,
+            "maxOutputTokens": 16384,
         }
         if think_obj:
             gen_cfg["thinkingConfig"] = think_obj
@@ -883,7 +921,7 @@ def gemini_generate_raw(api_key, model_id, system_text, user_text, reasoning_lev
                 "x-goog-api-key": api_key,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "DSM-Prime-AI-Builder/122",
+                "User-Agent": "DSM-Prime-AI-Builder/123",
             },
             method="POST",
         )
@@ -1173,11 +1211,32 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
                     if len(kw_snippets) >= 18:
                         break
 
+    # v123 Auto Smart File Reader across all 53 files (extracts concise matching IDs/functions so prompt stays fast & accurate!)
+    auto_file_snippets = []
+    if mode == "new_module":
+        for rel_f in _auto_pick_relevant_files(prompt, tree_names):
+            try:
+                fobj_a = github_read_file(gt, repo, branch, rel_f)
+                ftxt = fobj_a.get("content") or ""
+                matched_lns = []
+                for ln_a in ftxt.splitlines():
+                    ls = ln_a.strip()
+                    if any(k in ls for k in ("window.", "function ", "id=", "getElementById", "dsmBank", "dsmReplayBank", "pane-focused")):
+                        matched_lns.append(ls[:140])
+                        if len(matched_lns) >= 24:
+                            break
+                if matched_lns:
+                    auto_file_snippets.append(f"फाइल {rel_f} के मुख्य अंश:\n" + "\n".join(matched_lns))
+            except Exception:
+                pass
+
     user_parts = [
         f"उपयोगकर्ता का आदेश:\n{prompt}\n",
         f"चुना गया मोड: {'नई अलग मॉड्यूलर फाइल बनाएँ (सुरक्षित)' if mode == 'new_module' else 'चुनी गई मौजूदा फाइल में सटीक बदलाव'}",
+        DSM_53_FILE_INDEX,
         DSM_APP_DOM_MAP,
         ("इंडेक्स फाइल से मिले सटीक संबंधित तत्व:\n" + "\n".join(kw_snippets)) if kw_snippets else "",
+        ("स्वतः पहचानी गई संबंधित फाइलों के अंश:\n" + "\n\n".join(auto_file_snippets)) if auto_file_snippets else "",
         "गिटहब रिपॉज़िटरी में मौजूद फाइलें:\n" + ", ".join(tree_names[:80]),
     ]
     user_parts = [p for p in user_parts if p]
@@ -1194,26 +1253,42 @@ def generate_ai_plan(payload, base_dir, load_secrets_fn, load_master_cfg_fn):
             prioritized = [m for m in cands_try if m in working_set]
             unknown_m = [m for m in cands_try if m not in working_set and m not in zero_set]
             cands_try = prioritized + unknown_m or cands_try
+        if _LAST_FAST_MODEL["id"] and _LAST_FAST_MODEL["id"] in cands_try:
+            cands_try.remove(_LAST_FAST_MODEL["id"])
+            cands_try.insert(0, _LAST_FAST_MODEL["id"])
+
         raw_ai = None
         applied_reasoning = reasoning_level
         last_err = None
         used_mid = cands_try[0]
-        for cand_m in cands_try:
+        t_start_plan = time.time()
+        max_wall_sec = 78.0
+        prompt_blob = "\n\n".join(user_parts)
+
+        for idx_c, cand_m in enumerate(cands_try[:5]):
+            rem_sec = max_wall_sec - (time.time() - t_start_plan)
+            if rem_sec < 12.0:
+                break
+            # First try gets up to 36s with user's chosen reasoning; if slow/timed out, next fast model uses balanced medium so work finishes!
+            step_timeout = min(36.0 if idx_c == 0 else 24.0, rem_sec)
+            step_reason = reasoning_level if idx_c < 2 else ("medium" if reasoning_level == "high" else reasoning_level)
             try:
                 raw_ai, applied_reasoning = gemini_generate_raw(
-                    gk, cand_m, sys_prompt, "\n\n".join(user_parts),
-                    reasoning_level=reasoning_level, images=images_in
+                    gk, cand_m, sys_prompt, prompt_blob,
+                    reasoning_level=step_reason, images=images_in, timeout=step_timeout
                 )
                 used_mid = cand_m
+                _LAST_FAST_MODEL["id"] = cand_m
+                _LAST_FAST_MODEL["ts"] = time.time()
                 break
             except Exception as ce:
                 last_err = ce
                 ce_s = str(ce).lower()
-                if any(k in ce_s for k in ("429", "404", "503", "502", "504", "500", "सीमा 0", "high demand", "overloaded", "unavailable", "timed out", "timeout")):
+                if any(k in ce_s for k in ("429", "404", "503", "502", "504", "500", "सीमा 0", "high demand", "overloaded", "unavailable", "timed out", "timeout", "read operation")):
                     continue
                 raise
         if raw_ai is None:
-            raise RuntimeError(str(last_err or "अभी कोई भी मुफ़्त मॉडल उपलब्ध नहीं मिला — कृपया गूगल एआई स्टूडियो में अपनी सीमा जाँचें"))
+            raise RuntimeError(str(last_err or "गूगल सर्वर अभी धीमा या व्यस्त है — 10 सेकंड बाद दोबारा प्रयास करें या ऊपर 'सामान्य' रीज़निंग चुनें"))
         model_id = used_mid
     else:
         exact_mid = GEMINI_PRESETS[preset_id]["candidates"][0] if preset_id in GEMINI_PRESETS else model_id
